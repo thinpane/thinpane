@@ -1,18 +1,38 @@
-//! Draws a view's own box: its background, border and outline.
+//! Draws a view's own box: its shadows, background, border and outline.
 
-use anyrender::{AntiAliasing, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene};
-use kurbo::{Affine, BezPath, Cap, Point, Rect, Shape, Stroke, Vec2};
+use anyrender::{
+    AntiAliasing, BoxShadowKind, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene,
+};
+use kurbo::{Affine, BezPath, Cap, Point, Rect, Shape, Size, Stroke, Vec2};
 use peniko::{Color, Fill};
-use runtime::{BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Outline, ViewData};
+use runtime::{
+    Background, BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Length,
+    Outline, Repeat, ViewData,
+};
 
-use crate::tree::size;
+use crate::{gradient, tree::size};
 
 /// How finely curves are followed, in logical pixels.
 const TOLERANCE: f64 = 0.1;
 
 pub fn draw(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
     let frame = frame(data);
-    if let Some(color) = visible(data.background_color) {
+    let background = visible(data.background_color);
+    // Under a solid background, shadows don't have to stop at its edge, where a
+    // faint line could show.
+    let is_solid = background.is_some_and(|color| color.components[3] == 1.0);
+    draw_shadows(
+        data.shadows.iter().filter(|shadow| !shadow.inset),
+        &frame,
+        if is_solid {
+            BoxShadowKind::OutsetUnclipped
+        } else {
+            BoxShadowKind::Outset
+        },
+        scene,
+        transform,
+    );
+    if let Some(color) = background {
         scene.fill(
             Fill::NonZero,
             transform,
@@ -22,6 +42,16 @@ pub fn draw(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
             AntiAliasing::Enabled,
         );
     }
+    for background in data.backgrounds.iter().rev() {
+        draw_background(background, &frame, inside(data).rect, scene, transform);
+    }
+    draw_shadows(
+        data.shadows.iter().filter(|shadow| shadow.inset),
+        &inside(data),
+        BoxShadowKind::Inset,
+        scene,
+        transform,
+    );
     Border {
         outer: frame,
         widths: data.border_widths,
@@ -39,6 +69,172 @@ pub fn inside(data: &ViewData) -> NonUniformRoundedRect {
 
 fn frame(data: &ViewData) -> NonUniformRoundedRect {
     NonUniformRoundedRect::new(size(data).to_rect(), radii(&data.corner_radii))
+}
+
+fn draw_shadows<'a>(
+    shadows: impl DoubleEndedIterator<Item = &'a BoxShadow>,
+    shape: &NonUniformRoundedRect,
+    kind: BoxShadowKind,
+    scene: &mut impl PaintScene,
+    transform: Affine,
+) {
+    // The first is in front.
+    for shadow in shadows.rev() {
+        if let Some(color) = visible(shadow.color) {
+            scene.draw_box_shadow(
+                transform,
+                shape,
+                Vec2::new(shadow.x.into(), shadow.y.into()),
+                shadow.spread.into(),
+                // As CSS defines it.
+                f64::from(shadow.blur) / 2.0,
+                color,
+                kind,
+            );
+        }
+    }
+}
+
+/// Fills a view with a gradient, which is placed relative to `area`.
+fn draw_background(
+    background: &Background,
+    frame: &NonUniformRoundedRect,
+    area: Rect,
+    scene: &mut impl PaintScene,
+    transform: Affine,
+) {
+    let (width, height) = (area.width(), area.height());
+    let columns = Tiles::new(
+        (frame.rect.x0, frame.rect.x1),
+        (area.x0, width),
+        gradient::resolve(&background.width, width),
+        &background.x,
+        background.repeat_x,
+    );
+    let rows = Tiles::new(
+        (frame.rect.y0, frame.rect.y1),
+        (area.y0, height),
+        gradient::resolve(&background.height, height),
+        &background.y,
+        background.repeat_y,
+    );
+    let size = Size::new(columns.size, rows.size);
+    if size.is_zero_area() {
+        return;
+    }
+    let Some((brush, brush_transform)) = gradient::brush(&background.gradient, size) else {
+        return;
+    };
+
+    let tile = Rect::from_origin_size((columns.first, rows.first), size);
+    if tile.contains_rect(frame.rect) {
+        let brush_transform = Affine::translate(tile.origin().to_vec2()) * brush_transform;
+        scene.fill(
+            Fill::NonZero,
+            transform,
+            &brush,
+            Some(brush_transform),
+            frame,
+            AntiAliasing::Enabled,
+        );
+        return;
+    }
+
+    scene.push_clip_layer(Fill::NonZero, transform, frame);
+    for x in columns.positions() {
+        for y in rows.positions() {
+            let origin = Vec2::new(x, y);
+            scene.fill(
+                Fill::NonZero,
+                transform,
+                &brush,
+                Some(Affine::translate(origin) * brush_transform),
+                &to_whole_pixels(size.to_rect() + origin, transform),
+                // Smooth edges would show between them.
+                AntiAliasing::Disabled,
+            );
+        }
+    }
+    scene.pop_layer();
+}
+
+/// Moves the edges to the closest pixels, so that rectangles that touch have
+/// nothing in between. Those that are turned stay as they are.
+fn to_whole_pixels(rect: Rect, transform: Affine) -> Rect {
+    let [scale_x, skew_y, skew_x, scale_y, ..] = transform.as_coeffs();
+    if skew_x != 0.0 || skew_y != 0.0 || scale_x == 0.0 || scale_y == 0.0 {
+        return rect;
+    }
+    let pixels = transform.transform_rect_bbox(rect);
+    let rounded = Rect::new(
+        pixels.x0.round(),
+        pixels.y0.round(),
+        pixels.x1.round(),
+        pixels.y1.round(),
+    );
+    transform.inverse().transform_rect_bbox(rounded)
+}
+
+/// Where a background is repeated, in one direction.
+struct Tiles {
+    first: f64,
+    step: f64,
+    count: usize,
+    size: f64,
+}
+
+impl Tiles {
+    /// `painted` is where it starts and ends, and `area` the start and the length
+    /// of what it's placed in.
+    fn new(
+        painted: (f64, f64),
+        area: (f64, f64),
+        mut size: f64,
+        position: &Length,
+        repeat: Repeat,
+    ) -> Self {
+        let (start, length) = area;
+        if size <= 0.0 || length <= 0.0 {
+            return Self {
+                first: start,
+                step: 0.0,
+                count: 0,
+                size: 0.0,
+            };
+        }
+        // A hair less than a whole number of them still counts as that.
+        let fitting = (length / size + 1e-6).floor();
+        if repeat == Repeat::Round {
+            size = length / (length / size).round().max(1.0);
+        }
+        let position = start + gradient::resolve(position, length - size);
+        let (anchor, step) = match repeat {
+            Repeat::Space if fitting >= 2.0 => {
+                (start, size + (length - fitting * size) / (fitting - 1.0))
+            }
+            Repeat::Repeat | Repeat::Round => (position, size),
+            _ => {
+                return Self {
+                    first: position,
+                    step: 0.0,
+                    count: 1,
+                    size,
+                };
+            }
+        };
+        let before = ((anchor - painted.0) / step - 1e-6).ceil();
+        let first = anchor - before * step;
+        Self {
+            first,
+            step,
+            count: ((painted.1 - first) / step - 1e-6).ceil().max(0.0) as usize,
+            size,
+        }
+    }
+
+    fn positions(&self) -> impl Iterator<Item = f64> {
+        (0..self.count).map(|index| self.first + index as f64 * self.step)
+    }
 }
 
 fn draw_outline(
@@ -262,7 +458,7 @@ struct Side {
 }
 
 /// The color, unless it's transparent.
-fn visible(argb: u32) -> Option<Color> {
+pub fn visible(argb: u32) -> Option<Color> {
     let [a, r, g, b] = argb.to_be_bytes();
     (a > 0).then(|| Color::from_rgba8(r, g, b, a))
 }

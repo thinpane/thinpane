@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
-use peniko::{Fill, Mix};
+use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{MountOperation, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
@@ -99,12 +99,13 @@ impl ViewTree {
             if data.hidden || data.opacity <= 0.0 {
                 continue;
             }
-            // The view and its children fade as one, wherever they overlap.
-            let fades = data.opacity < 1.0;
-            if fades {
+            // The view and its children fade and mix as one, wherever they overlap.
+            let blend = blend(data.blend_mode);
+            let is_group = data.opacity < 1.0 || blend != BlendMode::default() || data.isolated;
+            if is_group {
                 scene.push_layer(
                     Fill::NonZero,
-                    Mix::Normal,
+                    blend,
                     data.opacity,
                     Affine::IDENTITY,
                     &window,
@@ -126,7 +127,7 @@ impl ViewTree {
             if clips {
                 scene.pop_layer();
             }
-            if fades {
+            if is_group {
                 scene.pop_layer();
             }
         }
@@ -186,6 +187,30 @@ fn placement(data: &ViewData) -> Affine {
     Affine::translate(position + center) * transform * Affine::translate(-center)
 }
 
+fn blend(mode: runtime::BlendMode) -> BlendMode {
+    use runtime::BlendMode as Mode;
+    let mix = match mode {
+        Mode::PlusLighter => return Compose::PlusLighter.into(),
+        Mode::Multiply => Mix::Multiply,
+        Mode::Screen => Mix::Screen,
+        Mode::Overlay => Mix::Overlay,
+        Mode::Darken => Mix::Darken,
+        Mode::Lighten => Mix::Lighten,
+        Mode::ColorDodge => Mix::ColorDodge,
+        Mode::ColorBurn => Mix::ColorBurn,
+        Mode::HardLight => Mix::HardLight,
+        Mode::SoftLight => Mix::SoftLight,
+        Mode::Difference => Mix::Difference,
+        Mode::Exclusion => Mix::Exclusion,
+        Mode::Hue => Mix::Hue,
+        Mode::Saturation => Mix::Saturation,
+        Mode::Color => Mix::Color,
+        Mode::Luminosity => Mix::Luminosity,
+        _ => Mix::Normal,
+    };
+    mix.into()
+}
+
 pub fn size(data: &ViewData) -> Size {
     Size::new(data.frame.width.into(), data.frame.height.into())
 }
@@ -238,7 +263,11 @@ mod tests {
             },
             hidden: false,
             background_color: 0xff00_0000,
+            backgrounds: Vec::new(),
+            shadows: Vec::new(),
             opacity: 1.0,
+            blend_mode: runtime::BlendMode::Normal,
+            isolated: false,
             corner_radii: CornerRadii {
                 top_left: sharp,
                 top_right: sharp,

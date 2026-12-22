@@ -10,8 +10,9 @@ use cxx::UniquePtr;
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
-    BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, JsError, Outline,
-    PointerEvents, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius,
+    EdgeColors, Edges, Frame, Gradient, GradientDirection, JsError, Length, Outline, PointerEvents,
+    RadialSize, Repeat, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -50,7 +51,15 @@ mod ffi {
         hidden: bool,
         /// 0xAARRGGBB.
         background_color: u32,
+        /// From front to back.
+        backgrounds: Vec<Background>,
+        /// From front to back.
+        shadows: Vec<BoxShadow>,
         opacity: f32,
+        /// How it mixes with what's behind it.
+        blend_mode: BlendMode,
+        /// Whether what's in it only mixes with the rest of what's in it.
+        isolated: bool,
         corner_radii: CornerRadii,
         /// Whole numbers of physical pixels, inside the frame.
         border_widths: Edges,
@@ -133,6 +142,118 @@ mod ffi {
         /// 0xAARRGGBB.
         color: u32,
         style: BorderStyle,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct BoxShadow {
+        x: f32,
+        y: f32,
+        blur: f32,
+        spread: f32,
+        /// 0xAARRGGBB.
+        color: u32,
+        /// Inside the border instead of around the view.
+        inset: bool,
+    }
+
+    /// Some logical pixels plus a fraction of another length.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Length {
+        points: f32,
+        fraction: f32,
+    }
+
+    /// A gradient that's repeated to fill the view.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Background {
+        gradient: Gradient,
+        /// Fractions are of the inside of the border.
+        width: Length,
+        height: Length,
+        /// Where one of them is, from the top left of the inside of the border.
+        /// Fractions are of the space around it.
+        x: Length,
+        y: Length,
+        repeat_x: Repeat,
+        repeat_y: Repeat,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Repeat {
+        Repeat,
+        /// As many as fit, with space in between.
+        Space,
+        /// As many as about fit, resized to fill it.
+        Round,
+        NoRepeat,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    struct Gradient {
+        direction: GradientDirection,
+        /// In degrees clockwise, for `Angle`. Zero is up.
+        angle: f32,
+        /// These are for `Circle` and `Ellipse`.
+        radial_size: RadialSize,
+        center_x: Length,
+        center_y: Length,
+        /// For `RadialSize::Radii`.
+        radius_x: Length,
+        radius_y: Length,
+        stops: Vec<ColorStop>,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum GradientDirection {
+        Angle,
+        TopRight,
+        BottomRight,
+        TopLeft,
+        BottomLeft,
+        /// From a center outwards.
+        Circle,
+        Ellipse,
+    }
+
+    /// Where a radial gradient ends.
+    #[derive(Debug, Clone, Copy)]
+    enum RadialSize {
+        ClosestSide,
+        FarthestSide,
+        ClosestCorner,
+        FarthestCorner,
+        Radii,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct ColorStop {
+        /// 0xAARRGGBB.
+        color: u32,
+        /// Whether it only tells where the colors around it are mixed equally.
+        is_hint: bool,
+        has_position: bool,
+        position: Length,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum BlendMode {
+        Normal,
+        Multiply,
+        Screen,
+        Overlay,
+        Darken,
+        Lighten,
+        ColorDodge,
+        ColorBurn,
+        HardLight,
+        SoftLight,
+        Difference,
+        Exclusion,
+        Hue,
+        Saturation,
+        Color,
+        Luminosity,
+        PlusLighter,
     }
 
     /// Which of a view and its children can be touched.

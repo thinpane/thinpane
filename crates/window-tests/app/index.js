@@ -40,6 +40,8 @@ function Borders() {
       <View style={[styles.cell, {borderBottomWidth: 5, borderStyle: 'dotted'}]} />
       <View style={[styles.cell, {borderWidth: 8, borderColor: '#0000ff80'}]} />
       <View style={[styles.cell, {borderWidth: 6, borderStyle: 'dotted', ...colors}]} />
+      <View style={[styles.cell, {borderWidth: 10, borderColor: 'transparent'}]} />
+      <View style={styles.triangle} />
     </View>
   );
 }
@@ -144,10 +146,98 @@ function TurnedButton() {
   );
 }
 
+function Shadows() {
+  const cell = (boxShadow, style) => <View style={[styles.cell, {boxShadow}, style]} />;
+  return (
+    <View style={[styles.window, styles.grid, {gap: 40, padding: 40}]}>
+      {cell('10px 10px #0000ff')}
+      {cell('0 5px 20px black')}
+      {cell('0 0 0 10px #0000ff', {borderRadius: 20})}
+      {cell('0 0 15px 5px #0000ff', {borderRadius: 40})}
+      {cell('inset 10px 10px #0000ff', {borderWidth: 5, borderRadius: 20})}
+      {cell('inset 0 0 20px black')}
+      {cell('-8px -8px #ff0000, 8px 8px #0000ff, 0 0 0 12px #00ff00')}
+      {cell('15px 15px 10px black', {backgroundColor: '#ffff0080'})}
+      {cell('0 0 10px black', {transform: [{rotate: '30deg'}]})}
+      {cell('10px 10px #0000ff', {opacity: 0.5})}
+    </View>
+  );
+}
+
+function Gradients() {
+  const cell = (backgroundImage, style) => (
+    <View style={[styles.cell, {width: 100, backgroundImage}, style]} />
+  );
+  const dot = 'radial-gradient(circle, red 5px, transparent 6px)';
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {cell('linear-gradient(red, blue)')}
+      {cell('linear-gradient(45deg, red, blue)')}
+      {cell('linear-gradient(to top left, red 50%, blue 50%)')}
+      {cell('linear-gradient(to right, red, yellow 20px, lime, blue 90%)')}
+      {cell('linear-gradient(to right, red -50%, 0%, blue 150%)')}
+      {cell('linear-gradient(to right, #ff0000, transparent)', {borderRadius: 40})}
+      {cell('radial-gradient(red, blue)')}
+      {cell('radial-gradient(circle closest-side, red 50%, blue)')}
+      {cell('radial-gradient(circle at 20px 20px, red -20px, blue 60px)')}
+      {cell('radial-gradient(closest-side at top left, red, blue)')}
+      {cell('radial-gradient(40px 20px at right 30px bottom 20px, red, blue)')}
+      {cell(`${dot}, linear-gradient(white, blue)`, {backgroundSize: '20px 20px, auto'})}
+      {cell(dot, {backgroundSize: '30px 30px', backgroundRepeat: 'space'})}
+      {cell(dot, {backgroundSize: '30px 30px', backgroundRepeat: 'round'})}
+      {cell(dot, {backgroundSize: '30px 30px', backgroundRepeat: 'repeat-x'})}
+      {cell(dot, {
+        backgroundSize: '30px 30px',
+        backgroundRepeat: 'no-repeat',
+        backgroundPosition: 'right 10px bottom',
+      })}
+      {cell('linear-gradient(to right, red, blue)', {borderWidth: 10, borderColor: '#00000040'})}
+    </View>
+  );
+}
+
+// Each has a box with half of a gradient over it, in a different mode.
+function Blending() {
+  const modes = [
+    'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
+    'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color',
+    'luminosity', 'plus-lighter',
+  ];
+  const cell = (mixBlendMode, style) => (
+    <View key={mixBlendMode} style={[styles.cell, {backgroundColor: '#a06030'}, style]}>
+      <View style={[styles.blended, {mixBlendMode}]} />
+    </View>
+  );
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {modes.map(mode => cell(mode))}
+      <View style={[styles.cell, {backgroundColor: '#a06030'}]}>
+        <View style={{isolation: 'isolate'}}>
+          <View style={[styles.blended, {mixBlendMode: 'multiply'}]} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
+  // A trick that only works if transparent borders are.
+  triangle: {
+    borderLeftWidth: 40,
+    borderRightWidth: 40,
+    borderBottomWidth: 80,
+    borderColor: 'transparent',
+    borderBottomColor: '#0000ff',
+  },
+  blended: {
+    width: 60,
+    height: 60,
+    left: 30,
+    backgroundImage: 'linear-gradient(to right, #204080, white)',
+  },
   corner: {width: 30, height: 30, backgroundColor: '#ff0000'},
   overflowing: {top: 20, left: 20, width: 80, height: 80, backgroundColor: '#ff0000'},
   pair: {width: 200, height: 200},
@@ -160,6 +250,9 @@ AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('Outlines', () => Outlines);
+AppRegistry.registerComponent('Shadows', () => Shadows);
+AppRegistry.registerComponent('Gradients', () => Gradients);
+AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);
