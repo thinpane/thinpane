@@ -51,6 +51,8 @@ impl Delegate for Recorder {
     fn transaction_ready(&self) {
         let _ = self.0.send(Event::TransactionReady);
     }
+
+    fn frame_requested(&self) {}
 }
 
 #[derive(Debug)]

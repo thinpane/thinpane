@@ -50,9 +50,9 @@ const MESSAGES = Array.from({length: 26}, (_, index) => index);
 function Chat({faded}) {
   const [step, setStep] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setStep(previous => (previous + 1) % 150), 1000 / 60);
-    return () => clearInterval(timer);
-  }, []);
+    const frame = requestAnimationFrame(() => setStep((step + 1) % 150));
+    return () => cancelAnimationFrame(frame);
+  }, [step]);
   const messages = useMemo(
     () => MESSAGES.map(index => <Message key={index} index={index} faded={faded} />),
     [faded],

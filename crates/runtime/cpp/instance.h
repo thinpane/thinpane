@@ -24,6 +24,7 @@ class Instance {
   void resize(const WindowMetrics& metrics) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
+  void start_frame() const;
 
  private:
   struct State;

@@ -8,6 +8,7 @@ use runtime::{Delegate, JsError, LogLevel, Runtime, WindowMetrics};
 enum Event {
     Log(LogLevel, String),
     Error(JsError),
+    FrameRequested,
 }
 
 struct Recorder(Sender<Event>);
@@ -22,6 +23,10 @@ impl Delegate for Recorder {
     }
 
     fn transaction_ready(&self) {}
+
+    fn frame_requested(&self) {
+        let _ = self.0.send(Event::FrameRequested);
+    }
 }
 
 fn run(source: &str) -> (Runtime, Receiver<Event>) {
@@ -45,7 +50,7 @@ fn next(events: &Receiver<Event>) -> Event {
 fn next_log(events: &Receiver<Event>) -> String {
     match next(events) {
         Event::Log(_, message) => message,
-        Event::Error(error) => panic!("{error:?}"),
+        _ => panic!("expected a message"),
     }
 }
 
@@ -57,7 +62,7 @@ fn evaluates_javascript() {
             assert_eq!(level, LogLevel::Warning);
             assert_eq!(message, "2,4,6");
         }
-        Event::Error(error) => panic!("{error:?}"),
+        _ => panic!("expected a message"),
     }
 }
 
@@ -98,6 +103,34 @@ fn repeats_intervals_until_cleared() {
 }
 
 #[test]
+fn runs_animations_when_a_frame_starts() {
+    let (runtime, events) = run("
+        const log = message => nativeLoggingHook(message, 1);
+        requestAnimationFrame(first => {
+            cancelAnimationFrame(cancelled);
+            requestAnimationFrame(next => log(`next ${next > first}`));
+            log('first');
+        });
+        const cancelled = requestAnimationFrame(() => log('cancelled'));
+        requestAnimationFrame(() => log('last'));
+        setTimeout(() => log('timer'), 30);
+    ");
+    assert!(matches!(next(&events), Event::FrameRequested));
+    assert_eq!(next_log(&events), "timer");
+
+    runtime.start_frame();
+    assert!(matches!(next(&events), Event::FrameRequested));
+    assert_eq!(next_log(&events), "first");
+    assert_eq!(next_log(&events), "last");
+
+    runtime.start_frame();
+    assert_eq!(next_log(&events), "next true");
+    // Nothing waits for this one.
+    runtime.start_frame();
+    assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
+}
+
+#[test]
 fn reports_uncaught_errors() {
     let (_runtime, events) = run("function fail() { throw new Error('broken') }\nfail()");
     match next(&events) {
@@ -107,7 +140,7 @@ fn reports_uncaught_errors() {
             assert_eq!(error.stack[0].function, "fail");
             assert_eq!(error.stack[0].line, 1);
         }
-        Event::Log(_, message) => panic!("logged {message}"),
+        _ => panic!("expected an error"),
     }
 }
 

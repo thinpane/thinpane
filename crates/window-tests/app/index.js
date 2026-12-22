@@ -1,6 +1,6 @@
 // The apps the tests in tests/ open, one for each.
 
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {AppRegistry, Pressable, StyleSheet, View} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
@@ -101,6 +101,17 @@ function ClippedButton() {
       </View>
     </View>
   );
+}
+
+// Changes color after a few frames, in which nothing else changes.
+function Waiting() {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let frames = 0;
+    const wait = () => (++frames < 10 ? requestAnimationFrame(wait) : setDone(true));
+    requestAnimationFrame(wait);
+  }, []);
+  return <View style={[styles.window, {backgroundColor: done ? '#00ff00' : '#ff0000'}]} />;
 }
 
 // Each view turns around its middle, and has a red box in its top left corner.
@@ -254,5 +265,6 @@ AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
+AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

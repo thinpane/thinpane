@@ -321,6 +321,7 @@ mod ffi {
         fn log(self: &Events, level: u32, message: String);
         fn error(self: &Events, error: JsError);
         fn transaction_ready(self: &Events);
+        fn frame_requested(self: &Events);
 
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
@@ -356,6 +357,7 @@ mod ffi {
         fn resize(&self, metrics: &WindowMetrics);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
+        fn start_frame(&self);
     }
 }
 
@@ -366,6 +368,8 @@ pub trait Delegate: Send + Sync {
     fn error(&self, error: JsError);
     /// The app changed: [`Runtime::take_transaction`] has something to return.
     fn transaction_ready(&self);
+    /// JavaScript waits for a frame: [`Runtime::start_frame`] has to be called.
+    fn frame_requested(&self);
 }
 
 /// The tag of the view that contains the app. It always exists.
@@ -485,6 +489,10 @@ impl Events {
     fn transaction_ready(&self) {
         self.0.transaction_ready();
     }
+
+    fn frame_requested(&self) {
+        self.0.frame_requested();
+    }
 }
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread.
@@ -525,5 +533,11 @@ impl Runtime {
     /// from transactions already taken can be touched.
     pub fn touch(&self, touch: Touch) {
         self.0.touch(&touch);
+    }
+
+    /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It
+    /// has to be called whenever a frame is drawn.
+    pub fn start_frame(&self) {
+        self.0.start_frame();
     }
 }

@@ -14,7 +14,7 @@ use winit::{
 };
 
 use crate::{
-    delegate::{AppChanged, HostDelegate},
+    delegate::{FrameNeeded, HostDelegate},
     input::Pointer,
     tree::ViewTree,
 };
@@ -39,7 +39,7 @@ struct App<'a> {
     app: &'a str,
     script: &'a [u8],
     url: &'a str,
-    proxy: EventLoopProxy<AppChanged>,
+    proxy: EventLoopProxy<FrameNeeded>,
     open: Option<OpenWindow>,
 }
 
@@ -98,6 +98,7 @@ impl OpenWindow {
         if physical.width == 0 || physical.height == 0 {
             return;
         }
+        self.runtime.start_frame();
         // Changes wait for the next frame, so that several can share it.
         for operation in self.runtime.take_transaction() {
             self.tree.apply(operation);
@@ -132,14 +133,14 @@ fn metrics(window: &Window) -> WindowMetrics {
     }
 }
 
-impl ApplicationHandler<AppChanged> for App<'_> {
+impl ApplicationHandler<FrameNeeded> for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_none() {
             self.open = Some(self.open(event_loop));
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, AppChanged: AppChanged) {
+    fn user_event(&mut self, _: &ActiveEventLoop, FrameNeeded: FrameNeeded) {
         if let Some(open) = &self.open {
             open.window.request_redraw();
         }

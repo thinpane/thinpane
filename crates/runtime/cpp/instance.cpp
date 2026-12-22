@@ -11,6 +11,7 @@
 #include <react/runtime/ReactInstance.h>
 #include <react/runtime/TimerManager.h>
 
+#include "animation_frames.h"
 #include "fabric.h"
 #include "js_thread.h"
 #include "native_modules.h"
@@ -26,6 +27,7 @@ struct Instance::State {
   std::unique_ptr<react::ReactInstance> react;
   WindowMetrics metrics;
   std::shared_ptr<Dimensions> dimensions;
+  std::shared_ptr<AnimationFrames> frames;
   std::unique_ptr<Fabric> fabric;
 };
 
@@ -101,15 +103,19 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
   state_->fabric = std::make_unique<Fabric>(*state_->react, events);
+  state_->frames = std::make_shared<AnimationFrames>(
+      state_->react->getBufferedRuntimeExecutor(), [events] { (*events)->frame_requested(); });
 
   state_->react->initializeRuntime({}, [events,
                                         jsInvoker = state_->react->createJSCallInvoker(),
-                                        dimensions = state_->dimensions](
+                                        dimensions = state_->dimensions,
+                                        frames = state_->frames](
                                            facebook::jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
     installNativeModules(runtime, jsInvoker, dimensions);
+    frames->install(runtime);
   });
 }
 
@@ -117,6 +123,7 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
 // before the scheduler it uses.
 Instance::~Instance() {
   state_->fabric->stop();
+  state_->thread->runOnQueueSync([this] { state_->frames->stop(); });
   state_->thread->quitSynchronous();
   state_->fabric = nullptr;
 }
@@ -147,6 +154,10 @@ void Instance::take_transaction(Transaction& transaction) const {
 
 void Instance::touch(const Touch& touch) const {
   state_->fabric->touch(touch);
+}
+
+void Instance::start_frame() const {
+  state_->frames->start();
 }
 
 std::unique_ptr<Instance> new_instance(
