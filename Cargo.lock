@@ -1017,6 +1017,7 @@ dependencies = [
  "anyrender_vello_gpu",
  "kurbo",
  "peniko",
+ "runtime",
  "text",
  "winit",
 ]

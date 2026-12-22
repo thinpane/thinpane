@@ -49,6 +49,7 @@ Needs Rust, Node, pnpm, Clang, CMake, Ninja and, on Linux, ICU's headers.
 ```sh
 pnpm install
 cargo test
+pnpm counter   # a demo app
 ```
 
 The first build compiles Hermes and React Native's C++, which takes minutes.

@@ -8,6 +8,7 @@
 namespace host {
 
 struct Events;
+struct Touch;
 struct Transaction;
 struct WindowMetrics;
 
@@ -22,6 +23,7 @@ class Instance {
   void start_app(rust::Str name) const;
   void resize(const WindowMetrics& metrics) const;
   void take_transaction(Transaction& transaction) const;
+  void touch(const Touch& touch) const;
 
  private:
   struct State;

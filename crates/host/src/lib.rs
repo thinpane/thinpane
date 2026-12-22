@@ -1,5 +1,17 @@
-//! Windows and drawing.
+//! Shows a React Native app in a window.
 
+mod delegate;
+mod input;
+mod tree;
 mod window;
 
-pub use window::{Content, run};
+use std::{error::Error, fs, path::Path};
+
+/// Opens a window with an app from a bundle made by Metro, and runs until it's
+/// closed. `app` is the name the bundle registers with `AppRegistry`.
+pub fn run(title: &str, app: &str, bundle: &Path) -> Result<(), Box<dyn Error>> {
+    let script = fs::read(bundle)
+        .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
+    window::run(title, app, &script, &bundle.to_string_lossy())?;
+    Ok(())
+}

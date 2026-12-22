@@ -9,7 +9,10 @@ use cxx::UniquePtr;
 
 use text::{LayoutHandle, TextContext, new_text_context};
 
-pub use ffi::{CornerRadii, CornerRadius, Frame, JsError, StackFrame, ViewData, WindowMetrics};
+pub use ffi::{
+    CornerRadii, CornerRadius, Frame, HitSlop, JsError, PointerEvents, StackFrame, Touch,
+    TouchPhase, ViewData, WindowMetrics,
+};
 
 #[cxx::bridge(namespace = "host")]
 mod ffi {
@@ -37,7 +40,7 @@ mod ffi {
         scale: f32,
     }
 
-    /// What a view needs to be drawn.
+    /// What a view needs to be drawn, and found under the pointer.
     #[derive(Debug, Clone, PartialEq)]
     struct ViewData {
         frame: Frame,
@@ -45,6 +48,8 @@ mod ffi {
         background_color: u32,
         opacity: f32,
         corner_radii: CornerRadii,
+        pointer_events: PointerEvents,
+        hit_slop: HitSlop,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.
@@ -68,6 +73,49 @@ mod ffi {
     struct CornerRadius {
         horizontal: f32,
         vertical: f32,
+    }
+
+    /// Which of a view and its children can be touched.
+    #[derive(Debug, Clone, Copy)]
+    enum PointerEvents {
+        Auto,
+        None,
+        /// Only its children.
+        BoxNone,
+        /// Only the view itself.
+        BoxOnly,
+    }
+
+    /// How far outside of its frame a view can be touched, in logical pixels.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct HitSlop {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum TouchPhase {
+        Start,
+        Move,
+        End,
+        Cancel,
+    }
+
+    /// A press of the pointer. Positions are in logical pixels.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Touch {
+        phase: TouchPhase,
+        /// The view the touch started on. Later phases go to the same one, even
+        /// if it's deleted in between.
+        target: i32,
+        /// Relative to the window.
+        x: f32,
+        y: f32,
+        /// Relative to the target.
+        local_x: f32,
+        local_y: f32,
     }
 
     /// Text with a single style.
@@ -135,6 +183,7 @@ mod ffi {
         fn start_app(&self, name: &str);
         fn resize(&self, metrics: &WindowMetrics);
         fn take_transaction(&self, transaction: &mut Transaction);
+        fn touch(&self, touch: &Touch);
     }
 }
 
@@ -298,5 +347,11 @@ impl Runtime {
         let mut transaction = Transaction::default();
         self.0.take_transaction(&mut transaction);
         transaction.0
+    }
+
+    /// Tells the app about a touch. There can be one at a time, and only views
+    /// from transactions already taken can be touched.
+    pub fn touch(&self, touch: Touch) {
+        self.0.touch(&touch);
     }
 }

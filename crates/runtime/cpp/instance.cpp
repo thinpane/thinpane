@@ -145,6 +145,10 @@ void Instance::take_transaction(Transaction& transaction) const {
   state_->fabric->takeTransaction(transaction);
 }
 
+void Instance::touch(const Touch& touch) const {
+  state_->fabric->touch(touch);
+}
+
 std::unique_ptr<Instance> new_instance(
     rust::Box<Events> events, const WindowMetrics& metrics) {
   return std::make_unique<Instance>(std::move(events), metrics);

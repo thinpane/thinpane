@@ -1,7 +1,14 @@
 // The app the tests in fabric.rs run.
 
 import {useState} from 'react';
-import {AppRegistry, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {
+  AppRegistry,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 function App() {
   const [count, setCount] = useState(0);
@@ -22,6 +29,25 @@ function App() {
   );
 }
 
+function Button({onPressIn}) {
+  return (
+    <Pressable
+      hitSlop={{left: 1, top: 2, right: 3, bottom: 4}}
+      onPressIn={onPressIn}
+      onPress={event => console.log(`pressed at ${event.nativeEvent.locationX}`)}
+      onPressOut={() => console.log('released')}
+      style={({pressed}) => [styles.button, pressed && styles.pressed]}>
+      <View pointerEvents="none" style={styles.extra} />
+    </Pressable>
+  );
+}
+
+// Pressing the button replaces it with another.
+function Replaced() {
+  const [key, setKey] = useState(0);
+  return <Button key={key} onPressIn={() => setKey(1)} />;
+}
+
 const styles = StyleSheet.create({
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
   box: {
@@ -36,10 +62,14 @@ const styles = StyleSheet.create({
   count: {fontSize: 24, color: 'red'},
   label: {alignSelf: 'flex-start', textAlign: 'center', padding: 5},
   extra: {height: 5, backgroundColor: 'blue'},
+  button: {padding: 10, backgroundColor: 'white'},
+  pressed: {backgroundColor: 'red'},
   narrow: {height: 6, backgroundColor: 'green'},
 });
 
 AppRegistry.registerComponent('App', () => App);
+AppRegistry.registerComponent('Button', () => Button);
+AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');
 });

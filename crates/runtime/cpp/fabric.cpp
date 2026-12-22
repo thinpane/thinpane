@@ -80,6 +80,19 @@ react::LayoutContext toContext(const WindowMetrics& metrics) {
   return {.pointScaleFactor = metrics.scale};
 }
 
+PointerEvents toPointerEvents(react::PointerEventsMode mode) {
+  switch (mode) {
+    case react::PointerEventsMode::Auto:
+      return PointerEvents::Auto;
+    case react::PointerEventsMode::None:
+      return PointerEvents::None;
+    case react::PointerEventsMode::BoxNone:
+      return PointerEvents::BoxNone;
+    case react::PointerEventsMode::BoxOnly:
+      return PointerEvents::BoxOnly;
+  }
+}
+
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
@@ -103,6 +116,14 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .top_right = toRadius(radii.topRight),
               .bottom_right = toRadius(radii.bottomRight),
               .bottom_left = toRadius(radii.bottomLeft),
+          },
+      .pointer_events = toPointerEvents(props.pointerEvents),
+      .hit_slop =
+          HitSlop{
+              .left = props.hitSlop.left,
+              .top = props.hitSlop.top,
+              .right = props.hitSlop.right,
+              .bottom = props.hitSlop.bottom,
           },
   };
 }
@@ -141,7 +162,7 @@ void Fabric::schedulerShouldRenderTransactions(
   (*events_)->transaction_ready();
 }
 
-void Fabric::takeTransaction(Transaction& transaction) const {
+void Fabric::takeTransaction(Transaction& transaction) {
   if (!surface_) {
     return;
   }
@@ -154,9 +175,12 @@ void Fabric::takeTransaction(Transaction& transaction) const {
     const auto& newView = mutation.newChildShadowView;
     switch (mutation.type) {
       case react::ShadowViewMutation::Create:
+        emitters_[newView.tag] =
+            std::static_pointer_cast<const react::TouchEventEmitter>(newView.eventEmitter);
         transaction.create(newView.tag);
         break;
       case react::ShadowViewMutation::Delete:
+        emitters_.erase(oldView.tag);
         transaction.delete_view(oldView.tag);
         break;
       case react::ShadowViewMutation::Insert:
@@ -173,6 +197,47 @@ void Fabric::takeTransaction(Transaction& transaction) const {
     }
   }
   scheduler_.reportMount(kSurfaceId);
+}
+
+void Fabric::touch(const Touch& touch) {
+  if (touch.phase == TouchPhase::Start) {
+    auto emitter = emitters_.find(touch.target);
+    touched_ = emitter != emitters_.end() ? emitter->second : nullptr;
+  }
+  if (!touched_) {
+    return;
+  }
+
+  react::Touch point;
+  point.pagePoint = {.x = touch.x, .y = touch.y};
+  point.offsetPoint = {.x = touch.local_x, .y = touch.local_y};
+  // Wayland doesn't tell windows where they are on the screen.
+  point.screenPoint = point.pagePoint;
+  point.target = touch.target;
+  point.timeStamp = react::HighResTimeStamp::now();
+
+  react::TouchEvent event;
+  event.changedTouches.insert(point);
+  event.targetTouches.insert(point);
+  switch (touch.phase) {
+    case TouchPhase::Start:
+      event.touches.insert(point);
+      touched_->onTouchStart(std::move(event));
+      break;
+    case TouchPhase::Move:
+      event.touches.insert(point);
+      touched_->onTouchMove(std::move(event));
+      break;
+    // A touch that has ended is no longer among the current ones.
+    case TouchPhase::End:
+      touched_->onTouchEnd(std::move(event));
+      touched_ = nullptr;
+      break;
+    case TouchPhase::Cancel:
+      touched_->onTouchCancel(std::move(event));
+      touched_ = nullptr;
+      break;
+  }
 }
 
 void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {

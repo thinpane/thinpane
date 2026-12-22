@@ -1,84 +1,147 @@
 use std::sync::Arc;
 
-use anyrender::{PaintScene, WindowRenderer};
+use anyrender::WindowRenderer;
 use anyrender_vello_gpu::VelloGpuWindowRenderer;
-use kurbo::{Affine, Size};
+use kurbo::{Affine, Point, Size};
+use runtime::{Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
+    dpi::LogicalSize,
     error::EventLoopError,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
+    event::{ElementState, MouseButton, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
 
-/// What a window shows.
-pub trait Content {
-    /// Draws the whole window. `size` is in logical pixels, and `transform`
-    /// turns those into the window's physical pixels.
-    fn draw(&mut self, scene: &mut impl PaintScene, size: Size, transform: Affine);
-}
+use crate::{
+    delegate::{AppChanged, HostDelegate},
+    input::Pointer,
+    tree::ViewTree,
+};
 
-/// Opens a window and runs until it's closed.
-pub fn run(title: &str, content: impl Content) -> Result<(), EventLoopError> {
+pub fn run(title: &str, app: &str, script: &[u8], url: &str) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
-    EventLoop::new()?.run_app(&mut App {
+    let event_loop = EventLoop::with_user_event().build()?;
+    let proxy = event_loop.create_proxy();
+    event_loop.run_app(&mut App {
         title,
-        content,
+        app,
+        script,
+        url,
+        proxy,
         open: None,
     })
 }
 
-struct App<'a, C> {
+struct App<'a> {
     title: &'a str,
-    content: C,
+    app: &'a str,
+    script: &'a [u8],
+    url: &'a str,
+    proxy: EventLoopProxy<AppChanged>,
     open: Option<OpenWindow>,
 }
 
 struct OpenWindow {
-    window: Arc<Window>,
+    runtime: Runtime,
+    metrics: WindowMetrics,
+    tree: ViewTree,
+    pointer: Pointer,
     renderer: VelloGpuWindowRenderer,
+    window: Arc<Window>,
 }
 
-impl OpenWindow {
-    fn new(event_loop: &ActiveEventLoop, title: &str) -> Self {
+impl App<'_> {
+    fn open(&self, event_loop: &ActiveEventLoop) -> OpenWindow {
         let window = event_loop
-            .create_window(Window::default_attributes().with_title(title))
+            .create_window(Window::default_attributes().with_title(self.title))
             .expect("failed to create a window");
         let window = Arc::new(window);
+
+        // The app starts on its own thread while the renderer does on this one.
+        let metrics = metrics(&window);
+        let runtime = Runtime::new(HostDelegate(self.proxy.clone()), metrics);
+        runtime.load_script(self.script, self.url);
+        runtime.start_app(self.app);
+
         let size = window.inner_size();
         let mut renderer = VelloGpuWindowRenderer::new();
         // On desktop this finishes before returning.
         renderer.resume(window.clone(), size.width, size.height, || {});
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
-        Self { window, renderer }
+        OpenWindow {
+            runtime,
+            metrics,
+            tree: ViewTree::new(),
+            pointer: Pointer::default(),
+            renderer,
+            window,
+        }
+    }
+}
+
+impl OpenWindow {
+    fn resize(&mut self) {
+        let metrics = metrics(&self.window);
+        // A minimized window on Windows has no size. The app keeps its layout.
+        if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
+            self.metrics = metrics;
+            self.runtime.resize(metrics);
+        }
+        self.window.request_redraw();
     }
 
-    fn draw(&mut self, content: &mut impl Content) {
-        let size = self.window.inner_size();
-        // A minimized window on Windows has no size, and nothing to draw to.
-        if size.width == 0 || size.height == 0 {
+    fn draw(&mut self) {
+        let physical = self.window.inner_size();
+        if physical.width == 0 || physical.height == 0 {
             return;
         }
-        self.renderer.set_size(size.width, size.height);
+        // Changes wait for the next frame, so that several can share it.
+        for operation in self.runtime.take_transaction() {
+            self.tree.apply(operation);
+        }
+        self.renderer.set_size(physical.width, physical.height);
         let scale = self.window.scale_factor();
-        let size = size.to_logical(scale);
+        let size: LogicalSize<f64> = physical.to_logical(scale);
         self.window.pre_present_notify();
         self.renderer.render(|scene| {
-            content.draw(
+            self.tree.draw(
                 scene,
                 Size::new(size.width, size.height),
                 Affine::scale(scale),
             );
         });
     }
+
+    fn send(&self, touch: Option<Touch>) {
+        if let Some(touch) = touch {
+            self.runtime.touch(touch);
+        }
+    }
 }
 
-impl<C: Content> ApplicationHandler for App<'_, C> {
+fn metrics(window: &Window) -> WindowMetrics {
+    let scale = window.scale_factor();
+    let size: LogicalSize<f32> = window.inner_size().to_logical(scale);
+    WindowMetrics {
+        width: size.width,
+        height: size.height,
+        scale: scale as f32,
+    }
+}
+
+impl ApplicationHandler<AppChanged> for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_none() {
-            self.open = Some(OpenWindow::new(event_loop, self.title));
+            self.open = Some(self.open(event_loop));
+        }
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, AppChanged: AppChanged) {
+        if let Some(open) = &self.open {
+            open.window.request_redraw();
         }
     }
 
@@ -88,12 +151,32 @@ impl<C: Content> ApplicationHandler for App<'_, C> {
         };
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => open.resize(),
             // Frames aren't drawn while the window is hidden, so one is needed
             // when it shows again.
-            WindowEvent::Resized(_)
-            | WindowEvent::ScaleFactorChanged { .. }
-            | WindowEvent::Occluded(false) => open.window.request_redraw(),
-            WindowEvent::RedrawRequested => open.draw(&mut self.content),
+            WindowEvent::Occluded(false) => open.window.request_redraw(),
+            WindowEvent::RedrawRequested => open.draw(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let position = position.to_logical(open.window.scale_factor());
+                let touch = open.pointer.move_to(Point::new(position.x, position.y));
+                open.send(touch);
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let touch = match state {
+                    ElementState::Pressed => open.pointer.press(&open.tree),
+                    ElementState::Released => open.pointer.release(),
+                };
+                open.send(touch);
+            }
+            // The release may never come.
+            WindowEvent::Focused(false) => {
+                let touch = open.pointer.cancel();
+                open.send(touch);
+            }
             _ => {}
         }
     }

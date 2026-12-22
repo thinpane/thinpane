@@ -1,8 +1,10 @@
 #pragma once
 
 #include <memory>
+#include <unordered_map>
 
 #include <react/renderer/componentregistry/ComponentDescriptorProviderRegistry.h>
+#include <react/renderer/components/view/TouchEventEmitter.h>
 #include <react/renderer/scheduler/Scheduler.h>
 #include <react/renderer/scheduler/SchedulerDelegate.h>
 #include <react/renderer/scheduler/SurfaceHandler.h>
@@ -14,6 +16,7 @@
 namespace host {
 
 struct Events;
+struct Touch;
 struct Transaction;
 struct WindowMetrics;
 
@@ -24,7 +27,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
   void start(const std::string& app, const WindowMetrics& metrics);
   void resize(const WindowMetrics& metrics);
-  void takeTransaction(Transaction& transaction) const;
+  void takeTransaction(Transaction& transaction);
+  void touch(const Touch& touch);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();
@@ -64,6 +68,12 @@ class Fabric final : facebook::react::SchedulerDelegate {
   std::shared_ptr<const TextLayouts> textLayouts_;
   facebook::react::Scheduler scheduler_;
   std::unique_ptr<facebook::react::SurfaceHandler> surface_;
+
+  // Sends events to each mounted view.
+  std::unordered_map<facebook::react::Tag, facebook::react::SharedTouchEventEmitter> emitters_;
+  // The touched view's. Kept until the touch ends even if the view goes, because
+  // JavaScript has to see the end of every touch.
+  facebook::react::SharedTouchEventEmitter touched_;
 };
 
 } // namespace host

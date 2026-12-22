@@ -13,8 +13,8 @@ use std::{
 };
 
 use runtime::{
-    CornerRadius, Delegate, Frame, JsError, LogLevel, MountOperation, ROOT_TAG, Runtime, ViewData,
-    WindowMetrics,
+    CornerRadius, Delegate, Frame, HitSlop, JsError, LogLevel, MountOperation, PointerEvents,
+    ROOT_TAG, Runtime, Touch, TouchPhase, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -144,11 +144,12 @@ impl Tree {
             .collect()
     }
 
+    fn tag(&self, index: usize) -> i32 {
+        self.0[&ROOT_TAG].children[index]
+    }
+
     fn text(&self, index: usize) -> &Text {
-        self.0[&self.0[&ROOT_TAG].children[index]]
-            .text
-            .as_ref()
-            .unwrap()
+        self.0[&self.tag(index)].text.as_ref().unwrap()
     }
 }
 
@@ -170,10 +171,44 @@ impl App {
         }
     }
 
-    fn start() -> Self {
+    fn start(name: &str) -> Self {
         let app = Self::load();
-        app.runtime.start_app("App");
+        app.runtime.start_app(name);
         app
+    }
+
+    fn touch(&self, phase: TouchPhase, target: i32) {
+        self.runtime.touch(Touch {
+            phase,
+            target,
+            x: 6.0,
+            y: 7.0,
+            local_x: 5.0,
+            local_y: 6.0,
+        });
+    }
+
+    /// Applies transactions until the message is logged, and returns all that
+    /// were.
+    fn log_until(&mut self, last: &str) -> Vec<String> {
+        let mut log = Vec::new();
+        loop {
+            match self.next() {
+                Event::TransactionReady => {
+                    for operation in self.runtime.take_transaction() {
+                        self.tree.apply(&operation);
+                    }
+                }
+                Event::Log(message) => {
+                    let done = message == last;
+                    log.push(message);
+                    if done {
+                        return log;
+                    }
+                }
+                Event::Error(error) => panic!("{error:?}"),
+            }
+        }
     }
 
     fn run(&self, script: &str) {
@@ -212,7 +247,7 @@ fn is_mounted(tree: &Tree) -> bool {
 
 #[test]
 fn mounts_laid_out_views() {
-    let mut app = App::start();
+    let mut app = App::start("App");
     app.update_until(is_mounted);
 
     let [container, box_, text, label] = app.tree.views()[..] else {
@@ -267,7 +302,7 @@ fn mounts_laid_out_views() {
 
 #[test]
 fn updates_only_what_changed() {
-    let mut app = App::start();
+    let mut app = App::start("App");
     app.update_until(is_mounted);
 
     app.run("setCount(1)");
@@ -297,7 +332,7 @@ fn updates_only_what_changed() {
 
 #[test]
 fn lays_out_again_when_resized() {
-    let mut app = App::start();
+    let mut app = App::start("App");
     app.update_until(is_mounted);
 
     app.runtime.resize(WindowMetrics {
@@ -314,20 +349,66 @@ fn lays_out_again_when_resized() {
 
 #[test]
 fn sends_events_to_components() {
-    let app = App::start();
-    loop {
-        match app.next() {
-            Event::Log(message) if message == "laid out 400 wide" => break,
-            Event::Error(error) => panic!("{error:?}"),
-            _ => {}
+    App::start("App").log_until("laid out 400 wide");
+}
+
+#[test]
+fn presses_buttons() {
+    let mut app = App::start("Button");
+    app.update_until(is_mounted);
+    let button = app.tree.tag(0);
+    let view = app.tree.views()[0];
+    assert_eq!(view.pointer_events, PointerEvents::Auto);
+    assert_eq!(
+        view.hit_slop,
+        HitSlop {
+            left: 1.0,
+            top: 2.0,
+            right: 3.0,
+            bottom: 4.0
         }
-    }
+    );
+    let child = &app.tree.0[&app.tree.0[&button].children[0]];
+    let child = child.view.as_ref().unwrap();
+    assert_eq!(child.pointer_events, PointerEvents::None);
+
+    app.touch(TouchPhase::Start, button);
+    app.update_until(|tree| tree.views()[0].background_color == 0xffff_0000);
+    app.touch(TouchPhase::Move, button);
+    app.touch(TouchPhase::End, button);
+    assert_eq!(app.log_until("released"), ["pressed at 5", "released"]);
+}
+
+#[test]
+fn cancels_presses() {
+    let mut app = App::start("Button");
+    app.update_until(is_mounted);
+    let button = app.tree.tag(0);
+    app.touch(TouchPhase::Start, button);
+    app.update_until(|tree| tree.views()[0].background_color == 0xffff_0000);
+    app.touch(TouchPhase::Cancel, button);
+    assert_eq!(app.log_until("released"), ["released"]);
+}
+
+#[test]
+fn ends_touches_on_deleted_views() {
+    let mut app = App::start("Replaced");
+    app.update_until(is_mounted);
+    let button = app.tree.tag(0);
+    app.touch(TouchPhase::Start, button);
+    app.update_until(|tree| tree.tag(0) != button);
+    app.touch(TouchPhase::End, button);
+
+    // The next touch works only if the previous one has ended.
+    let button = app.tree.tag(0);
+    app.touch(TouchPhase::Start, button);
+    app.touch(TouchPhase::End, button);
+    app.log_until("pressed at 5");
 }
 
 #[test]
 fn reports_errors_from_components() {
-    let app = App::load();
-    app.runtime.start_app("Broken");
+    let app = App::start("Broken");
     loop {
         if let Event::Error(error) = app.next() {
             assert!(error.message.contains("broken component"), "{error:?}");
@@ -338,5 +419,5 @@ fn reports_errors_from_components() {
 
 #[test]
 fn stops_before_the_app_is_mounted() {
-    drop(App::start());
+    drop(App::start("App"));
 }
