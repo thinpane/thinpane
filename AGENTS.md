@@ -7,10 +7,6 @@ app, whether or not they have used React Native before.
 This is a private prototype, to be open-sourced when mature: no CLI, docs site or
 router yet. It succeeds react-native-gtk, and is cross-platform.
 
-The repository holds the framework and a Telegram client that drives what we
-build. The client is a slice: chat list, one conversation, composer. Nothing
-specific to Telegram goes into the framework.
-
 ## Architecture
 
 React → Fabric + Yoga → mount operations → a thin view tree in Rust → GPU
@@ -28,19 +24,16 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
   measuring whenever the width matches.
 - Redraw only what changed, and nothing while idle.
 
-## Steps
+## Goals
 
-Stop after each step to show the result.
-
-1. **React on screen.** Hermes and Fabric running, with a View, a Text and a
-   Pressable that updates state, in a window drawn by Vello GPU, on Linux.
-2. **Chat list and conversation** on recorded data, scrolling smoothly. Measure
-   startup and memory, and time each frame by stage: JavaScript, layout,
-   mounting, drawing.
-3. **TDLib** as a native module, with real chats.
-4. **The composer**: a multiline text input with selection, clipboard, input
-   methods and a screen reader.
-5. **Real testing on Windows and macOS**, then decide whether to continue.
+- Plain React Native code works on the desktop: the same components, styles and
+  APIs, with mobile-only ones failing clearly or doing nothing.
+- It feels native: smooth scrolling, good text input, input methods and screen
+  readers.
+- It stays light: fast startup, low memory and no work while idle, all measured.
+- Every feature is tested the way a user meets it, in a real window.
+- A Telegram client, built on TDLib, is the flagship app and proves the framework
+  on something real. Nothing specific to Telegram goes into the framework.
 
 ## Building
 
