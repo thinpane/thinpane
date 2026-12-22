@@ -1,4 +1,14 @@
-import {AppRegistry, FlatList, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {useEffect} from 'react';
+import {
+  Animated,
+  AppRegistry,
+  FlatList,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useAnimatedValue,
+} from 'react-native';
 
 // Made up, and always the same.
 const NAMES = ['Ada', 'Bruno', 'Chiara', 'Dmitri', 'Eleni'];
@@ -67,6 +77,30 @@ function List() {
   );
 }
 
+// 200 boxes that turn and fade.
+function Turning() {
+  const progress = useAnimatedValue(0);
+  useEffect(() => {
+    const config = {toValue: 1, duration: 1000, useNativeDriver: true};
+    Animated.loop(Animated.timing(progress, config)).start();
+  }, [progress]);
+  const rotate = progress.interpolate({inputRange: [0, 1], outputRange: ['0deg', '360deg']});
+  return (
+    <View style={styles.turning}>
+      {MESSAGES.slice(0, 200).map(index => (
+        <Animated.View
+          key={index}
+          style={[
+            styles.avatar,
+            {backgroundColor: COLORS[index % 5], borderRadius: 8},
+            {opacity: progress, transform: [{rotate}]},
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   // Each needs a layer of its own.
   faded: {opacity: 0.9},
@@ -74,6 +108,7 @@ const styles = StyleSheet.create({
   chat: {padding: 12, gap: 8},
   row: {flexDirection: 'row', alignItems: 'flex-end', gap: 8},
   ownRow: {justifyContent: 'flex-end'},
+  turning: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 10},
   avatar: {
     width: 36,
     height: 36,
@@ -106,3 +141,4 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
 AppRegistry.registerComponent('List', () => List);
+AppRegistry.registerComponent('Turning', () => Turning);

@@ -29,6 +29,7 @@ class Instance {
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void start_frame() const;
+  void run_animations() const;
 
  private:
   struct State;

@@ -5,7 +5,7 @@
 #include <cxxreact/JSBigString.h>
 #include <hermes/hermes.h>
 #include <react/featureflags/ReactNativeFeatureFlags.h>
-#include <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
+#include <react/featureflags/ReactNativeFeatureFlagsOverridesOSSStable.h>
 #include <react/runtime/JSRuntimeBindings.h>
 #include <react/runtime/JSRuntimeFactory.h>
 #include <react/runtime/ReactInstance.h>
@@ -33,7 +33,8 @@ struct Instance::State {
 
 namespace {
 
-class FeatureFlags final : public react::ReactNativeFeatureFlagsDefaults {
+// What React Native turns on in its releases, and:
+class FeatureFlags final : public react::ReactNativeFeatureFlagsOverridesOSSStable {
  public:
   // Report errors from C++ always, without a native module for JavaScript to
   // report them through.
@@ -162,6 +163,10 @@ void Instance::scrolled(int32_t tag, Offset offset) const {
 
 void Instance::dragged(int32_t tag, DragPhase phase, Offset offset) const {
   state_->fabric->dragged(tag, phase, offset);
+}
+
+void Instance::run_animations() const {
+  state_->fabric->runAnimations();
 }
 
 void Instance::start_frame() const {

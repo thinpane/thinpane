@@ -61,6 +61,7 @@ mod linux {
             ("List", small, SLOW),
             ("List", small, FAST),
             ("List", small, FASTEST),
+            ("Turning", small, 0.0),
         ] {
             let mut window = open(app, size);
             // The first frames fill caches.

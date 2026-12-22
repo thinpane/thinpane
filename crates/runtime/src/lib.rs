@@ -421,17 +421,19 @@ mod ffi {
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn start_frame(&self);
+        fn run_animations(&self);
     }
 }
 
 /// What the runtime reports back. Methods are called on the JavaScript thread,
-/// except `transaction_ready`, which can be called on any.
+/// except `transaction_ready` and `frame_requested`, which can be called on any.
 pub trait Delegate: Send + Sync {
     fn log(&self, level: LogLevel, message: String);
     fn error(&self, error: JsError);
     /// The app changed: [`Runtime::take_transaction`] has something to return.
     fn transaction_ready(&self);
-    /// JavaScript waits for a frame: [`Runtime::start_frame`] has to be called.
+    /// JavaScript or an animation waits for a frame: [`Runtime::start_frame`] and
+    /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
 }
 
@@ -626,6 +628,13 @@ impl Runtime {
     /// `ScrollView`.
     pub fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset) {
         self.0.dragged(tag, phase, offset);
+    }
+
+    /// Moves animations on to the current time, if there are any. What that
+    /// changes, and what follows scrolling, is in the next transaction. It has to
+    /// be called whenever a frame is drawn, on the thread that reports scrolling.
+    pub fn run_animations(&self) {
+        self.0.run_animations();
     }
 
     /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It

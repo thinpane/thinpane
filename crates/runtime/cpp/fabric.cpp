@@ -74,7 +74,8 @@ std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents
 react::SchedulerToolbox makeToolbox(
     react::ReactInstance& react,
     const react::ComponentDescriptorProviderRegistry& components,
-    const std::shared_ptr<const TextLayouts>& textLayouts) {
+    const std::shared_ptr<const TextLayouts>& textLayouts,
+    const std::shared_ptr<Choreographer>& choreographer) {
   auto runtimeScheduler = react.getRuntimeScheduler();
   auto context = std::make_shared<react::ContextContainer>();
   context->insert(
@@ -97,6 +98,7 @@ react::SchedulerToolbox makeToolbox(
   toolbox.eventBeatFactory = [runtimeScheduler](auto owner) {
     return std::make_unique<ImmediateEventBeat>(std::move(owner), *runtimeScheduler);
   };
+  toolbox.animationChoreographer = choreographer;
   return toolbox;
 }
 
@@ -527,7 +529,10 @@ Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> e
     : events_(std::move(events)),
       components_(makeComponents(events_)),
       textLayouts_(std::make_shared<const TextLayouts>()),
-      scheduler_(makeToolbox(react, *components_, textLayouts_), nullptr, this) {}
+      choreographer_(
+          std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
+      scheduler_(
+          makeToolbox(react, *components_, textLayouts_, choreographer_), nullptr, this) {}
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
   surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);
@@ -567,6 +572,12 @@ void Fabric::takeTransaction(Transaction& transaction) {
     commands.swap(commands_);
   }
   takeMutations(transaction);
+  for (auto tag : changed_) {
+    if (auto view = views_.find(tag); view != views_.end()) {
+      transaction.update(tag, toViewData(view->second));
+    }
+  }
+  changed_.clear();
   for (const auto& command : commands) {
     command(transaction);
   }
@@ -577,6 +588,7 @@ void Fabric::takeMutations(Transaction& transaction) {
   if (!pulled) {
     return;
   }
+  const auto committed = pulled->getTelemetry().getCommitStartTime();
   // Applied once the content is there.
   std::vector<std::pair<react::Tag, react::Point>> offsets;
   for (const auto& mutation : pulled->getMutations()) {
@@ -584,24 +596,20 @@ void Fabric::takeMutations(Transaction& transaction) {
     const auto& newView = mutation.newChildShadowView;
     switch (mutation.type) {
       case react::ShadowViewMutation::Create:
-        emitters_[newView.tag] =
-            std::static_pointer_cast<const react::TouchEventEmitter>(newView.eventEmitter);
         if (isScrollView(newView) && scrollViewProps(newView).contentOffset != react::Point{}) {
           offsets.emplace_back(newView.tag, scrollViewProps(newView).contentOffset);
         }
         transaction.create(newView.tag);
         break;
       case react::ShadowViewMutation::Delete:
-        emitters_.erase(oldView.tag);
-        scrollViews_.erase(oldView.tag);
+        views_.erase(oldView.tag);
+        animated_.erase(oldView.tag);
         transaction.delete_view(oldView.tag);
         break;
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         setText(transaction, newView);
-        if (isScrollView(newView)) {
-          scrollViews_.insert_or_assign(newView.tag, newView);
-        }
+        mount(newView, committed);
         break;
       case react::ShadowViewMutation::Remove:
         transaction.remove(oldView.tag, mutation.parentTag, mutation.index);
@@ -609,9 +617,7 @@ void Fabric::takeMutations(Transaction& transaction) {
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
         setText(transaction, newView);
-        if (isScrollView(newView)) {
-          scrollViews_.insert_or_assign(newView.tag, newView);
-        }
+        mount(newView, committed);
         if (isScrollView(newView)) {
           const auto& offset = scrollViewProps(newView).contentOffset;
           if (offset != scrollViewProps(oldView).contentOffset) {
@@ -625,6 +631,55 @@ void Fabric::takeMutations(Transaction& transaction) {
     transaction.scroll_to(tag, toOffset(offset));
   }
   scheduler_.reportMount(kSurfaceId);
+}
+
+void Fabric::mount(const react::ShadowView& view, react::TelemetryTimePoint committed) {
+  views_.insert_or_assign(view.tag, view);
+  auto entry = animated_.find(view.tag);
+  if (entry == animated_.end()) {
+    return;
+  }
+  auto& values = entry->second;
+  std::erase_if(values, [&](const auto& value) { return value.second.time < committed; });
+  if (values.empty()) {
+    animated_.erase(entry);
+    return;
+  }
+  // They changed while this was on its way.
+  folly::dynamic props = folly::dynamic::object();
+  for (const auto& [name, value] : values) {
+    props[name] = value.value;
+  }
+  setProps(view.tag, props);
+}
+
+void Fabric::setProps(react::Tag tag, const folly::dynamic& props) {
+  auto& view = views_.at(tag);
+  const auto* component =
+      scheduler_.findComponentDescriptorByHandle_DO_NOT_USE_THIS_IS_BROKEN(view.componentHandle);
+  view.props = component->cloneProps(
+      react::PropsParserContext{kSurfaceId, *scheduler_.getContextContainer()},
+      view.props,
+      react::RawProps(props));
+  changed_.insert(tag);
+}
+
+void Fabric::schedulerShouldSynchronouslyUpdateViewOnUIThread(
+    react::Tag tag, const folly::dynamic& props) {
+  // It can be gone, or not here yet.
+  if (!views_.contains(tag)) {
+    return;
+  }
+  const auto now = react::telemetryTimePointNow();
+  auto& values = animated_[tag];
+  for (const auto& [name, value] : props.items()) {
+    values.insert_or_assign(name.asString(), AnimatedValue{.value = value, .time = now});
+  }
+  setProps(tag, props);
+}
+
+void Fabric::runAnimations() {
+  choreographer_->run();
 }
 
 void Fabric::schedulerDidDispatchCommand(
@@ -652,8 +707,8 @@ void Fabric::schedulerDidDispatchCommand(
 }
 
 void Fabric::scrolled(react::Tag tag, const Offset& offset) {
-  auto entry = scrollViews_.find(tag);
-  if (entry == scrollViews_.end()) {
+  auto entry = views_.find(tag);
+  if (entry == views_.end() || !isScrollView(entry->second)) {
     return;
   }
   const auto& view = entry->second;
@@ -668,8 +723,8 @@ void Fabric::scrolled(react::Tag tag, const Offset& offset) {
 }
 
 void Fabric::dragged(react::Tag tag, DragPhase phase, const Offset& offset) {
-  auto entry = scrollViews_.find(tag);
-  if (entry == scrollViews_.end()) {
+  auto entry = views_.find(tag);
+  if (entry == views_.end() || !isScrollView(entry->second)) {
     return;
   }
   const auto& view = entry->second;
@@ -685,8 +740,10 @@ void Fabric::dragged(react::Tag tag, DragPhase phase, const Offset& offset) {
 
 void Fabric::touch(const Touch& touch) {
   if (touch.phase == TouchPhase::Start) {
-    auto emitter = emitters_.find(touch.target);
-    touched_ = emitter != emitters_.end() ? emitter->second : nullptr;
+    auto view = views_.find(touch.target);
+    touched_ = view != views_.end()
+        ? std::static_pointer_cast<const react::TouchEventEmitter>(view->second.eventEmitter)
+        : nullptr;
   }
   if (!touched_) {
     return;

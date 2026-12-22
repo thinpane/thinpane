@@ -107,7 +107,10 @@ impl OpenWindow {
         self.runtime.start_frame();
         // Changes wait for the next frame, so that several can share it.
         self.tree.apply(self.runtime.take_transaction());
+        self.runtime.run_animations();
         self.report_scrolling();
+        // What animations changed and what follows the scrolling.
+        self.tree.apply(self.runtime.take_transaction());
         self.renderer.set_size(physical.width, physical.height);
         let scale = self.window.scale_factor();
         let size: LogicalSize<f64> = physical.to_logical(scale);

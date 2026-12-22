@@ -2,9 +2,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <react/renderer/componentregistry/ComponentDescriptorProviderRegistry.h>
@@ -13,7 +16,9 @@
 #include <react/renderer/scheduler/SchedulerDelegate.h>
 #include <react/renderer/scheduler/SurfaceHandler.h>
 #include <react/runtime/ReactInstance.h>
+#include <react/utils/Telemetry.h>
 
+#include "choreographer.h"
 #include "rust/cxx.h"
 #include "text_layouts.h"
 
@@ -36,6 +41,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
+  void runAnimations();
   void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
@@ -43,6 +49,9 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
  private:
   void takeMutations(Transaction& transaction);
+  void mount(
+      const facebook::react::ShadowView& view, facebook::react::TelemetryTimePoint committed);
+  void setProps(facebook::react::Tag tag, const folly::dynamic& props);
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
 
   void schedulerShouldRenderTransactions(
@@ -52,6 +61,11 @@ class Fabric final : facebook::react::SchedulerDelegate {
       const facebook::react::ShadowView& view,
       const std::string& name,
       const folly::dynamic& arguments) override;
+
+  // An animation changed a view, without a commit. Only called on the thread that
+  // takes transactions.
+  void schedulerShouldSynchronouslyUpdateViewOnUIThread(
+      facebook::react::Tag tag, const folly::dynamic& props) override;
 
   // The app's tree is taken when it should be shown, not on every commit.
   void schedulerDidFinishTransaction(
@@ -63,8 +77,6 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void schedulerDidSendAccessibilityEvent(
       const facebook::react::ShadowView&, const std::string&) override {}
   void schedulerDidSetIsJSResponder(const facebook::react::ShadowView&, bool, bool) override {}
-  void schedulerShouldSynchronouslyUpdateViewOnUIThread(
-      facebook::react::Tag, const folly::dynamic&) override {}
   void schedulerDidUpdateShadowTree(
       const std::unordered_map<facebook::react::Tag, folly::dynamic>&) override {}
   void schedulerDidCaptureViewSnapshot(
@@ -78,12 +90,23 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // runtimes, because React Native doesn't lock them when starting one.
   std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
   std::shared_ptr<const TextLayouts> textLayouts_;
+  std::shared_ptr<Choreographer> choreographer_;
   facebook::react::Scheduler scheduler_;
   std::unique_ptr<facebook::react::SurfaceHandler> surface_;
 
-  // Sends events to each mounted view.
-  std::unordered_map<facebook::react::Tag, facebook::react::SharedTouchEventEmitter> emitters_;
-  std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> scrollViews_;
+  // The mounted views, as last drawn.
+  std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> views_;
+
+  // What an animation set a property to, and when.
+  struct AnimatedValue {
+    folly::dynamic value;
+    facebook::react::TelemetryTimePoint time;
+  };
+  // By property. Commits contain the values from before they started, so these are
+  // kept until the next one that has them.
+  std::unordered_map<facebook::react::Tag, std::map<std::string, AnimatedValue>> animated_;
+  // Those that changed since the last transaction.
+  std::unordered_set<facebook::react::Tag> changed_;
 
   // What JavaScript told views to do since the last transaction.
   std::mutex commandsMutex_;

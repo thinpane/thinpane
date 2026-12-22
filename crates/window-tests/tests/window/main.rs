@@ -1,6 +1,7 @@
 //! Opens apps in a window and checks what they show.
 #![cfg(target_os = "linux")]
 
+mod animation;
 mod input;
 mod list;
 mod scroll;

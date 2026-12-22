@@ -1,7 +1,16 @@
 // The apps the tests in tests/ open, one for each.
 
 import {useEffect, useRef, useState} from 'react';
-import {AppRegistry, FlatList, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {
+  Animated,
+  AppRegistry,
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useAnimatedValue,
+} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
 // on the right it's raised.
@@ -264,6 +273,93 @@ function Messages() {
   );
 }
 
+// The bar at the bottom moves the button to the right, while JavaScript is busy.
+// It turns green once JavaScript knows that the button is there.
+function MovingButton() {
+  const x = useAnimatedValue(0);
+  const [arrived, setArrived] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const move = () => {
+    Animated.timing(x, {toValue: 150, duration: 300, useNativeDriver: true}).start(result =>
+      setArrived(result.finished),
+    );
+    setTimeout(() => {
+      const end = Date.now() + 1000;
+      while (Date.now() < end);
+    }, 50);
+  };
+  return (
+    <View style={[styles.window, {flexDirection: 'column'}]}>
+      <Animated.View style={{transform: [{translateX: x}]}}>
+        <Pressable
+          onPress={() => setPressed(true)}
+          style={{width: 50, height: 50, backgroundColor: pressed ? '#0000ff' : '#ff0000'}}
+        />
+      </Animated.View>
+      <Pressable
+        onPress={move}
+        style={{flex: 1, backgroundColor: arrived ? '#00ff00' : '#000000'}}
+      />
+    </View>
+  );
+}
+
+// Boxes that all change in a different way. The black one says that they have.
+function Animations() {
+  const [done, setDone] = useState(false);
+  const progress = useAnimatedValue(0);
+  const jump = useAnimatedValue(0);
+  const fromJavaScript = useAnimatedValue(20);
+  useEffect(() => {
+    const config = {toValue: 1, useNativeDriver: true};
+    Animated.sequence([
+      Animated.timing(progress, {...config, duration: 200}),
+      Animated.spring(jump, {...config, stiffness: 500, damping: 30}),
+      Animated.timing(fromJavaScript, {toValue: 50, duration: 100, useNativeDriver: false}),
+    ]).start(() => setDone(true));
+  }, [progress, jump, fromJavaScript]);
+  const to = (from, to) => progress.interpolate({inputRange: [0, 1], outputRange: [from, to]});
+  const box = style => <Animated.View style={[{width: 20, height: 20}, style]} />;
+  return (
+    <View style={styles.window}>
+      {box({backgroundColor: '#000000', opacity: to(1, 0)})}
+      {box({backgroundColor: to('#ff0000', '#0000ff')})}
+      {box({backgroundColor: '#ff0000', width: to(20, 60)})}
+      {box({backgroundColor: '#00ff00', transform: [{translateY: Animated.multiply(jump, 50)}]})}
+      {box({backgroundColor: done ? '#000000' : '#808080'})}
+      {box({backgroundColor: '#0000ff', height: fromJavaScript})}
+    </View>
+  );
+}
+
+// A blue bar that stays at the top by moving as much as the content scrolls. It's
+// rendered all the time meanwhile.
+function PinnedBar() {
+  const y = useAnimatedValue(0);
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setCount(count => count + 1), 3);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Animated.ScrollView
+      onScroll={Animated.event([{nativeEvent: {contentOffset: {y}}}], {useNativeDriver: true})}>
+      <Animated.View
+        style={{
+          width: 100 + (count % 2),
+          height: 20,
+          zIndex: 1,
+          backgroundColor: '#0000ff',
+          transform: [{translateY: y}],
+        }}
+      />
+      {MANY.slice(0, 200).map(index => (
+        <View key={index} style={{height: 20, backgroundColor: rowColor(index)}} />
+      ))}
+    </Animated.ScrollView>
+  );
+}
+
 // Changes color after a few frames, in which nothing else changes.
 function Waiting() {
   const [done, setDone] = useState(false);
@@ -473,6 +569,9 @@ AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);
+AppRegistry.registerComponent('MovingButton', () => MovingButton);
+AppRegistry.registerComponent('Animations', () => Animations);
+AppRegistry.registerComponent('PinnedBar', () => PinnedBar);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);
