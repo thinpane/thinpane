@@ -44,7 +44,8 @@ Stop after each step to show the result.
 
 ## Building
 
-Needs Rust, Node, pnpm, Clang, CMake, Ninja and, on Linux, ICU's headers.
+Needs Rust, Node, pnpm, Clang, CMake, Ninja and, on Linux, the development
+packages of ICU and libxkbcommon.
 
 ```sh
 pnpm install
@@ -53,6 +54,7 @@ pnpm counter   # a demo app
 ```
 
 The first build compiles Hermes and React Native's C++, which takes minutes.
+On Linux, the tests also run the counter in an invisible window, which needs a GPU.
 Changes to React Native go through `pnpm patch` and are listed in
 `patches/README.md`.
 

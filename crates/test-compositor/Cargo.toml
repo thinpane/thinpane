@@ -1,0 +1,15 @@
+[package]
+name = "test-compositor"
+description = "Runs an app in an invisible window, for tests"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+png = "0.18.1"
+rustix = { version = "1", features = ["event", "process"] }
+smithay = { version = "0.7.1", default-features = false, features = [
+    "renderer_gl",
+    "wayland_frontend",
+] }

@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "counter": "metro build crates/host/examples/counter/index.js --platform thinpane --config metro.config.js --out target/counter.js && cargo run -p host --example counter target/counter.js"
+    "counter": "metro build examples/counter/index.js --platform thinpane --config metro.config.js --out target/counter.js && cargo run --bin counter target/counter.js"
   },
   "dependencies": {
     "react": "19.3.1",

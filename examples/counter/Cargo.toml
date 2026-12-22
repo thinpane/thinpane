@@ -1,0 +1,19 @@
+[package]
+name = "counter"
+description = "A counter with two buttons"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "counter"
+path = "src/main.rs"
+# All its tests are in `tests`.
+test = false
+
+[dependencies]
+host = { path = "../../crates/host" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+test-compositor = { path = "../../crates/test-compositor" }

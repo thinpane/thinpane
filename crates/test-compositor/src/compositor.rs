@@ -1,0 +1,326 @@
+//! The Wayland side: what the app talks to.
+
+use std::{os::unix::fs::MetadataExt, time::Instant};
+
+use smithay::{
+    backend::{
+        allocator::{Fourcc, dmabuf::Dmabuf},
+        egl::{EGLContext, EGLDevice, EGLDisplay},
+        input::ButtonState,
+        renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
+    },
+    delegate_compositor, delegate_dmabuf, delegate_seat, delegate_shm, delegate_xdg_decoration,
+    delegate_xdg_shell,
+    input::{
+        Seat, SeatHandler, SeatState,
+        pointer::{ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+    },
+    reexports::{
+        wayland_protocols::xdg::{
+            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
+        },
+        wayland_server::{
+            self, DisplayHandle,
+            backend::ClientData,
+            protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
+        },
+    },
+    utils::{Logical, Rectangle, SERIAL_COUNTER, Serial, Size},
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{
+            BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
+            SurfaceAttributes, with_states,
+        },
+        dmabuf::{
+            DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
+            get_dmabuf,
+        },
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            decoration::{XdgDecorationHandler, XdgDecorationState},
+        },
+        shm::{ShmHandler, ShmState},
+    },
+};
+
+use crate::Picture;
+
+/// The code Linux gives the main mouse button, `BTN_LEFT`.
+const MAIN_BUTTON: u32 = 0x110;
+
+pub struct Compositor {
+    compositor: CompositorState,
+    xdg_shell: XdgShellState,
+    shm: ShmState,
+    dmabuf: DmabufState,
+    seats: SeatState<Self>,
+    mouse: PointerHandle<Self>,
+    renderer: GlesRenderer,
+    size: Size<i32, Logical>,
+    started: Instant,
+    window: Option<ToplevelSurface>,
+    /// What the window shows.
+    pub picture: Option<Picture>,
+    /// How many frames the window has shown.
+    pub frames: u64,
+}
+
+impl Compositor {
+    pub fn new(display: &DisplayHandle, size: Size<i32, Logical>) -> Self {
+        let (renderer, device) = open_gpu();
+        let feedback = DmabufFeedbackBuilder::new(device, renderer.dmabuf_formats())
+            .build()
+            .expect("failed to describe the GPU");
+        let mut dmabuf = DmabufState::new();
+        dmabuf.create_global_with_default_feedback::<Self>(display, &feedback);
+
+        // Apps ask who draws the title bar. Here nobody does.
+        XdgDecorationState::new::<Self>(display);
+        let mut seats = SeatState::new();
+        let mouse = seats.new_wl_seat(display, "test").add_pointer();
+        Self {
+            compositor: CompositorState::new::<Self>(display),
+            xdg_shell: XdgShellState::new::<Self>(display),
+            shm: ShmState::new::<Self>(display, []),
+            dmabuf,
+            seats,
+            mouse,
+            renderer,
+            size,
+            started: Instant::now(),
+            window: None,
+            picture: None,
+            frames: 0,
+        }
+    }
+
+    pub fn move_mouse(&mut self, x: u32, y: u32) {
+        let window = self.window().wl_surface().clone();
+        let event = MotionEvent {
+            // The middle of the pixel.
+            location: (f64::from(x) + 0.5, f64::from(y) + 0.5).into(),
+            serial: SERIAL_COUNTER.next_serial(),
+            time: self.time(),
+        };
+        let mouse = self.mouse.clone();
+        mouse.motion(self, Some((window, (0.0, 0.0).into())), &event);
+        mouse.frame(self);
+    }
+
+    pub fn mouse_button(&mut self, state: ButtonState) {
+        let event = ButtonEvent {
+            serial: SERIAL_COUNTER.next_serial(),
+            time: self.time(),
+            button: MAIN_BUTTON,
+            state,
+        };
+        let mouse = self.mouse.clone();
+        mouse.button(self, &event);
+        mouse.frame(self);
+    }
+
+    pub fn close_window(&self) {
+        self.window().send_close();
+    }
+
+    fn window(&self) -> &ToplevelSurface {
+        self.window.as_ref().expect("the app has no window")
+    }
+
+    fn time(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+
+    /// Copies a frame from the GPU.
+    fn read(&mut self, buffer: &WlBuffer) -> Picture {
+        let dmabuf = get_dmabuf(buffer).expect("the app didn't draw on the GPU");
+        let texture = self
+            .renderer
+            .import_dmabuf(dmabuf, None)
+            .expect("failed to open the app's frame");
+        let mapping = self
+            .renderer
+            .copy_texture(
+                &texture,
+                Rectangle::from_size(texture.size()),
+                // Red, green, blue and alpha, in the order they're in memory.
+                Fourcc::Abgr8888,
+            )
+            .expect("failed to copy the app's frame");
+        let pixels = self
+            .renderer
+            .map_texture(&mapping)
+            .expect("failed to read the app's frame");
+        Picture::new(texture.width(), texture.height(), pixels.to_vec())
+    }
+}
+
+/// Opens the first real GPU, with no screen attached, and returns its device
+/// number too.
+fn open_gpu() -> (GlesRenderer, u64) {
+    let (device, path) = EGLDevice::enumerate()
+        .expect("failed to list the GPUs")
+        .find_map(|device| {
+            let path = device.render_device_path().ok()?;
+            Some((device, path))
+        })
+        .expect("the tests need a GPU");
+    let number = path
+        .metadata()
+        .expect("failed to read the GPU's device number")
+        .rdev();
+    // SAFETY: nothing else in the process uses EGL, and the context is only used
+    // on the thread that creates it, since the renderer can't leave it.
+    let renderer = unsafe {
+        let display = EGLDisplay::new(device).expect("failed to open the GPU");
+        let context = EGLContext::new(&display).expect("failed to create a GPU context");
+        GlesRenderer::new(context).expect("failed to create a renderer")
+    };
+    (renderer, number)
+}
+
+/// What Smithay keeps for the app's connection.
+#[derive(Default)]
+pub struct Client {
+    compositor: CompositorClientState,
+}
+
+impl ClientData for Client {}
+
+impl CompositorHandler for Compositor {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor
+    }
+
+    fn client_compositor_state<'a>(
+        &self,
+        client: &'a wayland_server::Client,
+    ) -> &'a CompositorClientState {
+        &client.get_data::<Client>().unwrap().compositor
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        // Mouse cursors are surfaces too.
+        let Some(window) = self.window.as_ref().filter(|w| w.wl_surface() == surface) else {
+            return;
+        };
+        // An app starts with an empty commit, to ask how big its window is.
+        if !window.is_initial_configure_sent() {
+            window.send_configure();
+            return;
+        }
+
+        let (buffer, callbacks) = with_states(surface, |states| {
+            let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+            let attributes = attributes.current();
+            (
+                attributes.buffer.take(),
+                std::mem::take(&mut attributes.frame_callbacks),
+            )
+        });
+        match buffer {
+            Some(BufferAssignment::NewBuffer(buffer)) => {
+                self.picture = Some(self.read(&buffer));
+                self.frames += 1;
+                buffer.release();
+            }
+            Some(BufferAssignment::Removed) => self.picture = None,
+            None => {}
+        }
+        // The frame is on screen, so the app can draw the next one.
+        let time = self.time();
+        for callback in callbacks {
+            callback.done(time);
+        }
+    }
+}
+
+impl XdgShellHandler for Compositor {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell
+    }
+
+    fn new_toplevel(&mut self, window: ToplevelSurface) {
+        assert!(self.window.is_none(), "only one window is supported");
+        window.with_pending_state(|state| {
+            state.size = Some(self.size);
+            state.states.set(xdg_toplevel::State::Activated);
+        });
+        self.window = Some(window);
+    }
+
+    fn toplevel_destroyed(&mut self, _: ToplevelSurface) {
+        self.window = None;
+        self.picture = None;
+    }
+
+    fn new_popup(&mut self, _: PopupSurface, _: PositionerState) {
+        unimplemented!("popups");
+    }
+
+    fn grab(&mut self, _: PopupSurface, _: WlSeat, _: Serial) {
+        unimplemented!("popups");
+    }
+
+    fn reposition_request(&mut self, _: PopupSurface, _: PositionerState, _: u32) {
+        unimplemented!("popups");
+    }
+}
+
+impl XdgDecorationHandler for Compositor {
+    fn new_decoration(&mut self, window: ToplevelSurface) {
+        window.with_pending_state(|state| state.decoration_mode = Some(Mode::ServerSide));
+    }
+
+    // The answer is the same whatever the app asks for.
+    fn request_mode(&mut self, _: ToplevelSurface, _: Mode) {}
+
+    fn unset_mode(&mut self, _: ToplevelSurface) {}
+}
+
+impl DmabufHandler for Compositor {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf
+    }
+
+    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        if self.renderer.import_dmabuf(&dmabuf, None).is_ok() {
+            // It fails only if the app is gone.
+            let _ = notifier.successful::<Self>();
+        } else {
+            notifier.failed();
+        }
+    }
+}
+
+impl BufferHandler for Compositor {
+    fn buffer_destroyed(&mut self, _: &WlBuffer) {}
+}
+
+impl ShmHandler for Compositor {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm
+    }
+}
+
+impl SeatHandler for Compositor {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.seats
+    }
+
+    fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
+
+    fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
+}
+
+delegate_compositor!(Compositor);
+delegate_dmabuf!(Compositor);
+delegate_seat!(Compositor);
+delegate_shm!(Compositor);
+delegate_xdg_decoration!(Compositor);
+delegate_xdg_shell!(Compositor);

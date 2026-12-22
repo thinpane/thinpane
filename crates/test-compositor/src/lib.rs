@@ -1,0 +1,179 @@
+//! A Wayland compositor for tests. It runs an app in an invisible window,
+//! clicks in it and reads what it draws.
+//!
+//! It only has what the tests need: one window that fills the screen, at a
+//! scale of 1, and a mouse. The app has to draw on the GPU.
+#![cfg(target_os = "linux")]
+
+mod compositor;
+mod picture;
+
+use std::{
+    env,
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    process::{Child, Command, ExitStatus},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::Errno,
+    process::{Pid, PidfdFlags, pidfd_open},
+};
+use smithay::{backend::input::ButtonState, reexports::wayland_server::Display};
+
+use compositor::{Client, Compositor};
+pub use picture::Picture;
+
+/// How long the app has to do what a test waits for.
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// An app running in a window of its own. It's killed if it's still running
+/// when this is dropped.
+pub struct App {
+    process: Child,
+    /// Readable once the process has ended.
+    process_fd: OwnedFd,
+    display: Display<Compositor>,
+    compositor: Compositor,
+}
+
+impl App {
+    /// Starts an app whose window has the given size.
+    ///
+    /// The app only makes progress on screen while the test waits for it.
+    pub fn launch(mut command: Command, width: i32, height: i32) -> Self {
+        let display = Display::new().expect("failed to create a Wayland display");
+        let compositor = Compositor::new(&display.handle(), (width, height).into());
+
+        // The app gets its end of the connection as its standard input, so that
+        // no other app can connect. Without the other variables it can't open
+        // its window on the real desktop either.
+        let (ours, theirs) = UnixStream::pair().expect("failed to create a socket");
+        display
+            .handle()
+            .insert_client(ours, Arc::new(Client::default()))
+            .expect("failed to add the app to the display");
+        let process = command
+            .stdin(OwnedFd::from(theirs))
+            .env("WAYLAND_SOCKET", "0")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .spawn()
+            .expect("failed to start the app");
+        let process_fd = pidfd_open(Pid::from_child(&process), PidfdFlags::empty())
+            .expect("failed to watch the app");
+        Self {
+            process,
+            process_fd,
+            display,
+            compositor,
+        }
+    }
+
+    /// Waits until the window shows a picture that meets a condition.
+    #[track_caller]
+    pub fn wait_for(&mut self, condition: impl Fn(&Picture) -> bool) -> Picture {
+        let deadline = Instant::now() + TIMEOUT;
+        let mut checked = 0;
+        loop {
+            if self.compositor.frames != checked {
+                checked = self.compositor.frames;
+                if let Some(picture) = &self.compositor.picture
+                    && condition(picture)
+                {
+                    return picture.clone();
+                }
+            }
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => panic!("the app ended: {}", self.process.wait().unwrap()),
+                Progress::TimedOut => match &self.compositor.picture {
+                    Some(picture) => {
+                        let path = env::temp_dir().join("thinpane-timeout.png");
+                        picture.save(&path);
+                        panic!(
+                            "the window never showed what the test waits for; it shows {}",
+                            path.display()
+                        );
+                    }
+                    None => panic!("the window never showed anything"),
+                },
+            }
+        }
+    }
+
+    /// Moves the mouse to a point in the window.
+    pub fn move_mouse(&mut self, x: u32, y: u32) {
+        self.compositor.move_mouse(x, y);
+    }
+
+    /// Presses the main mouse button.
+    pub fn press(&mut self) {
+        self.compositor.mouse_button(ButtonState::Pressed);
+    }
+
+    /// Releases the main mouse button.
+    pub fn release(&mut self) {
+        self.compositor.mouse_button(ButtonState::Released);
+    }
+
+    /// Closes the window, as its close button would, and waits for the app to
+    /// end.
+    #[track_caller]
+    pub fn close(mut self) -> ExitStatus {
+        self.compositor.close_window();
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => return self.process.wait().unwrap(),
+                Progress::TimedOut => panic!("the app is still running"),
+            }
+        }
+    }
+
+    /// Sends the app what's new, then waits for it to do something and handles
+    /// that.
+    fn run(&mut self, deadline: Instant) -> Progress {
+        // It fails once the app has closed the connection, which the wait below
+        // notices.
+        let _ = self.display.flush_clients();
+
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Progress::TimedOut;
+        }
+        let left = Timespec::try_from(left).unwrap();
+        let mut fds = [
+            PollFd::new(&self.process_fd, PollFlags::IN),
+            PollFd::new(&self.display, PollFlags::IN),
+        ];
+        match poll(&mut fds, Some(&left)) {
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(error) => panic!("failed to wait for the app: {error}"),
+        }
+        if !fds[0].revents().is_empty() {
+            return Progress::Exited;
+        }
+        self.display
+            .dispatch_clients(&mut self.compositor)
+            .expect("failed to handle the app's requests");
+        Progress::Ran
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // Both do nothing if the process has ended.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+enum Progress {
+    Ran,
+    Exited,
+    TimedOut,
+}
