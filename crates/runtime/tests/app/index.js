@@ -72,6 +72,7 @@ const styles = StyleSheet.create({
     borderRightColor: 'red',
     outlineWidth: 1,
     outlineStyle: 'dotted',
+    overflow: 'hidden',
   },
   text: {fontSize: 20, color: 'black'},
   count: {fontSize: 24, color: 'red'},

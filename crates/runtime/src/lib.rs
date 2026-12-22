@@ -53,6 +53,8 @@ mod ffi {
         border_colors: EdgeColors,
         border_style: BorderStyle,
         outline: Outline,
+        /// Whether what's in it is cut off at the inside of its border.
+        clips: bool,
         pointer_events: PointerEvents,
         /// How far outside of its frame it can be touched.
         hit_slop: Edges,

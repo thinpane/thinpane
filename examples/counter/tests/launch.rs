@@ -49,9 +49,7 @@ fn counts_clicks() {
         app.wait_for(|picture| count(picture) != zero && picture.pixel(add.0, add.1) == BUTTON);
     counted.save(&outputs.join("counter.png"));
 
-    app.move_mouse(reset.0, reset.1);
-    app.press();
-    app.release();
+    app.click(reset.0, reset.1);
     app.wait_for(|picture| *picture == start);
 
     assert!(app.close().success());

@@ -1,9 +1,6 @@
 //! Checks how views are drawn.
-#![cfg(target_os = "linux")]
 
-mod common;
-
-use common::assert_screenshot;
+use crate::assert_screenshot;
 
 #[test]
 fn stacking() {
@@ -18,4 +15,9 @@ fn borders() {
 #[test]
 fn outlines() {
     assert_screenshot("Outlines", 220, 120);
+}
+
+#[test]
+fn clipping() {
+    assert_screenshot("Clipping", 640, 120);
 }

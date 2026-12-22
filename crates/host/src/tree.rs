@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use anyrender::PaintScene;
-use kurbo::{Affine, Point, Rect, Size, Vec2};
+use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{Fill, Mix};
 use runtime::{MountOperation, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
@@ -114,11 +114,18 @@ impl ViewTree {
             }
             let transform = transform * Affine::translate(position(data));
             boxes::draw(data, scene, transform);
+            let clips = data.clips && (view.text.is_some() || !view.children.is_empty());
+            if clips {
+                scene.push_clip_layer(Fill::NonZero, transform, &boxes::inside(data));
+            }
             if let Some(text) = &view.text {
                 text.layout
                     .draw(scene, transform * Affine::translate(text.origin));
             }
             self.draw_all(&view.children, scene, window, transform);
+            if clips {
+                scene.pop_layer();
+            }
             if fades {
                 scene.pop_layer();
             }
@@ -140,8 +147,9 @@ impl ViewTree {
                 PointerEvents::BoxOnly => (true, false),
                 _ => (true, true),
             };
-            // Children can be outside of their parent.
-            let child = children
+            // Children can be outside of their parent, unless it cuts them off.
+            let is_visible = !data.clips || boxes::inside(data).contains(point - origin);
+            let child = (children && is_visible)
                 .then(|| self.hit_test_all(&view.children, point, origin))
                 .flatten();
             child.or_else(|| {
@@ -220,6 +228,7 @@ mod tests {
                 color: 0,
                 style: BorderStyle::Solid,
             },
+            clips: false,
             pointer_events: PointerEvents::Auto,
             hit_slop: none,
         }
@@ -294,6 +303,24 @@ mod tests {
         data(&mut tree, 2).hit_slop.left = 6.0;
         assert_eq!(hit(&tree, 5.0, 45.0), Some(2));
         assert_eq!(hit(&tree, 3.0, 45.0), None);
+    }
+
+    #[test]
+    fn leaves_out_what_is_cut_off() {
+        let mut tree = family();
+        let parent = data(&mut tree, 2);
+        parent.clips = true;
+        parent.border_widths.left = 5.0;
+        parent.corner_radii.top_left = CornerRadius {
+            horizontal: 20.0,
+            vertical: 20.0,
+        };
+        assert_eq!(hit(&tree, 55.0, 15.0), Some(6));
+        assert_eq!(hit(&tree, 65.0, 15.0), None);
+        assert_eq!(hit(&tree, 20.0, 25.0), Some(4));
+        // On the border, and in the corner.
+        assert_eq!(hit(&tree, 12.0, 25.0), Some(2));
+        assert_eq!(hit(&tree, 16.0, 2.0), Some(2));
     }
 
     #[test]

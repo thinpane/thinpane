@@ -202,6 +202,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .color = toLineColor(props.outlineColor),
               .style = toBorderStyle(props.outlineStyle),
           },
+      .clips = props.getClipsContentToBounds(),
       .pointer_events = toPointerEvents(props.pointerEvents),
       .hit_slop =
           Edges{

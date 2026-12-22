@@ -119,6 +119,13 @@ impl App {
         self.compositor.mouse_button(ButtonState::Released);
     }
 
+    /// Moves the mouse to a point in the window and clicks the main button.
+    pub fn click(&mut self, x: u32, y: u32) {
+        self.move_mouse(x, y);
+        self.press();
+        self.release();
+    }
+
     /// Closes the window, as its close button would, and waits for the app to
     /// end.
     #[track_caller]

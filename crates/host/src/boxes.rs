@@ -11,7 +11,7 @@ use crate::tree::size;
 const TOLERANCE: f64 = 0.1;
 
 pub fn draw(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
-    let frame = NonUniformRoundedRect::new(size(data).to_rect(), radii(&data.corner_radii));
+    let frame = frame(data);
     if let Some(color) = visible(data.background_color) {
         scene.fill(
             Fill::NonZero,
@@ -30,6 +30,15 @@ pub fn draw(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
     }
     .draw(scene, transform);
     draw_outline(&data.outline, &frame, scene, transform);
+}
+
+/// The inside of a view's border, where its content goes.
+pub fn inside(data: &ViewData) -> NonUniformRoundedRect {
+    inset(&frame(data), &data.border_widths)
+}
+
+fn frame(data: &ViewData) -> NonUniformRoundedRect {
+    NonUniformRoundedRect::new(size(data).to_rect(), radii(&data.corner_radii))
 }
 
 fn draw_outline(

@@ -1,3 +1,9 @@
+//! Opens apps in a window and checks what they show.
+#![cfg(target_os = "linux")]
+
+mod input;
+mod view;
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -22,7 +28,7 @@ fn output(name: &str) -> PathBuf {
 }
 
 /// Opens one of the apps in `app/index.js`.
-pub fn open(name: &str, width: i32, height: i32) -> App {
+fn open(name: &str, width: i32, height: i32) -> App {
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
     command.arg(&*BUNDLE).arg(name);
     App::launch(command, width, height)
@@ -33,7 +39,7 @@ pub fn open(name: &str, width: i32, height: i32) -> App {
 ///
 /// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
 #[track_caller]
-pub fn assert_screenshot(name: &str, width: i32, height: i32) {
+fn assert_screenshot(name: &str, width: i32, height: i32) {
     // All the apps are white in the corner. The window is black until they draw.
     let picture =
         open(name, width, height).wait_for(|picture| picture.pixel(0, 0) == [255, 255, 255]);

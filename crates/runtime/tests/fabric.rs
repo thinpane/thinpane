@@ -278,6 +278,7 @@ fn mounts_laid_out_views() {
     assert_eq!(box_.border_style, BorderStyle::Solid);
     assert_eq!(box_.outline.width, 1.0);
     assert_eq!(box_.outline.style, BorderStyle::Dotted);
+    assert!(box_.clips && !container.clips);
 
     // Stretched to the width of the container, and as tall as its text.
     let layout = &app.tree.text(2).layout;

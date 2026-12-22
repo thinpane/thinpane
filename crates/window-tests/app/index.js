@@ -1,6 +1,7 @@
 // The apps the tests in tests/ open, one for each.
 
-import {AppRegistry, StyleSheet, View} from 'react-native';
+import {useState} from 'react';
+import {AppRegistry, Pressable, StyleSheet, View} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
 // on the right it's raised.
@@ -55,10 +56,56 @@ function Outlines() {
   );
 }
 
+// A box that reaches out of its parent on all sides but the left.
+function Clipping() {
+  const cell = (style, child) => (
+    <View style={[styles.cell, style]}>
+      <View style={[styles.overflowing, child]} />
+    </View>
+  );
+  const clips = {overflow: 'hidden'};
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {cell()}
+      {cell(clips)}
+      {cell([clips, {borderRadius: 40}])}
+      {cell([clips, {borderRadius: 30, borderWidth: 10, borderLeftWidth: 20}])}
+      {cell([clips, {borderRadius: 30, opacity: 0.5, outlineWidth: 4}])}
+      {cell([clips, {borderRadius: 40}], {
+        overflow: 'hidden',
+        borderRadius: 20,
+        borderWidth: 5,
+        borderColor: '#0000ff',
+      })}
+    </View>
+  );
+}
+
+// A button that's half cut off, in front of another that fills the window. Both
+// change color once pressed.
+function ClippedButton() {
+  const [pressed, setPressed] = useState({});
+  const button = (name, style) => (
+    <Pressable
+      onPress={() => setPressed({...pressed, [name]: true})}
+      style={[style, {backgroundColor: pressed[name] ? '#00ff00' : '#ffffff'}]}
+    />
+  );
+  return (
+    <View style={styles.window}>
+      {button('behind', StyleSheet.absoluteFill)}
+      <View style={{width: 100, height: 100, overflow: 'hidden'}}>
+        {button('front', {width: 200, height: 100})}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
+  overflowing: {top: 20, left: 20, width: 80, height: 80, backgroundColor: '#ff0000'},
   pair: {width: 200, height: 200},
   box: {position: 'absolute', width: 100, height: 100},
   red: {left: 20, top: 20, backgroundColor: '#ff0000'},
@@ -66,5 +113,7 @@ const styles = StyleSheet.create({
 });
 
 AppRegistry.registerComponent('Borders', () => Borders);
+AppRegistry.registerComponent('Clipping', () => Clipping);
+AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Stacking', () => Stacking);
