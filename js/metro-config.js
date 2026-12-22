@@ -1,0 +1,51 @@
+// The Metro config for apps. One bundle runs on Linux, macOS and Windows.
+
+const path = require('node:path');
+const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
+
+// Not `macos` or `windows`: libraries' files for those are written for
+// react-native-macos and react-native-windows, and need their native code.
+const PLATFORM = 'thinpane';
+const OVERRIDES = path.join(__dirname, 'overrides');
+
+// React Native's modules we replace, by their path in the package.
+const overrides = {
+  'Libraries/Utilities/Platform.android.js': 'Platform.js',
+};
+
+function getThinpaneConfig(projectRoot) {
+  const reactNative = path.dirname(
+    require.resolve('react-native/package.json', {paths: [projectRoot]}),
+  );
+  const replacements = new Map(
+    Object.entries(overrides).map(([original, replacement]) => [
+      path.join(reactNative, original),
+      path.join(OVERRIDES, replacement),
+    ]),
+  );
+
+  return mergeConfig(getDefaultConfig(projectRoot), {
+    resolver: {
+      platforms: [PLATFORM],
+      resolveRequest(context, moduleName, platform) {
+        if (platform !== PLATFORM) {
+          return context.resolveRequest(context, moduleName, platform);
+        }
+        // React Native has no desktop version of its platform-specific modules.
+        // Android's are what its own desktop test host runs.
+        const inReactNative =
+          context.originModulePath.startsWith(reactNative + path.sep) ||
+          moduleName.startsWith('react-native/');
+        const resolved = context.resolveRequest(
+          context,
+          moduleName,
+          inReactNative ? 'android' : platform,
+        );
+        const replacement = replacements.get(resolved.filePath);
+        return replacement ? {type: 'sourceFile', filePath: replacement} : resolved;
+      },
+    },
+  });
+}
+
+module.exports = {getDefaultConfig: getThinpaneConfig};

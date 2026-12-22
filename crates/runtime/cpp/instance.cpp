@@ -4,12 +4,16 @@
 
 #include <cxxreact/JSBigString.h>
 #include <hermes/hermes.h>
+#include <react/featureflags/ReactNativeFeatureFlags.h>
+#include <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
 #include <react/runtime/JSRuntimeBindings.h>
 #include <react/runtime/JSRuntimeFactory.h>
 #include <react/runtime/ReactInstance.h>
 #include <react/runtime/TimerManager.h>
 
+#include "fabric.h"
 #include "js_thread.h"
+#include "native_modules.h"
 #include "runtime/src/lib.rs.h"
 
 namespace host {
@@ -20,9 +24,30 @@ struct Instance::State {
   std::shared_ptr<rust::Box<Events>> events;
   std::shared_ptr<JsThread> thread;
   std::unique_ptr<react::ReactInstance> react;
+  WindowMetrics metrics;
+  std::shared_ptr<Dimensions> dimensions;
+  std::unique_ptr<Fabric> fabric;
 };
 
 namespace {
+
+class FeatureFlags final : public react::ReactNativeFeatureFlagsDefaults {
+ public:
+  // Report errors from C++ always, without a native module for JavaScript to
+  // report them through.
+  bool useAlwaysAvailableJSErrorHandling() override {
+    return true;
+  }
+};
+
+// The flags belong to the process and can be set only once.
+void setFeatureFlags() {
+  static const bool done = [] {
+    react::ReactNativeFeatureFlags::override(std::make_unique<FeatureFlags>());
+    return true;
+  }();
+  (void)done;
+}
 
 // `console` calls and errors can carry unpaired surrogates, which Rust strings
 // can't represent.
@@ -51,11 +76,13 @@ JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
 
 } // namespace
 
-Instance::Instance(rust::Box<Events> boxedEvents)
-    : state_(std::make_unique<State>(
-          std::make_shared<rust::Box<Events>>(std::move(boxedEvents)),
-          std::make_shared<JsThread>(),
-          nullptr)) {
+Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
+    : state_(std::make_unique<State>()) {
+  setFeatureFlags();
+  state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
+  state_->thread = std::make_shared<JsThread>();
+  state_->metrics = metrics;
+  state_->dimensions = std::make_shared<Dimensions>(metrics);
   const auto& events = state_->events;
   const auto& thread = state_->thread;
 
@@ -73,17 +100,25 @@ Instance::Instance(rust::Box<Events> boxedEvents)
       });
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
-  state_->react->initializeRuntime({}, [events](facebook::jsi::Runtime& runtime) {
+  state_->fabric = std::make_unique<Fabric>(*state_->react, events);
+
+  state_->react->initializeRuntime({}, [events,
+                                        jsInvoker = state_->react->createJSCallInvoker(),
+                                        dimensions = state_->dimensions](
+                                           facebook::jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    react::bindNativePerformanceNow(runtime);
+    installNativeModules(runtime, jsInvoker, dimensions);
   });
 }
 
-// The thread stops before the runtime it uses goes away.
+// The thread stops before the runtime it uses goes away, and the renderer goes
+// before the scheduler it uses.
 Instance::~Instance() {
+  state_->fabric->stop();
   state_->thread->quitSynchronous();
+  state_->fabric = nullptr;
 }
 
 void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) const {
@@ -92,8 +127,27 @@ void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) con
       std::string(url));
 }
 
-std::unique_ptr<Instance> new_instance(rust::Box<Events> events) {
-  return std::make_unique<Instance>(std::move(events));
+void Instance::start_app(rust::Str name) const {
+  state_->fabric->start(std::string(name), state_->metrics);
+}
+
+void Instance::resize(const WindowMetrics& metrics) const {
+  state_->metrics = metrics;
+  state_->dimensions->set(metrics);
+  state_->react->callFunctionOnModule(
+      "RCTDeviceEventEmitter",
+      "emit",
+      folly::dynamic::array("didUpdateDimensions", state_->dimensions->get()));
+  state_->fabric->resize(metrics);
+}
+
+void Instance::take_transaction(Transaction& transaction) const {
+  state_->fabric->takeTransaction(transaction);
+}
+
+std::unique_ptr<Instance> new_instance(
+    rust::Box<Events> events, const WindowMetrics& metrics) {
+  return std::make_unique<Instance>(std::move(events), metrics);
 }
 
 } // namespace host

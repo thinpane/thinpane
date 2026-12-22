@@ -8,21 +8,26 @@
 namespace host {
 
 struct Events;
+struct Transaction;
+struct WindowMetrics;
 
 // A JavaScript runtime with React Native's scheduler, on its own thread. Only
 // types Rust understands appear here; React Native's stay in the .cpp files.
 class Instance {
  public:
-  explicit Instance(rust::Box<Events> events);
+  Instance(rust::Box<Events> events, const WindowMetrics& metrics);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
+  void start_app(rust::Str name) const;
+  void resize(const WindowMetrics& metrics) const;
+  void take_transaction(Transaction& transaction) const;
 
  private:
   struct State;
   std::unique_ptr<State> state_;
 };
 
-std::unique_ptr<Instance> new_instance(rust::Box<Events> events);
+std::unique_ptr<Instance> new_instance(rust::Box<Events> events, const WindowMetrics& metrics);
 
 } // namespace host

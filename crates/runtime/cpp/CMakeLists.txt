@@ -24,6 +24,7 @@ include(${REACT_COMMON_DIR}/cmake-utils/internal/react-native-platform-selector.
 set(react_common_directories
   callinvoker
   cxxreact
+  devtoolsruntimesettings
   jserrorhandler
   jsiexecutor
   jsinspector-modern
@@ -33,29 +34,85 @@ set(react_common_directories
   jsitooling
   logger
   oscompat
+  react/bridging
   react/cxxstableapi
   react/debug
   react/featureflags
+  react/nativemodule/core
+  react/nativemodule/defaults
+  react/nativemodule/devtoolsruntimesettings
+  react/nativemodule/dom
+  react/nativemodule/featureflags
+  react/nativemodule/idlecallbacks
+  react/nativemodule/intersectionobserver
+  react/nativemodule/microtasks
+  react/nativemodule/mutationobserver
+  react/nativemodule/resizeobserver
+  react/nativemodule/viewtransition
+  react/nativemodule/webperformance
+  react/performance/cdpmetrics
   react/performance/timeline
+  react/renderer/animated
+  react/renderer/animationbackend
+  react/renderer/attributedstring
+  react/renderer/bridging
+  react/renderer/componentregistry
+  react/renderer/components/legacyviewmanagerinterop
+  react/renderer/components/root
+  react/renderer/components/scrollview
+  react/renderer/components/text
+  react/renderer/components/view
   react/renderer/consistency
+  react/renderer/core
+  react/renderer/css
   react/renderer/debug
+  react/renderer/dom
+  react/renderer/graphics
+  react/renderer/leakchecker
+  react/renderer/mapbuffer
+  react/renderer/mounting
+  react/renderer/observers/events
+  react/renderer/observers/intersection
+  react/renderer/observers/mutation
+  react/renderer/observers/resize
   react/renderer/runtimescheduler
+  react/renderer/scheduler
+  react/renderer/telemetry
+  react/renderer/textlayoutmanager
+  react/renderer/uimanager
+  react/renderer/uimanager/consistency
+  react/renderer/viewtransition
   react/runtime
   react/timing
   react/utils
   reactperflogger
-  runtimeexecutor)
+  runtimeexecutor
+  yoga/yoga)
 foreach(directory IN LISTS react_common_directories)
   add_subdirectory(${REACT_COMMON_DIR}/${directory} ReactCommon/${directory})
 endforeach()
 
-add_library(host STATIC instance.cpp js_thread.cpp)
+# The name React Native's CMake files use for it.
+add_library(yoga ALIAS yogacore)
+
+include(codegen.cmake)
+
+add_library(host STATIC fabric.cpp instance.cpp js_thread.cpp native_modules.cpp)
+target_compile_reactnative_options(host PRIVATE)
 target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
 target_compile_options(host PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(host PRIVATE bridgeless hermesvm_a)
+target_link_libraries(host PRIVATE
+  bridgeless
+  hermesvm_a
+  react_nativemodule_defaults
+  react_renderer_scheduler
+  rrc_root
+  rrc_text
+  rrc_view)
 
 # React Native's targets are a mix of object and static libraries that depend on
 # each other in cycles. Put all their objects in one library.
+target_sources(host PRIVATE $<TARGET_OBJECTS:react_codegen_rncore>)
 foreach(directory IN LISTS react_common_directories)
   get_property(targets DIRECTORY ${REACT_COMMON_DIR}/${directory} PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)

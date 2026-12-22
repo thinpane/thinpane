@@ -1,0 +1,34 @@
+#pragma once
+
+#include <memory>
+#include <mutex>
+
+#include <ReactCommon/CallInvoker.h>
+#include <folly/dynamic.h>
+#include <jsi/jsi.h>
+
+namespace host {
+
+struct WindowMetrics;
+
+// The window's size as JavaScript's `Dimensions` knows it. JavaScript reads it
+// once from its own thread, then follows `didUpdateDimensions` events.
+class Dimensions {
+ public:
+  explicit Dimensions(const WindowMetrics& metrics);
+
+  void set(const WindowMetrics& metrics);
+  folly::dynamic get() const;
+
+ private:
+  mutable std::mutex mutex_;
+  folly::dynamic value_;
+};
+
+// Makes the native modules available to JavaScript.
+void installNativeModules(
+    facebook::jsi::Runtime& runtime,
+    std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+    std::shared_ptr<const Dimensions> dimensions);
+
+} // namespace host

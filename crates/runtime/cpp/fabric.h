@@ -1,0 +1,65 @@
+#pragma once
+
+#include <memory>
+
+#include <react/renderer/componentregistry/ComponentDescriptorProviderRegistry.h>
+#include <react/renderer/scheduler/Scheduler.h>
+#include <react/renderer/scheduler/SchedulerDelegate.h>
+#include <react/renderer/scheduler/SurfaceHandler.h>
+#include <react/runtime/ReactInstance.h>
+
+#include "rust/cxx.h"
+
+namespace host {
+
+struct Events;
+struct Transaction;
+struct WindowMetrics;
+
+// React Native's renderer, showing one app in one window.
+class Fabric final : facebook::react::SchedulerDelegate {
+ public:
+  Fabric(facebook::react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events);
+
+  void start(const std::string& app, const WindowMetrics& metrics);
+  void resize(const WindowMetrics& metrics);
+  void takeTransaction(Transaction& transaction) const;
+
+  // Unmounts the app. Has to be called before the JavaScript thread stops.
+  void stop();
+
+ private:
+  void schedulerShouldRenderTransactions(
+      const std::shared_ptr<const facebook::react::MountingCoordinator>& coordinator) override;
+
+  // The app's tree is taken when it should be shown, not on every commit.
+  void schedulerDidFinishTransaction(
+      const std::shared_ptr<const facebook::react::MountingCoordinator>&) override {}
+
+  // These belong to features that are off, or that no component uses yet.
+  void schedulerShouldMergeReactRevision(facebook::react::SurfaceId) override {}
+  void schedulerDidRequestPreliminaryViewAllocation(const facebook::react::ShadowNode&) override {}
+  void schedulerDidDispatchCommand(
+      const facebook::react::ShadowView&, const std::string&, const folly::dynamic&) override {}
+  void schedulerDidSendAccessibilityEvent(
+      const facebook::react::ShadowView&, const std::string&) override {}
+  void schedulerDidSetIsJSResponder(const facebook::react::ShadowView&, bool, bool) override {}
+  void schedulerShouldSynchronouslyUpdateViewOnUIThread(
+      facebook::react::Tag, const folly::dynamic&) override {}
+  void schedulerDidUpdateShadowTree(
+      const std::unordered_map<facebook::react::Tag, folly::dynamic>&) override {}
+  void schedulerDidCaptureViewSnapshot(
+      facebook::react::Tag, facebook::react::SurfaceId) override {}
+  void schedulerDidSetViewSnapshot(
+      facebook::react::Tag, facebook::react::Tag, facebook::react::SurfaceId) override {}
+  void schedulerDidClearPendingSnapshots() override {}
+
+  std::shared_ptr<rust::Box<Events>> events_;
+  // The scheduler keeps a reference to the components. They aren't shared between
+  // runtimes, because React Native doesn't lock them when starting one.
+  std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
+  facebook::react::Scheduler scheduler_;
+  std::unique_ptr<facebook::react::SurfaceHandler> surface_;
+};
+
+} // namespace host

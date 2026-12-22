@@ -2,7 +2,9 @@
 
 use cxx::UniquePtr;
 
-pub use ffi::{JsError, StackFrame};
+pub use ffi::{
+    CornerRadii, CornerRadius, Frame, JsError, StackFrame, TextRun, ViewData, WindowMetrics,
+};
 
 #[cxx::bridge(namespace = "host")]
 mod ffi {
@@ -22,24 +24,162 @@ mod ffi {
         column: i32,
     }
 
+    /// A window's size in logical pixels, and how many physical pixels each is.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct WindowMetrics {
+        width: f32,
+        height: f32,
+        scale: f32,
+    }
+
+    /// What a view needs to be drawn.
+    #[derive(Debug, Clone, PartialEq)]
+    struct ViewData {
+        frame: Frame,
+        /// 0xAARRGGBB.
+        background_color: u32,
+        opacity: f32,
+        corner_radii: CornerRadii,
+        /// Empty unless the view is a `Text`.
+        text: Vec<TextRun>,
+    }
+
+    /// A position relative to the parent, and a size, in logical pixels.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Frame {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct CornerRadii {
+        top_left: CornerRadius,
+        top_right: CornerRadius,
+        bottom_right: CornerRadius,
+        bottom_left: CornerRadius,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct CornerRadius {
+        horizontal: f32,
+        vertical: f32,
+    }
+
+    /// Text with a single style.
+    #[derive(Debug, Clone, PartialEq)]
+    struct TextRun {
+        text: String,
+        font_size: f32,
+        /// 0xAARRGGBB.
+        color: u32,
+    }
+
     extern "Rust" {
         type Events;
-        fn log(&self, level: u32, message: String);
-        fn error(&self, error: JsError);
+        fn log(self: &Events, level: u32, message: String);
+        fn error(self: &Events, error: JsError);
+        fn transaction_ready(self: &Events);
+
+        type Transaction;
+        fn create(self: &mut Transaction, tag: i32);
+        fn delete_view(self: &mut Transaction, tag: i32);
+        fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
+        fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
+        fn update(self: &mut Transaction, tag: i32, view: ViewData);
     }
 
     unsafe extern "C++" {
         include!("instance.h");
         type Instance;
-        fn new_instance(events: Box<Events>) -> UniquePtr<Instance>;
+        fn new_instance(events: Box<Events>, metrics: &WindowMetrics) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
+        fn start_app(&self, name: &str);
+        fn resize(&self, metrics: &WindowMetrics);
+        fn take_transaction(&self, transaction: &mut Transaction);
     }
 }
 
-/// What the runtime reports back. Methods are called on the JavaScript thread.
+/// What the runtime reports back. Methods are called on the JavaScript thread,
+/// except `transaction_ready`, which can be called on any.
 pub trait Delegate: Send + Sync {
     fn log(&self, level: LogLevel, message: String);
     fn error(&self, error: JsError);
+    /// The app changed: [`Runtime::take_transaction`] has something to return.
+    fn transaction_ready(&self);
+}
+
+/// The tag of the view that contains the app. It always exists.
+pub const ROOT_TAG: i32 = 1;
+
+/// A change to the tree of native views. Tags identify views.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MountOperation {
+    /// Creates a view, to be inserted later in the same transaction.
+    Create {
+        tag: i32,
+    },
+    /// Deletes a view that has no parent any more.
+    Delete {
+        tag: i32,
+    },
+    /// Adds a view to a parent, at an index among its children.
+    Insert {
+        tag: i32,
+        parent: i32,
+        index: usize,
+        view: ViewData,
+    },
+    /// Takes a view out of its parent. It's deleted or inserted elsewhere later
+    /// in the same transaction.
+    Remove {
+        tag: i32,
+        parent: i32,
+        index: usize,
+    },
+    Update {
+        tag: i32,
+        view: ViewData,
+    },
+}
+
+#[derive(Default)]
+struct Transaction(Vec<MountOperation>);
+
+impl Transaction {
+    fn create(&mut self, tag: i32) {
+        self.0.push(MountOperation::Create { tag });
+    }
+
+    fn delete_view(&mut self, tag: i32) {
+        self.0.push(MountOperation::Delete { tag });
+    }
+
+    fn insert(&mut self, tag: i32, parent: i32, index: i32, view: ViewData) {
+        self.0.push(MountOperation::Insert {
+            tag,
+            parent,
+            index: child_index(index),
+            view,
+        });
+    }
+
+    fn remove(&mut self, tag: i32, parent: i32, index: i32) {
+        self.0.push(MountOperation::Remove {
+            tag,
+            parent,
+            index: child_index(index),
+        });
+    }
+
+    fn update(&mut self, tag: i32, view: ViewData) {
+        self.0.push(MountOperation::Update { tag, view });
+    }
+}
+
+fn child_index(index: i32) -> usize {
+    usize::try_from(index).expect("Fabric's child indexes aren't negative")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,18 +206,43 @@ impl Events {
     fn error(&self, error: JsError) {
         self.0.error(error);
     }
+
+    fn transaction_ready(&self) {
+        self.0.transaction_ready();
+    }
 }
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread.
 pub struct Runtime(UniquePtr<ffi::Instance>);
 
 impl Runtime {
-    pub fn new(delegate: impl Delegate + 'static) -> Self {
-        Self(ffi::new_instance(Box::new(Events(Box::new(delegate)))))
+    pub fn new(delegate: impl Delegate + 'static, metrics: WindowMetrics) -> Self {
+        Self(ffi::new_instance(
+            Box::new(Events(Box::new(delegate))),
+            &metrics,
+        ))
     }
 
     /// Evaluates a script on the JavaScript thread, without waiting for it.
     pub fn load_script(&self, source: &[u8], url: &str) {
         self.0.load_script(source, url);
+    }
+
+    /// Shows the app registered under this name with `AppRegistry`, once the
+    /// script has run.
+    pub fn start_app(&self, name: &str) {
+        self.0.start_app(name);
+    }
+
+    pub fn resize(&self, metrics: WindowMetrics) {
+        self.0.resize(&metrics);
+    }
+
+    /// Takes what changed in the tree of views since the last call, to apply all
+    /// at once and in order.
+    pub fn take_transaction(&self) -> Vec<MountOperation> {
+        let mut transaction = Transaction::default();
+        self.0.take_transaction(&mut transaction);
+        transaction.0
     }
 }

@@ -3,11 +3,16 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let react_native = manifest_dir.join("../../node_modules/react-native");
+    let node_modules = manifest_dir.join("../../node_modules");
     assert!(
-        react_native.exists(),
+        node_modules.exists(),
         "React Native is not installed. Run `pnpm install` first."
     );
+    let react_native = node_modules.join("react-native").canonicalize().unwrap();
+    let codegen = node_modules
+        .join("@react-native/codegen")
+        .canonicalize()
+        .unwrap();
 
     for path in ["cpp", "src/lib.rs", "../../pnpm-lock.yaml"] {
         println!("cargo:rerun-if-changed={path}");
@@ -34,7 +39,8 @@ fn main() {
         .profile("RelWithDebInfo")
         .define("CMAKE_C_COMPILER", cc)
         .define("CMAKE_CXX_COMPILER", cxx)
-        .define("REACT_NATIVE_DIR", react_native.canonicalize().unwrap())
+        .define("REACT_NATIVE_DIR", react_native)
+        .define("CODEGEN_DIR", codegen)
         .define("BRIDGE_INCLUDE_DIR", out_dir.join("cxxbridge/include"))
         .build_target("host")
         .build()
@@ -59,7 +65,9 @@ fn main() {
         "macos" => println!("cargo:rustc-link-lib=framework=CoreFoundation"),
         "windows" => println!("cargo:rustc-link-lib=icu"),
         _ => {
-            for name in ["icuuc", "icui18n", "icudata"] {
+            // React Native's feature flags use 16-byte atomics, which Clang leaves
+            // to a library.
+            for name in ["icuuc", "icui18n", "icudata", "atomic"] {
                 println!("cargo:rustc-link-lib={name}");
             }
         }

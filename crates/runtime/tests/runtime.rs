@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use runtime::{Delegate, JsError, LogLevel, Runtime};
+use runtime::{Delegate, JsError, LogLevel, Runtime, WindowMetrics};
 
 enum Event {
     Log(LogLevel, String),
@@ -20,11 +20,18 @@ impl Delegate for Recorder {
     fn error(&self, error: JsError) {
         let _ = self.0.send(Event::Error(error));
     }
+
+    fn transaction_ready(&self) {}
 }
 
 fn run(source: &str) -> (Runtime, Receiver<Event>) {
     let (sender, events) = channel();
-    let runtime = Runtime::new(Recorder(sender));
+    let metrics = WindowMetrics {
+        width: 400.0,
+        height: 300.0,
+        scale: 1.0,
+    };
+    let runtime = Runtime::new(Recorder(sender), metrics);
     runtime.load_script(source.as_bytes(), "test.js");
     (runtime, events)
 }
