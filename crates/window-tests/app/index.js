@@ -1,6 +1,6 @@
 // The apps the tests in tests/ open, one for each.
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {AppRegistry, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
@@ -124,6 +124,37 @@ function Scrolling() {
           style={{width: 100, backgroundColor: pressed ? '#ffffff' : '#808080'}}
         />
       </ScrollView>
+    </View>
+  );
+}
+
+// The button first adds two gray rows before the others, which stay in place,
+// and then scrolls to them. It's green once the app knows that the view scrolled
+// by as much as was added.
+function History() {
+  const scrollView = useRef(null);
+  const [rows, setRows] = useState(RAINBOW);
+  const [offset, setOffset] = useState(60);
+  const onPress = () =>
+    rows === RAINBOW
+      ? setRows(['#808080', '#c0c0c0', ...RAINBOW])
+      : scrollView.current.scrollTo({y: 0});
+  return (
+    <View style={[styles.window, {flexDirection: 'row', gap: 20, padding: 20}]}>
+      <ScrollView
+        ref={scrollView}
+        contentOffset={{x: 0, y: 60}}
+        maintainVisibleContentPosition={{minIndexForVisible: 0}}
+        onScroll={event => setOffset(event.nativeEvent.contentOffset.y)}
+        style={styles.scrollView}>
+        {rows.map(color => (
+          <View key={color} style={{height: 40, backgroundColor: color}} />
+        ))}
+      </ScrollView>
+      <Pressable
+        onPress={onPress}
+        style={{width: 100, backgroundColor: offset === 140 ? '#00ff00' : '#0000ff'}}
+      />
     </View>
   );
 }
@@ -292,6 +323,7 @@ AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
+AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

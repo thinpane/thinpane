@@ -327,21 +327,57 @@ bool facesAway(const react::Transform& transform) {
   return front * determinant < 0;
 }
 
-Offset toScrollRange(const react::ShadowView& view) {
-  if (view.componentHandle != react::ScrollViewShadowNode::Handle()) {
-    return {.x = 0, .y = 0};
+bool isScrollView(const react::ShadowView& view) {
+  return view.componentHandle == react::ScrollViewShadowNode::Handle();
+}
+
+const react::ScrollViewProps& scrollViewProps(const react::ShadowView& view) {
+  return static_cast<const react::ScrollViewProps&>(*view.props);
+}
+
+const react::ScrollViewState& scrollViewState(const react::ShadowView& view) {
+  return static_cast<const react::ScrollViewShadowNode::ConcreteState&>(*view.state).getData();
+}
+
+Offset toOffset(const react::Point& point) {
+  return {.x = point.x, .y = point.y};
+}
+
+Scrolling toScrolling(const react::ShadowView& view) {
+  Scrolling scrolling{.enabled = false, .keeps_from = -1, .follows_within = -1};
+  if (!isScrollView(view)) {
+    return scrolling;
   }
-  const auto& state =
-      static_cast<const react::ScrollViewShadowNode::ConcreteState&>(*view.state).getData();
-  const auto& metrics = view.layoutMetrics;
   // The content starts after the border on one side, and stops at the other.
-  const auto& content = state.contentBoundingRect;
-  return {
+  const auto& content = scrollViewState(view).contentBoundingRect;
+  const auto& metrics = view.layoutMetrics;
+  scrolling.range = {
       .x = std::max(
           content.getMaxX() - (metrics.frame.size.width - metrics.borderWidth.right), 0.0f),
       .y = std::max(
           content.getMaxY() - (metrics.frame.size.height - metrics.borderWidth.bottom), 0.0f),
   };
+  const auto& props = scrollViewProps(view);
+  scrolling.horizontal = props.horizontal;
+  scrolling.enabled = props.scrollEnabled;
+  if (const auto& position = props.maintainVisibleContentPosition) {
+    scrolling.keeps_from = position->minIndexForVisible;
+    scrolling.follows_within = position->autoscrollToTopThreshold.value_or(-1);
+  }
+  return scrolling;
+}
+
+react::ScrollEvent toScrollEvent(const react::ShadowView& view, const Offset& offset) {
+  react::ScrollEvent event;
+  event.contentSize = scrollViewState(view).getContentSize();
+  event.contentOffset = {.x = offset.x, .y = offset.y};
+  event.containerSize = view.layoutMetrics.frame.size;
+  event.zoomScale = 1;
+  return event;
+}
+
+const react::ScrollViewEventEmitter& scrollViewEmitter(const react::ShadowView& view) {
+  return static_cast<const react::ScrollViewEventEmitter&>(*view.eventEmitter);
 }
 
 ViewData toViewData(const react::ShadowView& shadowView) {
@@ -438,7 +474,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .right = props.hitSlop.right,
               .bottom = props.hitSlop.bottom,
           },
-      .scroll_range = toScrollRange(shadowView),
+      .scrolling = toScrolling(shadowView),
   };
 }
 
@@ -480,10 +516,26 @@ void Fabric::takeTransaction(Transaction& transaction) {
   if (!surface_) {
     return;
   }
+  // Taken first, so that the views they're for are in this transaction or an
+  // earlier one.
+  std::vector<std::function<void(Transaction&)>> commands;
+  {
+    std::lock_guard lock(commandsMutex_);
+    commands.swap(commands_);
+  }
+  takeMutations(transaction);
+  for (const auto& command : commands) {
+    command(transaction);
+  }
+}
+
+void Fabric::takeMutations(Transaction& transaction) {
   auto pulled = surface_->getMountingCoordinator()->pullTransaction();
   if (!pulled) {
     return;
   }
+  // Applied once the content is there.
+  std::vector<std::pair<react::Tag, react::Point>> offsets;
   for (const auto& mutation : pulled->getMutations()) {
     const auto& oldView = mutation.oldChildShadowView;
     const auto& newView = mutation.newChildShadowView;
@@ -491,6 +543,9 @@ void Fabric::takeTransaction(Transaction& transaction) {
       case react::ShadowViewMutation::Create:
         emitters_[newView.tag] =
             std::static_pointer_cast<const react::TouchEventEmitter>(newView.eventEmitter);
+        if (isScrollView(newView) && scrollViewProps(newView).contentOffset != react::Point{}) {
+          offsets.emplace_back(newView.tag, scrollViewProps(newView).contentOffset);
+        }
         transaction.create(newView.tag);
         break;
       case react::ShadowViewMutation::Delete:
@@ -501,8 +556,8 @@ void Fabric::takeTransaction(Transaction& transaction) {
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         setText(transaction, newView);
-        if (newView.componentHandle == react::ScrollViewShadowNode::Handle()) {
-          scrollViews_[newView.tag] = newView.state;
+        if (isScrollView(newView)) {
+          scrollViews_.insert_or_assign(newView.tag, newView);
         }
         break;
       case react::ShadowViewMutation::Remove:
@@ -511,27 +566,78 @@ void Fabric::takeTransaction(Transaction& transaction) {
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
         setText(transaction, newView);
-        if (newView.componentHandle == react::ScrollViewShadowNode::Handle()) {
-          scrollViews_[newView.tag] = newView.state;
+        if (isScrollView(newView)) {
+          scrollViews_.insert_or_assign(newView.tag, newView);
+        }
+        if (isScrollView(newView)) {
+          const auto& offset = scrollViewProps(newView).contentOffset;
+          if (offset != scrollViewProps(oldView).contentOffset) {
+            offsets.emplace_back(newView.tag, offset);
+          }
         }
         break;
     }
   }
+  for (const auto& [tag, offset] : offsets) {
+    transaction.scroll_to(tag, toOffset(offset));
+  }
   scheduler_.reportMount(kSurfaceId);
 }
 
-void Fabric::scrolled(react::Tag tag, const Offset& offset) {
-  auto view = scrollViews_.find(tag);
-  if (view == scrollViews_.end()) {
+void Fabric::schedulerDidDispatchCommand(
+    const react::ShadowView& view, const std::string& name, const folly::dynamic& arguments) {
+  if (!isScrollView(view)) {
     return;
   }
+  std::function<void(Transaction&)> command;
+  if (name == "scrollTo") {
+    auto x = static_cast<float>(arguments[0].asDouble());
+    auto y = static_cast<float>(arguments[1].asDouble());
+    command = [tag = view.tag, x, y](Transaction& transaction) {
+      transaction.scroll_to(tag, {.x = x, .y = y});
+    };
+  } else if (name == "scrollToEnd") {
+    command = [tag = view.tag](Transaction& transaction) { transaction.scroll_to_end(tag); };
+  } else {
+    return;
+  }
+  {
+    std::lock_guard lock(commandsMutex_);
+    commands_.push_back(std::move(command));
+  }
+  (*events_)->transaction_ready();
+}
+
+void Fabric::scrolled(react::Tag tag, const Offset& offset) {
+  auto entry = scrollViews_.find(tag);
+  if (entry == scrollViews_.end()) {
+    return;
+  }
+  const auto& view = entry->second;
   using State = react::ScrollViewShadowNode::ConcreteState;
-  static_cast<const State&>(*view->second)
+  static_cast<const State&>(*view.state)
       .updateState([offset = react::Point{.x = offset.x, .y = offset.y}](const State::Data& old) {
         auto data = std::make_shared<State::Data>(old);
         data->contentOffset = offset;
         return data;
       });
+  scrollViewEmitter(view).onScroll(toScrollEvent(view, offset));
+}
+
+void Fabric::dragged(react::Tag tag, DragPhase phase, const Offset& offset) {
+  auto entry = scrollViews_.find(tag);
+  if (entry == scrollViews_.end()) {
+    return;
+  }
+  const auto& view = entry->second;
+  const auto event = toScrollEvent(view, offset);
+  if (phase == DragPhase::Start) {
+    scrollViewEmitter(view).onScrollBeginDrag(event);
+  } else {
+    react::ScrollEndDragEvent end(event);
+    end.targetContentOffset = event.contentOffset;
+    scrollViewEmitter(view).onScrollEndDrag(end);
+  }
 }
 
 void Fabric::touch(const Touch& touch) {

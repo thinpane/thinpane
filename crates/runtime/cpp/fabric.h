@@ -1,7 +1,11 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
+#include <vector>
 
 #include <react/renderer/componentregistry/ComponentDescriptorProviderRegistry.h>
 #include <react/renderer/components/view/TouchEventEmitter.h>
@@ -15,6 +19,7 @@
 
 namespace host {
 
+enum class DragPhase : uint8_t;
 struct Events;
 struct Offset;
 struct Touch;
@@ -31,15 +36,22 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
+  void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();
 
  private:
+  void takeMutations(Transaction& transaction);
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
 
   void schedulerShouldRenderTransactions(
       const std::shared_ptr<const facebook::react::MountingCoordinator>& coordinator) override;
+
+  void schedulerDidDispatchCommand(
+      const facebook::react::ShadowView& view,
+      const std::string& name,
+      const folly::dynamic& arguments) override;
 
   // The app's tree is taken when it should be shown, not on every commit.
   void schedulerDidFinishTransaction(
@@ -48,8 +60,6 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // These belong to features that are off, or that no component uses yet.
   void schedulerShouldMergeReactRevision(facebook::react::SurfaceId) override {}
   void schedulerDidRequestPreliminaryViewAllocation(const facebook::react::ShadowNode&) override {}
-  void schedulerDidDispatchCommand(
-      const facebook::react::ShadowView&, const std::string&, const folly::dynamic&) override {}
   void schedulerDidSendAccessibilityEvent(
       const facebook::react::ShadowView&, const std::string&) override {}
   void schedulerDidSetIsJSResponder(const facebook::react::ShadowView&, bool, bool) override {}
@@ -73,8 +83,11 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
   // Sends events to each mounted view.
   std::unordered_map<facebook::react::Tag, facebook::react::SharedTouchEventEmitter> emitters_;
-  // What React Native keeps about each mounted ScrollView.
-  std::unordered_map<facebook::react::Tag, facebook::react::State::Shared> scrollViews_;
+  std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> scrollViews_;
+
+  // What JavaScript told views to do since the last transaction.
+  std::mutex commandsMutex_;
+  std::vector<std::function<void(Transaction&)>> commands_;
   // The touched view's. Kept until the touch ends even if the view goes, because
   // JavaScript has to see the end of every touch.
   facebook::react::SharedTouchEventEmitter touched_;

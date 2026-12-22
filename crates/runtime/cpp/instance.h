@@ -7,6 +7,7 @@
 
 namespace host {
 
+enum class DragPhase : uint8_t;
 struct Events;
 struct Offset;
 struct Touch;
@@ -26,6 +27,7 @@ class Instance {
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void scrolled(int32_t tag, Offset offset) const;
+  void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void start_frame() const;
 
  private:

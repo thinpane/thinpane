@@ -7,7 +7,7 @@ use std::{
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
-use runtime::{MountOperation, PointerEvents, ROOT_TAG, ViewData};
+use runtime::{MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
 use crate::boxes;
@@ -16,6 +16,8 @@ use crate::boxes;
 pub struct ViewTree {
     /// By tag. Always contains the root.
     views: HashMap<i32, View>,
+    /// Those whose scroll offset may change with their content.
+    scrollable: BTreeSet<i32>,
     /// Which were scrolled since the app was told.
     scrolled: BTreeSet<i32>,
 }
@@ -56,17 +58,98 @@ impl ViewTree {
     pub fn new() -> Self {
         Self {
             views: HashMap::from([(ROOT_TAG, View::default())]),
+            scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
         }
     }
 
-    pub fn apply(&mut self, operation: MountOperation) {
+    pub fn apply(&mut self, transaction: Vec<MountOperation>) {
+        let before: Vec<_> = self
+            .scrollable
+            .iter()
+            .map(|&tag| (tag, self.kept_item(tag)))
+            .collect();
+        let mut operations = transaction.into_iter().peekable();
+        while let Some(operation) = operations.next_if(|operation| !scrolls(operation)) {
+            self.apply_one(operation);
+        }
+        for (tag, item) in before {
+            self.keep_scroll(tag, item);
+        }
+        operations.for_each(|operation| self.apply_one(operation));
+    }
+
+    /// The first item that's at least partly visible in a view that should keep
+    /// it in place, and where that is in the content.
+    fn kept_item(&self, tag: i32) -> Option<(i32, Vec2)> {
+        let view = &self.views[&tag];
+        let data = view.data.as_ref()?;
+        let from = usize::try_from(data.scrolling.keeps_from).ok()?;
+        let along = |vector: Vec2| {
+            if data.scrolling.horizontal {
+                vector.x
+            } else {
+                vector.y
+            }
+        };
+        let content = self.views.get(view.children.first()?)?;
+        let items: Vec<_> = self
+            .mounted(content.children.get(from..)?)
+            .map(|(tag, _, data)| {
+                let start = Vec2::new(data.frame.x.into(), data.frame.y.into());
+                (tag, start, along(start + size(data).to_vec2()))
+            })
+            .collect();
+        // With `zIndex`, the order isn't that of their positions.
+        let (tag, start, _) = items
+            .iter()
+            .filter(|(_, _, end)| *end > along(view.scroll))
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .or(items.last())?;
+        Some((*tag, *start))
+    }
+
+    /// Moves the content along with an item, and back when there's less of it.
+    fn keep_scroll(&mut self, tag: i32, item: Option<(i32, Vec2)>) {
+        let Some(View {
+            data: Some(data),
+            scroll,
+            children,
+            ..
+        }) = self.views.get(&tag)
+        else {
+            return;
+        };
+        let mut to = *scroll;
+        if let Some((item, start)) = item
+            && let Some(View {
+                data: Some(item),
+                parent,
+                ..
+            }) = self.views.get(&item)
+            && *parent == children.first().copied()
+        {
+            let moved = Vec2::new(item.frame.x.into(), item.frame.y.into()) - start;
+            let is_near_start = |scroll: f64| scroll <= data.scrolling.follows_within.into();
+            if data.scrolling.horizontal {
+                let follows = moved.x != 0.0 && is_near_start(to.x);
+                to.x = if follows { 0.0 } else { to.x + moved.x };
+            } else {
+                let follows = moved.y != 0.0 && is_near_start(to.y);
+                to.y = if follows { 0.0 } else { to.y + moved.y };
+            }
+        }
+        self.scroll_to(tag, to);
+    }
+
+    fn apply_one(&mut self, operation: MountOperation) {
         match operation {
             MountOperation::Create { tag } => {
                 self.views.insert(tag, View::default());
             }
             MountOperation::Delete { tag } => {
                 self.views.remove(&tag);
+                self.scrollable.remove(&tag);
             }
             MountOperation::Insert {
                 tag,
@@ -79,7 +162,8 @@ impl ViewTree {
                 self.update(tag, view);
             }
             MountOperation::Remove { parent, index, .. } => {
-                self.view_mut(parent).children.remove(index);
+                let tag = self.view_mut(parent).children.remove(index);
+                self.view_mut(tag).parent = None;
             }
             MountOperation::Update { tag, view } => self.update(tag, view),
             MountOperation::SetText { tag, x, y, layout } => {
@@ -88,58 +172,92 @@ impl ViewTree {
                     layout,
                 });
             }
+            MountOperation::ScrollTo { tag, offset } => {
+                self.scroll_to(tag, Vec2::new(offset.x.into(), offset.y.into()));
+            }
+            MountOperation::ScrollToEnd { tag } => {
+                if let Some(View {
+                    data: Some(data), ..
+                }) = self.views.get(&tag)
+                {
+                    let Offset { x, y } = data.scrolling.range;
+                    let end = if data.scrolling.horizontal {
+                        Vec2::new(x.into(), 0.0)
+                    } else {
+                        Vec2::new(0.0, y.into())
+                    };
+                    self.scroll_to(tag, end);
+                }
+            }
         }
     }
 
     fn update(&mut self, tag: i32, data: ViewData) {
-        let view = self.view_mut(tag);
-        // There may be less to scroll now.
-        let scroll = within(view.scroll, &data);
-        view.data = Some(data);
-        self.scroll_to(tag, scroll);
+        let Offset { x, y } = data.scrolling.range;
+        // One that can't scroll yet may have to when it gets more items, and one
+        // that can't any more may have to scroll back.
+        let scrolls = x > 0.0 || y > 0.0 || data.scrolling.keeps_from >= 0;
+        self.view_mut(tag).data = Some(data);
+        if scrolls {
+            self.scrollable.insert(tag);
+        }
     }
 
-    fn scroll_to(&mut self, tag: i32, scroll: Vec2) {
-        let view = self.view_mut(tag);
-        if view.scroll != scroll {
-            view.scroll = scroll;
+    fn scroll_range(&self, tag: i32) -> Option<Vec2> {
+        let range = self.views.get(&tag)?.data.as_ref()?.scrolling.range;
+        Some(Vec2::new(range.x.into(), range.y.into()))
+    }
+
+    /// Scrolls as close to an offset as a view can. Returns whether that moved it.
+    fn scroll_to(&mut self, tag: i32, offset: Vec2) -> bool {
+        let Some(range) = self.scroll_range(tag) else {
+            return false;
+        };
+        let to = Vec2::new(offset.x.clamp(0.0, range.x), offset.y.clamp(0.0, range.y));
+        let moved = mem::replace(&mut self.view_mut(tag).scroll, to) != to;
+        if moved {
             self.scrolled.insert(tag);
         }
+        moved
     }
 
     /// Scrolls what's at a point in the window. What a view can't scroll any
-    /// further, the one around it does. Returns whether anything moved.
-    pub fn scroll(&mut self, point: Point, mut delta: Vec2) -> bool {
-        let Some(target) = self.hit_test(point) else {
-            return false;
-        };
-        let mut tag = target.tag;
+    /// further, the one around it does. Returns the innermost that moved.
+    pub fn scroll(&mut self, point: Point, mut delta: Vec2) -> Option<i32> {
+        let target = self.hit_test(point)?;
         let mut from_window = linear(target.from_window);
-        let mut moved = false;
-        loop {
+        let mut moved = None;
+        let mut next = Some(target.tag);
+        while let Some(tag) = next {
             let view = &self.views[&tag];
-            let (Some(data), Some(parent)) = (&view.data, view.parent) else {
-                return moved;
+            let Some(data) = &view.data else {
+                break;
             };
-            let from = view.scroll;
-            let wanted = from + (from_window * delta.to_point()).to_vec2();
-            let to = within(wanted, data);
             let to_parent = linear(placement(data));
-            if to != from {
-                self.scroll_to(tag, to);
-                moved = true;
-                delta = (from_window.inverse() * (wanted - to).to_point()).to_vec2();
+            next = view.parent;
+            if data.scrolling.enabled {
+                let wanted = view.scroll + (from_window * delta.to_point()).to_vec2();
+                if self.scroll_to(tag, wanted) {
+                    moved = moved.or(Some(tag));
+                    let left = wanted - self.views[&tag].scroll;
+                    delta = (from_window.inverse() * left.to_point()).to_vec2();
+                }
             }
             from_window = to_parent * from_window;
-            tag = parent;
         }
+        moved
+    }
+
+    /// How far a view is scrolled, if it's still there.
+    pub fn scroll_offset(&self, tag: i32) -> Option<Vec2> {
+        Some(self.views.get(&tag)?.scroll)
     }
 
     /// The views that were scrolled since the last call, and how far they are.
     pub fn take_scrolled(&mut self) -> Vec<(i32, Vec2)> {
         mem::take(&mut self.scrolled)
             .into_iter()
-            .filter_map(|tag| Some((tag, self.views.get(&tag)?.scroll)))
+            .filter_map(|tag| Some((tag, self.scroll_offset(tag)?)))
             .collect()
     }
 
@@ -307,12 +425,11 @@ fn placement(data: &ViewData) -> Affine {
     Affine::translate(position + center) * transform * Affine::translate(-center)
 }
 
-/// The closest a view can be scrolled to.
-fn within(scroll: Vec2, data: &ViewData) -> Vec2 {
-    let range = data.scroll_range;
-    Vec2::new(
-        scroll.x.clamp(0.0, range.x.into()),
-        scroll.y.clamp(0.0, range.y.into()),
+/// These depend on what the rest of the transaction did.
+fn scrolls(operation: &MountOperation) -> bool {
+    matches!(
+        operation,
+        MountOperation::ScrollTo { .. } | MountOperation::ScrollToEnd { .. }
     )
 }
 
@@ -370,7 +487,7 @@ mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use runtime::{
         BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Offset,
-        Outline, Transform,
+        Outline, Scrolling, Transform,
     };
 
     use super::*;
@@ -431,18 +548,26 @@ mod tests {
             clips: false,
             pointer_events: PointerEvents::Auto,
             hit_slop: none,
-            scroll_range: Offset { x: 0.0, y: 0.0 },
+            scrolling: Scrolling {
+                range: Offset { x: 0.0, y: 0.0 },
+                horizontal: false,
+                enabled: true,
+                keeps_from: -1,
+                follows_within: -1.0,
+            },
         }
     }
 
     fn insert(tree: &mut ViewTree, tag: i32, parent: i32, index: usize, view: ViewData) {
-        tree.apply(MountOperation::Create { tag });
-        tree.apply(MountOperation::Insert {
-            tag,
-            parent,
-            index,
-            view,
-        });
+        tree.apply(vec![
+            MountOperation::Create { tag },
+            MountOperation::Insert {
+                tag,
+                parent,
+                index,
+                view,
+            },
+        ]);
     }
 
     /// A view with two children that overlap from (30, 10) to (40, 20) in the
@@ -594,10 +719,10 @@ mod tests {
     #[test]
     fn accepts_updates_of_the_root() {
         let mut tree = family();
-        tree.apply(MountOperation::Update {
+        tree.apply(vec![MountOperation::Update {
             tag: ROOT_TAG,
             view: view(0.0, 0.0, 300.0, 200.0),
-        });
+        }]);
         assert_eq!(drawn(&tree).len(), 3);
         assert_eq!(hit(&tree, 5.0, 5.0), None);
     }
@@ -605,12 +730,14 @@ mod tests {
     #[test]
     fn forgets_removed_views() {
         let mut tree = family();
-        tree.apply(MountOperation::Remove {
-            tag: 6,
-            parent: 2,
-            index: 1,
-        });
-        tree.apply(MountOperation::Delete { tag: 6 });
+        tree.apply(vec![
+            MountOperation::Remove {
+                tag: 6,
+                parent: 2,
+                index: 1,
+            },
+            MountOperation::Delete { tag: 6 },
+        ]);
         assert_eq!(hit(&tree, 35.0, 15.0), Some(4));
         assert_eq!(drawn(&tree).len(), 2);
     }
@@ -622,7 +749,7 @@ mod tests {
         let mut scroll_view = |tag, parent, x, y| {
             let mut view = view(0.0, 0.0, 100.0, 100.0);
             view.clips = true;
-            view.scroll_range = Offset { x, y };
+            view.scrolling.range = Offset { x, y };
             insert(&mut tree, tag, parent, 0, view);
         };
         scroll_view(2, ROOT_TAG, 100.0, 100.0);
@@ -635,19 +762,29 @@ mod tests {
     fn scrolls_the_innermost_view_first() {
         let mut tree = nested_scroll_views();
         let point = Point::new(50.0, 90.0);
-        assert!(tree.scroll(point, Vec2::new(0.0, 30.0)));
+        assert_eq!(tree.scroll(point, Vec2::new(0.0, 30.0)), Some(4));
         assert_eq!(tree.take_scrolled(), [(4, Vec2::new(0.0, 30.0))]);
         assert_eq!(hit(&tree, 50.0, 90.0), Some(6));
 
         // It has 20 left, and doesn't scroll to the side.
-        assert!(tree.scroll(point, Vec2::new(10.0, 40.0)));
+        assert_eq!(tree.scroll(point, Vec2::new(10.0, 40.0)), Some(4));
         assert_eq!(
             tree.take_scrolled(),
             [(2, Vec2::new(10.0, 20.0)), (4, Vec2::new(0.0, 50.0))]
         );
 
-        assert!(!tree.scroll(Point::new(50.0, 150.0), Vec2::new(0.0, 10.0)));
+        assert_eq!(
+            tree.scroll(Point::new(50.0, 150.0), Vec2::new(0.0, 10.0)),
+            None
+        );
         assert!(tree.take_scrolled().is_empty());
+
+        // The other way, but the user can't scroll the inner one any more.
+        data(&mut tree, 4).scrolling.enabled = false;
+        assert_eq!(
+            tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, -5.0)),
+            Some(2)
+        );
     }
 
     #[test]
@@ -655,7 +792,6 @@ mod tests {
         let mut tree = nested_scroll_views();
         // Upside down and twice as large, so its top is at the bottom.
         data(&mut tree, 4).transform.yy = -2.0;
-        assert!(!tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 0.0)));
         tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 10.0));
         assert_eq!(tree.take_scrolled(), [(2, Vec2::new(0.0, 10.0))]);
         tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, -10.0));
@@ -668,11 +804,11 @@ mod tests {
         tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 50.0));
         tree.take_scrolled();
         let mut smaller = data(&mut tree, 4).clone();
-        smaller.scroll_range.y = 20.0;
-        tree.apply(MountOperation::Update {
+        smaller.scrolling.range.y = 20.0;
+        tree.apply(vec![MountOperation::Update {
             tag: 4,
             view: smaller,
-        });
+        }]);
         assert_eq!(tree.take_scrolled(), [(4, Vec2::new(0.0, 20.0))]);
     }
 
@@ -704,5 +840,95 @@ mod tests {
         let mut tree = nested_scroll_views();
         data(&mut tree, 6).opacity = 0.5;
         assert_eq!(super::tests::drawn(&tree).len(), 6);
+    }
+
+    #[test]
+    fn scrolls_when_the_app_says_so() {
+        let mut tree = nested_scroll_views();
+        let offset = Offset { x: 10.0, y: 500.0 };
+        tree.apply(vec![
+            MountOperation::ScrollTo { tag: 2, offset },
+            MountOperation::ScrollToEnd { tag: 4 },
+            // It's gone.
+            MountOperation::ScrollTo { tag: 8, offset },
+            MountOperation::ScrollToEnd { tag: 8 },
+        ]);
+        assert_eq!(
+            tree.take_scrolled(),
+            [(2, Vec2::new(10.0, 100.0)), (4, Vec2::new(0.0, 50.0))]
+        );
+        data(&mut tree, 2).scrolling.horizontal = true;
+        tree.apply(vec![MountOperation::ScrollToEnd { tag: 2 }]);
+        assert_eq!(tree.take_scrolled(), [(2, Vec2::new(100.0, 0.0))]);
+    }
+
+    /// Adds an item of 50 before others in a view that keeps its place, and
+    /// returns how far that's scrolled then.
+    fn scroll_after_adding_an_item(from: f64, follows_within: f32) -> f64 {
+        let mut tree = ViewTree::new();
+        let scroll_view = |range| {
+            let mut view = view(0.0, 0.0, 100.0, 100.0);
+            view.scrolling.range.y = range;
+            view.scrolling.keeps_from = 0;
+            view.scrolling.follows_within = follows_within;
+            view
+        };
+        insert(&mut tree, 2, ROOT_TAG, 0, scroll_view(100.0));
+        insert(&mut tree, 4, 2, 0, view(0.0, 0.0, 100.0, 200.0));
+        for (index, tag) in [6, 8, 10, 12].into_iter().enumerate() {
+            let y = index as f32 * 50.0;
+            insert(&mut tree, tag, 4, index, view(0.0, y, 100.0, 50.0));
+        }
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, from));
+
+        let update = |tag, view| MountOperation::Update { tag, view };
+        tree.apply(vec![
+            MountOperation::Create { tag: 14 },
+            update(2, scroll_view(150.0)),
+            update(4, view(0.0, 0.0, 100.0, 250.0)),
+            update(6, view(0.0, 50.0, 100.0, 50.0)),
+            update(8, view(0.0, 100.0, 100.0, 50.0)),
+            update(10, view(0.0, 150.0, 100.0, 50.0)),
+            update(12, view(0.0, 200.0, 100.0, 50.0)),
+            MountOperation::Insert {
+                tag: 14,
+                parent: 4,
+                index: 0,
+                view: view(0.0, 0.0, 100.0, 50.0),
+            },
+        ]);
+        tree.scroll_offset(2).unwrap().y
+    }
+
+    #[test]
+    fn keeps_what_is_visible_in_place() {
+        assert_eq!(scroll_after_adding_an_item(60.0, -1.0), 110.0);
+        assert_eq!(scroll_after_adding_an_item(0.0, -1.0), 50.0);
+        // Close to the start, the new item is shown instead.
+        assert_eq!(scroll_after_adding_an_item(10.0, 10.0), 0.0);
+        assert_eq!(scroll_after_adding_an_item(11.0, 10.0), 61.0);
+    }
+
+    #[test]
+    fn keeps_items_in_place_that_all_fitted() {
+        let mut tree = ViewTree::new();
+        let mut scroll_view = view(0.0, 0.0, 100.0, 100.0);
+        scroll_view.scrolling.keeps_from = 0;
+        insert(&mut tree, 2, ROOT_TAG, 0, scroll_view.clone());
+        insert(&mut tree, 4, 2, 0, view(0.0, 0.0, 100.0, 80.0));
+        insert(&mut tree, 6, 4, 0, view(0.0, 0.0, 100.0, 80.0));
+
+        scroll_view.scrolling.range.y = 40.0;
+        tree.apply(vec![
+            MountOperation::Update {
+                tag: 2,
+                view: scroll_view,
+            },
+            MountOperation::Update {
+                tag: 6,
+                view: view(0.0, 60.0, 100.0, 80.0),
+            },
+        ]);
+        assert_eq!(tree.scroll_offset(2), Some(Vec2::new(0.0, 40.0)));
     }
 }

@@ -12,8 +12,9 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, Edges, Frame, JsError, LogLevel, MountOperation, Offset,
-    PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, JsError, LogLevel,
+    MountOperation, Offset, PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, Transform,
+    ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -72,24 +73,30 @@ struct Node {
 
 /// Applies operations the way a host does, checking that each makes sense.
 #[derive(Debug)]
-struct Tree(HashMap<i32, Node>);
+struct Tree {
+    nodes: HashMap<i32, Node>,
+    scrolls: Vec<MountOperation>,
+}
 
 impl Tree {
     fn new() -> Self {
-        Self(HashMap::from([(ROOT_TAG, Node::default())]))
+        Self {
+            nodes: HashMap::from([(ROOT_TAG, Node::default())]),
+            scrolls: Vec::new(),
+        }
     }
 
     fn node(&mut self, tag: i32) -> &mut Node {
-        self.0.get_mut(&tag).expect("no such view")
+        self.nodes.get_mut(&tag).expect("no such view")
     }
 
     fn apply(&mut self, operation: &MountOperation) {
         match operation {
             MountOperation::Create { tag } => {
-                assert!(self.0.insert(*tag, Node::default()).is_none());
+                assert!(self.nodes.insert(*tag, Node::default()).is_none());
             }
             MountOperation::Delete { tag } => {
-                let node = self.0.remove(tag).expect("no such view");
+                let node = self.nodes.remove(tag).expect("no such view");
                 assert_eq!(node.parent, None);
             }
             MountOperation::Insert {
@@ -108,6 +115,9 @@ impl Tree {
                 assert_eq!(self.node(*tag).parent.take(), Some(*parent));
             }
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
+            MountOperation::ScrollTo { .. } | MountOperation::ScrollToEnd { .. } => {
+                self.scrolls.push(operation.clone());
+            }
             MountOperation::SetText { tag, x, y, layout } => {
                 self.node(*tag).text = Some(Text {
                     x: *x,
@@ -121,18 +131,18 @@ impl Tree {
     /// The root's children. Fabric leaves out the levels that drawing doesn't
     /// need, so these are all the app's views, from back to front.
     fn views(&self) -> Vec<&ViewData> {
-        let children = self.0[&ROOT_TAG].children.iter();
+        let children = self.nodes[&ROOT_TAG].children.iter();
         children
-            .map(|child| self.0[child].view.as_ref().unwrap())
+            .map(|child| self.nodes[child].view.as_ref().unwrap())
             .collect()
     }
 
     fn tag(&self, index: usize) -> i32 {
-        self.0[&ROOT_TAG].children[index]
+        self.nodes[&ROOT_TAG].children[index]
     }
 
     fn text(&self, index: usize) -> &Text {
-        self.0[&self.tag(index)].text.as_ref().unwrap()
+        self.nodes[&self.tag(index)].text.as_ref().unwrap()
     }
 }
 
@@ -380,7 +390,7 @@ fn presses_buttons() {
             bottom: 4.0
         }
     );
-    let child = &app.tree.0[&app.tree.0[&button].children[0]];
+    let child = &app.tree.nodes[&app.tree.nodes[&button].children[0]];
     let child = child.view.as_ref().unwrap();
     assert_eq!(child.pointer_events, PointerEvents::None);
 
@@ -419,16 +429,39 @@ fn ends_touches_on_deleted_views() {
 }
 
 #[test]
-fn knows_where_scrolled_views_are() {
+fn scrolls() {
     let mut app = App::start("Scrolling");
-    app.log_until("at 5");
-    let range = app.tree.views()[0].scroll_range;
+    app.log_until("at -15");
+    let tag = app.tree.tag(0);
+    let scrolling = app.tree.views()[0].scrolling;
     // Between borders of 5.
-    assert_eq!(range, Offset { x: 0.0, y: 210.0 });
+    assert_eq!(scrolling.range, Offset { x: 0.0, y: 210.0 });
+    assert!(scrolling.enabled);
+    let start = Offset { x: 0.0, y: 20.0 };
+    assert!(
+        matches!(app.tree.scrolls[..], [MountOperation::ScrollTo { tag: t, offset }]
+            if t == tag && offset == start)
+    );
 
-    app.runtime
-        .scrolled(app.tree.tag(0), Offset { x: 0.0, y: 50.0 });
-    app.log_until("at -45");
+    let offset = Offset { x: 0.0, y: 50.0 };
+    app.runtime.scrolled(tag, offset);
+    let log = app.log_until("at -45");
+    assert!(log.contains(&"scrolled 50, 100/305".to_owned()), "{log:?}");
+
+    app.runtime.dragged(tag, DragPhase::Start, offset);
+    app.runtime.dragged(tag, DragPhase::End, offset);
+    app.log_until("let go at 50");
+    app.update_until(|tree| tree.scrolls.len() == 3);
+    assert!(matches!(
+        app.tree.scrolls[1..],
+        [
+            MountOperation::ScrollTo {
+                offset: Offset { x: 0.0, y: 30.0 },
+                ..
+            },
+            MountOperation::ScrollToEnd { .. }
+        ]
+    ));
 }
 
 #[test]

@@ -3,12 +3,12 @@ use std::sync::Arc;
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size, Vec2};
-use runtime::{Offset, Runtime, Touch, WindowMetrics};
+use runtime::{DragPhase, Offset, Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::EventLoopError,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
@@ -51,6 +51,8 @@ struct OpenWindow {
     metrics: WindowMetrics,
     tree: ViewTree,
     pointer: Pointer,
+    /// The view that fingers on a touchpad are scrolling.
+    dragged: Option<i32>,
     renderer: SkiaWindowRenderer,
     window: Arc<Window>,
 }
@@ -79,6 +81,7 @@ impl App<'_> {
             metrics,
             tree: ViewTree::new(),
             pointer: Pointer::default(),
+            dragged: None,
             renderer,
             window,
         }
@@ -103,9 +106,7 @@ impl OpenWindow {
         }
         self.runtime.start_frame();
         // Changes wait for the next frame, so that several can share it.
-        for operation in self.runtime.take_transaction() {
-            self.tree.apply(operation);
-        }
+        self.tree.apply(self.runtime.take_transaction());
         self.report_scrolling();
         self.renderer.set_size(physical.width, physical.height);
         let scale = self.window.scale_factor();
@@ -120,27 +121,41 @@ impl OpenWindow {
         });
     }
 
-    fn scroll(&mut self, delta: MouseScrollDelta) {
-        let delta = match delta {
-            MouseScrollDelta::LineDelta(x, y) => Vec2::new(x.into(), y.into()) * WHEEL_STEP,
+    fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        let (delta, is_drag) = match delta {
+            MouseScrollDelta::LineDelta(x, y) => {
+                (Vec2::new(x.into(), y.into()) * WHEEL_STEP, false)
+            }
             MouseScrollDelta::PixelDelta(delta) => {
                 let delta = delta.to_logical::<f64>(self.window.scale_factor());
-                Vec2::new(delta.x, delta.y)
+                (Vec2::new(delta.x, delta.y), true)
             }
         };
         // It says how the content moves, which is the other way.
-        if self.tree.scroll(self.pointer.position(), -delta) {
+        if let Some(tag) = self.tree.scroll(self.pointer.position(), -delta) {
+            if is_drag && self.dragged.is_none() {
+                self.dragged = Some(tag);
+                self.report_drag(tag, DragPhase::Start);
+            }
             self.window.request_redraw();
+        }
+        if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled)
+            && let Some(tag) = self.dragged.take()
+        {
+            self.report_scrolling();
+            self.report_drag(tag, DragPhase::End);
+        }
+    }
+
+    fn report_drag(&self, tag: i32, phase: DragPhase) {
+        if let Some(scroll) = self.tree.scroll_offset(tag) {
+            self.runtime.dragged(tag, phase, offset(scroll));
         }
     }
 
     fn report_scrolling(&mut self) {
         for (tag, scroll) in self.tree.take_scrolled() {
-            let offset = Offset {
-                x: scroll.x as f32,
-                y: scroll.y as f32,
-            };
-            self.runtime.scrolled(tag, offset);
+            self.runtime.scrolled(tag, offset(scroll));
         }
     }
 
@@ -148,6 +163,13 @@ impl OpenWindow {
         if let Some(touch) = touch {
             self.runtime.touch(touch);
         }
+    }
+}
+
+fn offset(scroll: Vec2) -> Offset {
+    Offset {
+        x: scroll.x as f32,
+        y: scroll.y as f32,
     }
 }
 
@@ -203,7 +225,7 @@ impl ApplicationHandler<FrameNeeded> for App<'_> {
                 };
                 open.send(touch);
             }
-            WindowEvent::MouseWheel { delta, .. } => open.scroll(delta),
+            WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             // The release may never come.
             WindowEvent::Focused(false) => {
                 let touch = open.pointer.cancel();

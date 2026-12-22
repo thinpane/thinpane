@@ -10,10 +10,10 @@ use cxx::UniquePtr;
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
-    Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius,
+    Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
     EdgeColors, Edges, Frame, Gradient, GradientDirection, JsError, Length, Offset, Outline,
-    PointerEvents, RadialSize, Repeat, StackFrame, Touch, TouchPhase, Transform, ViewData,
-    WindowMetrics,
+    PointerEvents, RadialSize, Repeat, Scrolling, StackFrame, Touch, TouchPhase, Transform,
+    ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -72,8 +72,7 @@ mod ffi {
         pointer_events: PointerEvents,
         /// How far outside of its frame it can be touched.
         hit_slop: Edges,
-        /// How far its content can be scrolled. Zero if it isn't a `ScrollView`.
-        scroll_range: Offset,
+        scrolling: Scrolling,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.
@@ -151,6 +150,22 @@ mod ffi {
     struct Offset {
         x: f32,
         y: f32,
+    }
+
+    /// How a `ScrollView` scrolls. Other views have a range of zero.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Scrolling {
+        /// How far its content can move.
+        range: Offset,
+        /// Which way items and the end of the content are looked for.
+        horizontal: bool,
+        /// Whether the user can scroll it.
+        enabled: bool,
+        /// From which item on what's visible stays in place when items before it
+        /// change. Negative if nothing does.
+        keeps_from: i32,
+        /// How close to the start it follows new items there instead.
+        follows_within: f32,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -265,6 +280,13 @@ mod ffi {
         PlusLighter,
     }
 
+    /// When the user moves the content of a `ScrollView` directly.
+    #[derive(Debug, Clone, Copy)]
+    enum DragPhase {
+        Start,
+        End,
+    }
+
     /// Which of a view and its children can be touched.
     #[derive(Debug, Clone, Copy)]
     enum PointerEvents {
@@ -338,6 +360,8 @@ mod ffi {
         fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
         fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
         fn update(self: &mut Transaction, tag: i32, view: ViewData);
+        fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset);
+        fn scroll_to_end(self: &mut Transaction, tag: i32);
         fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
 
         type TextContext;
@@ -367,6 +391,7 @@ mod ffi {
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn scrolled(&self, tag: i32, offset: Offset);
+        fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn start_frame(&self);
     }
 }
@@ -422,6 +447,16 @@ pub enum MountOperation {
         y: f32,
         layout: Arc<TextLayout>,
     },
+    /// Scrolls a view that the app can have deleted meanwhile. This and the next
+    /// come last in a transaction.
+    ScrollTo {
+        tag: i32,
+        offset: Offset,
+    },
+    /// Scrolls to the right end if it's horizontal, and otherwise to the bottom.
+    ScrollToEnd {
+        tag: i32,
+    },
 }
 
 #[derive(Default)]
@@ -455,6 +490,14 @@ impl Transaction {
 
     fn update(&mut self, tag: i32, view: ViewData) {
         self.0.push(MountOperation::Update { tag, view });
+    }
+
+    fn scroll_to(&mut self, tag: i32, offset: Offset) {
+        self.0.push(MountOperation::ScrollTo { tag, offset });
+    }
+
+    fn scroll_to_end(&mut self, tag: i32) {
+        self.0.push(MountOperation::ScrollToEnd { tag });
     }
 
     fn set_text(&mut self, tag: i32, x: f32, y: f32, layout: &LayoutHandle) {
@@ -549,6 +592,12 @@ impl Runtime {
     /// views are.
     pub fn scrolled(&self, tag: i32, offset: Offset) {
         self.0.scrolled(tag, offset);
+    }
+
+    /// Tells the app that the user starts or stops dragging the content of a
+    /// `ScrollView`.
+    pub fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset) {
+        self.0.dragged(tag, phase, offset);
     }
 
     /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It

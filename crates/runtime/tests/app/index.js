@@ -59,9 +59,11 @@ function Unsupported() {
   );
 }
 
-// Reports where its content is whenever that changes.
+// Reports where its content is whenever that changes. The first time it's
+// dragged, it scrolls to the end.
 function Scrolling() {
   const content = useRef(null);
+  const scrollView = useRef(null);
   useEffect(() => {
     let last;
     const timer = setInterval(() => {
@@ -74,7 +76,18 @@ function Scrolling() {
     return () => clearInterval(timer);
   }, []);
   return (
-    <ScrollView style={styles.scrolling}>
+    <ScrollView
+      ref={scrollView}
+      contentOffset={{x: 0, y: 20}}
+      onScroll={({nativeEvent: {contentOffset, contentSize, layoutMeasurement}}) =>
+        console.log(`scrolled ${contentOffset.y}, ${layoutMeasurement.height}/${contentSize.height}`)
+      }
+      onScrollBeginDrag={() => scrollView.current.scrollTo({y: 30})}
+      onScrollEndDrag={event => {
+        console.log(`let go at ${event.nativeEvent.contentOffset.y}`);
+        scrollView.current.scrollToEnd();
+      }}
+      style={styles.scrolling}>
       <View ref={content} style={{height: 300}} />
     </ScrollView>
   );

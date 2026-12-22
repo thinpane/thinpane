@@ -3,6 +3,8 @@
 use crate::{assert_picture, open};
 
 const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
 const GRAY: [u8; 3] = [128, 128, 128];
 const PURPLE: [u8; 3] = [170, 0, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -39,4 +41,20 @@ fn scrolls_with_a_touchpad() {
 
     app.click(400, 100);
     app.wait_for(|picture| picture.pixel(400, 100) == WHITE);
+}
+
+#[test]
+fn stays_in_place_and_scrolls_when_told() {
+    let mut app = open("History", 360, 240);
+    // It starts in the middle of the second row.
+    let picture = app.wait_for(|picture| picture.pixel(300, 100) == BLUE);
+    let before: Vec<_> = (20..220).map(|y| picture.pixel(100, y)).collect();
+
+    app.click(300, 100);
+    let picture = app.wait_for(|picture| picture.pixel(300, 100) == GREEN);
+    let after: Vec<_> = (20..220).map(|y| picture.pixel(100, y)).collect();
+    assert_eq!(before, after);
+
+    app.click(300, 100);
+    app.wait_for(|picture| picture.pixel(100, 30) == GRAY && picture.pixel(300, 100) == BLUE);
 }
