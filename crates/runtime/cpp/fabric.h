@@ -9,6 +9,7 @@
 #include <react/runtime/ReactInstance.h>
 
 #include "rust/cxx.h"
+#include "text_layouts.h"
 
 namespace host {
 
@@ -29,6 +30,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void stop();
 
  private:
+  void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
+
   void schedulerShouldRenderTransactions(
       const std::shared_ptr<const facebook::react::MountingCoordinator>& coordinator) override;
 
@@ -58,6 +61,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // The scheduler keeps a reference to the components. They aren't shared between
   // runtimes, because React Native doesn't lock them when starting one.
   std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
+  std::shared_ptr<const TextLayouts> textLayouts_;
   facebook::react::Scheduler scheduler_;
   std::unique_ptr<facebook::react::SurfaceHandler> surface_;
 };

@@ -39,11 +39,16 @@ std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents
 }
 
 react::SchedulerToolbox makeToolbox(
-    react::ReactInstance& react, const react::ComponentDescriptorProviderRegistry& components) {
+    react::ReactInstance& react,
+    const react::ComponentDescriptorProviderRegistry& components,
+    const std::shared_ptr<const TextLayouts>& textLayouts) {
   auto runtimeScheduler = react.getRuntimeScheduler();
   auto context = std::make_shared<react::ContextContainer>();
   context->insert(
       react::RuntimeSchedulerKey, std::weak_ptr<react::RuntimeScheduler>(runtimeScheduler));
+  context->insert(
+      react::TextLayoutManagerKey,
+      std::static_pointer_cast<const react::TextLayoutManager>(textLayouts));
 
   react::SchedulerToolbox toolbox;
   toolbox.contextContainer = context;
@@ -75,23 +80,6 @@ react::LayoutContext toContext(const WindowMetrics& metrics) {
   return {.pointScaleFactor = metrics.scale};
 }
 
-rust::Vec<TextRun> toTextRuns(const react::ShadowView& shadowView) {
-  rust::Vec<TextRun> runs;
-  if (shadowView.componentHandle != react::ParagraphShadowNode::Handle()) {
-    return runs;
-  }
-  const auto& state =
-      static_cast<const react::ParagraphShadowNode::ConcreteState&>(*shadowView.state).getData();
-  for (const auto& fragment : state.attributedString.getFragments()) {
-    runs.push_back(TextRun{
-        .text = rust::String::lossy(fragment.string),
-        .font_size = fragment.textAttributes.fontSize,
-        .color = static_cast<uint32_t>(*fragment.textAttributes.foregroundColor),
-    });
-  }
-  return runs;
-}
-
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
@@ -116,7 +104,6 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .bottom_right = toRadius(radii.bottomRight),
               .bottom_left = toRadius(radii.bottomLeft),
           },
-      .text = toTextRuns(shadowView),
   };
 }
 
@@ -125,7 +112,8 @@ ViewData toViewData(const react::ShadowView& shadowView) {
 Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events)
     : events_(std::move(events)),
       components_(makeComponents()),
-      scheduler_(makeToolbox(react, *components_), nullptr, this) {}
+      textLayouts_(std::make_shared<const TextLayouts>()),
+      scheduler_(makeToolbox(react, *components_, textLayouts_), nullptr, this) {}
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
   surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);
@@ -173,16 +161,33 @@ void Fabric::takeTransaction(Transaction& transaction) const {
         break;
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
+        setText(transaction, newView);
         break;
       case react::ShadowViewMutation::Remove:
         transaction.remove(oldView.tag, mutation.parentTag, mutation.index);
         break;
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
+        setText(transaction, newView);
         break;
     }
   }
   scheduler_.reportMount(kSurfaceId);
+}
+
+void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
+  if (view.componentHandle != react::ParagraphShadowNode::Handle()) {
+    return;
+  }
+  const auto& paragraph =
+      static_cast<const react::ParagraphShadowNode::ConcreteState&>(*view.state).getData();
+  const auto& origin = view.layoutMetrics.getContentFrame().origin;
+  auto layout = textLayouts_->get(
+      paragraph.attributedString,
+      paragraph.paragraphAttributes,
+      paragraph.layoutSize.width,
+      view.layoutMetrics.pointScaleFactor);
+  transaction.set_text(view.tag, origin.x, origin.y, **layout);
 }
 
 } // namespace host

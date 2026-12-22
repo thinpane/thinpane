@@ -6,16 +6,17 @@ use std::{
     path::Path,
     process::Command,
     sync::{
-        LazyLock,
+        Arc, LazyLock,
         mpsc::{Receiver, Sender, channel},
     },
     time::Duration,
 };
 
 use runtime::{
-    CornerRadius, Delegate, Frame, JsError, LogLevel, MountOperation, ROOT_TAG, Runtime, TextRun,
-    ViewData, WindowMetrics,
+    CornerRadius, Delegate, Frame, JsError, LogLevel, MountOperation, ROOT_TAG, Runtime, ViewData,
+    WindowMetrics,
 };
+use text::TextLayout;
 
 const WINDOW: WindowMetrics = WindowMetrics {
     width: 400.0,
@@ -71,9 +72,17 @@ impl Delegate for Recorder {
     }
 }
 
+#[derive(Debug)]
+struct Text {
+    x: f32,
+    y: f32,
+    layout: Arc<TextLayout>,
+}
+
 #[derive(Debug, Default)]
 struct Node {
     view: Option<ViewData>,
+    text: Option<Text>,
     parent: Option<i32>,
     children: Vec<i32>,
 }
@@ -116,6 +125,13 @@ impl Tree {
                 assert_eq!(self.node(*tag).parent.take(), Some(*parent));
             }
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
+            MountOperation::SetText { tag, x, y, layout } => {
+                self.node(*tag).text = Some(Text {
+                    x: *x,
+                    y: *y,
+                    layout: layout.clone(),
+                });
+            }
         }
     }
 
@@ -126,6 +142,13 @@ impl Tree {
         children
             .map(|child| self.0[child].view.as_ref().unwrap())
             .collect()
+    }
+
+    fn text(&self, index: usize) -> &Text {
+        self.0[&self.0[&ROOT_TAG].children[index]]
+            .text
+            .as_ref()
+            .unwrap()
     }
 }
 
@@ -192,7 +215,7 @@ fn mounts_laid_out_views() {
     let mut app = App::start();
     app.update_until(is_mounted);
 
-    let [container, box_, text] = app.tree.views()[..] else {
+    let [container, box_, text, label] = app.tree.views()[..] else {
         panic!("{:?}", app.tree);
     };
     assert_eq!(
@@ -225,22 +248,21 @@ fn mounts_laid_out_views() {
     assert_eq!(box_.corner_radii.top_left, radius(4.0));
     assert_eq!(box_.corner_radii.bottom_right, radius(8.0));
 
-    assert_eq!(text.frame.y, 50.0);
-    assert_eq!(
-        text.text,
-        [
-            TextRun {
-                text: "Count: ".into(),
-                font_size: 20.0,
-                color: 0xff00_0000
-            },
-            TextRun {
-                text: "0".into(),
-                font_size: 24.0,
-                color: 0xffff_0000
-            },
-        ]
-    );
+    // Stretched to the width of the container, and as tall as its text.
+    let layout = &app.tree.text(2).layout;
+    assert_eq!(layout.text(), "Count: 0");
+    assert_eq!((text.frame.y, text.frame.width), (50.0, 380.0));
+    assert_eq!(layout.width(), 380.0);
+    assert!((24.0..48.0).contains(&layout.height()), "{layout:?}");
+    assert_eq!(text.frame.height, layout.height());
+
+    // As wide as its text, and its padding.
+    let Text { x, y, layout } = app.tree.text(3);
+    assert_eq!((*x, *y), (5.0, 5.0));
+    assert_eq!(label.frame.y, text.frame.y + text.frame.height);
+    assert_eq!(label.frame.width, layout.width() + 10.0);
+    assert_eq!(label.frame.height, layout.height() + 10.0);
+    assert!(layout.width() < 100.0);
 }
 
 #[test]
@@ -250,18 +272,27 @@ fn updates_only_what_changed() {
 
     app.run("setCount(1)");
     let operations = app.update_until(|_| true);
-    let [MountOperation::Update { view, .. }] = &operations[..] else {
+    let [
+        MountOperation::Update { tag, .. },
+        MountOperation::SetText {
+            tag: text_tag,
+            layout,
+            ..
+        },
+    ] = &operations[..]
+    else {
         panic!("{operations:?}");
     };
-    assert_eq!(view.text[1].text, "1");
+    assert_eq!(tag, text_tag);
+    assert_eq!(layout.text(), "Count: 1");
 
     app.run("setCount(2)");
-    app.update_until(|tree| tree.views().len() == 4);
-    assert_eq!(app.tree.views()[3].background_color, 0xff00_00ff);
+    app.update_until(|tree| tree.views().len() == 5);
+    assert_eq!(app.tree.views()[4].background_color, 0xff00_00ff);
 
     app.run("setCount(0)");
-    app.update_until(|tree| tree.views().len() == 3);
-    assert_eq!(app.tree.views()[2].text[1].text, "0");
+    app.update_until(|tree| tree.views().len() == 4);
+    assert_eq!(app.tree.text(2).layout.text(), "Count: 0");
 }
 
 #[test]
@@ -274,9 +305,11 @@ fn lays_out_again_when_resized() {
         ..WINDOW
     });
     // `useWindowDimensions` renders the last view.
-    app.update_until(|tree| tree.views().len() == 4 && tree.views()[0].frame.width == 100.0);
+    app.update_until(|tree| tree.views().len() == 5 && tree.views()[0].frame.width == 100.0);
     assert_eq!(app.tree.views()[1].frame.width, 40.0);
-    assert_eq!(app.tree.views()[3].background_color, 0xff00_8000);
+    assert_eq!(app.tree.text(2).layout.width(), 80.0);
+    assert_eq!(app.tree.text(2).layout.line_count(), 2);
+    assert_eq!(app.tree.views()[4].background_color, 0xff00_8000);
 }
 
 #[test]

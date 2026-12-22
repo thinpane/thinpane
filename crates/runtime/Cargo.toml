@@ -9,6 +9,8 @@ links = "reactnative"
 
 [dependencies]
 cxx = "1.0.206"
+peniko = "0.6"
+text = { path = "../text" }
 
 [build-dependencies]
 cmake = "0.1.58"

@@ -1,9 +1,10 @@
 //! A window with a rectangle and some text.
 
 use anyrender::{AntiAliasing, PaintScene};
-use host::{Content, TextContext, draw_text};
+use host::Content;
 use kurbo::{Affine, Rect, Size};
 use peniko::{Color, Fill};
+use text::{Alignment, Bounds, Run, Style, TextContext};
 
 const MARGIN: f64 = 32.0;
 const PADDING: f64 = 24.0;
@@ -18,9 +19,20 @@ struct Demo {
 impl Content for Demo {
     fn draw(&mut self, scene: &mut impl PaintScene, size: Size, transform: Affine) {
         let width = (size.width - 2.0 * (MARGIN + PADDING)).max(0.0);
-        let layout = self
-            .text
-            .layout(TEXT, 20.0, Color::WHITE, Some(width as f32));
+        let run = Run {
+            text: TEXT,
+            style: Style {
+                font_size: 20.0,
+                color: Color::WHITE,
+                ..Style::default()
+            },
+        };
+        let bounds = Bounds {
+            min_width: 0.0,
+            max_width: width as f32,
+            scale: transform.as_coeffs()[0] as f32,
+        };
+        let layout = self.text.layout(&[run], Alignment::Start, bounds);
         let rect = Rect::new(
             MARGIN,
             MARGIN,
@@ -36,7 +48,7 @@ impl Content for Demo {
             AntiAliasing::Enabled,
         );
         let origin = (MARGIN + PADDING, MARGIN + PADDING);
-        draw_text(scene, &layout, transform * Affine::translate(origin));
+        layout.draw(scene, transform * Affine::translate(origin));
     }
 }
 

@@ -15,6 +15,7 @@ function App() {
       <Text style={styles.text}>
         Count: <Text style={styles.count}>{count}</Text>
       </Text>
+      <Text style={styles.label}>centered</Text>
       {count > 1 && <View style={styles.extra} />}
       {width < 200 && <View style={styles.narrow} />}
     </View>
@@ -31,8 +32,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 4,
     opacity: 0.5,
   },
-  text: {fontSize: 20, height: 30, color: 'black'},
+  text: {fontSize: 20, color: 'black'},
   count: {fontSize: 24, color: 'red'},
+  label: {alignSelf: 'flex-start', textAlign: 'center', padding: 5},
   extra: {height: 5, backgroundColor: 'blue'},
   narrow: {height: 6, backgroundColor: 'green'},
 });

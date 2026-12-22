@@ -97,7 +97,7 @@ add_library(yoga ALIAS yogacore)
 
 include(codegen.cmake)
 
-add_library(host STATIC fabric.cpp instance.cpp js_thread.cpp native_modules.cpp)
+add_library(host STATIC fabric.cpp instance.cpp js_thread.cpp native_modules.cpp text_layouts.cpp)
 target_compile_reactnative_options(host PRIVATE)
 target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
 target_compile_options(host PRIVATE -Wall -Wextra -Werror)

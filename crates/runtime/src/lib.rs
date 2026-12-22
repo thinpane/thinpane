@@ -1,10 +1,15 @@
 //! React Native's C++ runtime, driven from Rust.
 
+mod text;
+
+use std::sync::Arc;
+
+use ::text::TextLayout;
 use cxx::UniquePtr;
 
-pub use ffi::{
-    CornerRadii, CornerRadius, Frame, JsError, StackFrame, TextRun, ViewData, WindowMetrics,
-};
+use text::{LayoutHandle, TextContext, new_text_context};
+
+pub use ffi::{CornerRadii, CornerRadius, Frame, JsError, StackFrame, ViewData, WindowMetrics};
 
 #[cxx::bridge(namespace = "host")]
 mod ffi {
@@ -40,8 +45,6 @@ mod ffi {
         background_color: u32,
         opacity: f32,
         corner_radii: CornerRadii,
-        /// Empty unless the view is a `Text`.
-        text: Vec<TextRun>,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.
@@ -71,9 +74,26 @@ mod ffi {
     #[derive(Debug, Clone, PartialEq)]
     struct TextRun {
         text: String,
+        /// Empty for the default.
+        font_family: String,
         font_size: f32,
+        font_weight: u16,
+        italic: bool,
+        letter_spacing: f32,
+        /// Zero for the font's own.
+        line_height: f32,
         /// 0xAARRGGBB.
         color: u32,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum TextAlignment {
+        Start,
+        End,
+        Left,
+        Center,
+        Right,
+        Justified,
     }
 
     extern "Rust" {
@@ -88,6 +108,23 @@ mod ffi {
         fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
         fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
         fn update(self: &mut Transaction, tag: i32, view: ViewData);
+        fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
+
+        type TextContext;
+        fn new_text_context() -> Box<TextContext>;
+        fn layout(
+            self: &TextContext,
+            runs: &[TextRun],
+            alignment: TextAlignment,
+            min_width: f32,
+            max_width: f32,
+            scale: f32,
+        ) -> Box<LayoutHandle>;
+
+        #[cxx_name = "TextLayout"]
+        type LayoutHandle;
+        fn width(self: &LayoutHandle) -> f32;
+        fn height(self: &LayoutHandle) -> f32;
     }
 
     unsafe extern "C++" {
@@ -114,7 +151,7 @@ pub trait Delegate: Send + Sync {
 pub const ROOT_TAG: i32 = 1;
 
 /// A change to the tree of native views. Tags identify views.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum MountOperation {
     /// Creates a view, to be inserted later in the same transaction.
     Create {
@@ -141,6 +178,14 @@ pub enum MountOperation {
     Update {
         tag: i32,
         view: ViewData,
+    },
+    /// Follows `Insert` and `Update` for a `Text`.
+    SetText {
+        tag: i32,
+        /// Where the text starts, relative to the view.
+        x: f32,
+        y: f32,
+        layout: Arc<TextLayout>,
     },
 }
 
@@ -175,6 +220,15 @@ impl Transaction {
 
     fn update(&mut self, tag: i32, view: ViewData) {
         self.0.push(MountOperation::Update { tag, view });
+    }
+
+    fn set_text(&mut self, tag: i32, x: f32, y: f32, layout: &LayoutHandle) {
+        self.0.push(MountOperation::SetText {
+            tag,
+            x,
+            y,
+            layout: layout.0.clone(),
+        });
     }
 }
 
