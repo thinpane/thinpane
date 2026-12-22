@@ -1,0 +1,2 @@
+patchedDependencies:
+  react-native@0.89.1: patches/react-native@0.89.1.patch

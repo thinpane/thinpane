@@ -1,0 +1,24 @@
+diff --git a/ReactCommon/jsinspector-modern/network/HttpUtils.h b/ReactCommon/jsinspector-modern/network/HttpUtils.h
+index 0b4d4bc32db5495645d204e1916d07388ed105fe..ce2427e6feed7c6d8de65948c8c44d06c0a74e7b 100644
+--- a/ReactCommon/jsinspector-modern/network/HttpUtils.h
++++ b/ReactCommon/jsinspector-modern/network/HttpUtils.h
+@@ -9,6 +9,7 @@
+ 
+ #include <react/cxxstableapi/PrivateGuard.h>
+ 
++#include <cstdint>
+ #include <map>
+ #include <string>
+ 
+diff --git a/ReactCommon/react/debug/redbox/AnsiParser.h b/ReactCommon/react/debug/redbox/AnsiParser.h
+index 1211132fad7aafdc9afcde4409672b1278a863fa..56ed65b68c8cc8e7adc6a63211db540a782105b3 100644
+--- a/ReactCommon/react/debug/redbox/AnsiParser.h
++++ b/ReactCommon/react/debug/redbox/AnsiParser.h
+@@ -9,6 +9,7 @@
+ 
+ #include <react/cxxstableapi/PrivateGuard.h>
+ 
++#include <cstdint>
+ #include <optional>
+ #include <string>
+ #include <vector>

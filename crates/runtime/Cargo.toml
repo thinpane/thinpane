@@ -1,0 +1,15 @@
+[package]
+name = "runtime"
+description = "React Native's C++ runtime, driven from Rust"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "reactnative"
+
+[dependencies]
+cxx = "1.0.206"
+
+[build-dependencies]
+cmake = "0.1.58"
+cxx-build = "1.0.206"

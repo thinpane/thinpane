@@ -1,0 +1,7 @@
+# Patches
+
+Fixes to upstream code, carried here until they land.
+
+| Patch | Fix | Upstream |
+|---|---|---|
+| `react-native@0.89.1` | Two headers use fixed-width integers without including `<cstdint>`, which fails with GCC 16's standard library | Not proposed yet |

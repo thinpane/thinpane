@@ -1,0 +1,70 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <unordered_map>
+
+#include <cxxreact/MessageQueueThread.h>
+#include <react/runtime/PlatformTimerRegistry.h>
+
+namespace host {
+
+// The thread JavaScript runs on. It also waits for JavaScript's timers, so that
+// neither needs a thread of its own.
+class JsThread final : public facebook::react::MessageQueueThread {
+ public:
+  JsThread();
+  ~JsThread() override;
+
+  void runOnQueue(std::function<void()>&& task) override;
+  void runOnQueueSync(std::function<void()>&& task) override;
+  void quitSynchronous() override;
+
+  using Clock = std::chrono::steady_clock;
+
+  void startTimer(uint32_t id, Clock::duration delay, bool repeat, std::function<void()> fire);
+  void stopTimer(uint32_t id);
+
+ private:
+  struct Timer {
+    Clock::time_point due;
+    std::optional<Clock::duration> interval;
+    std::function<void()> fire;
+  };
+
+  void run();
+  std::function<void()> takeNext(std::unique_lock<std::mutex>& lock);
+
+  std::mutex mutex_;
+  std::condition_variable wake_;
+  std::deque<std::function<void()>> tasks_;
+  std::unordered_map<uint32_t, Timer> timers_;
+  bool quitting_{false};
+  std::thread thread_;
+};
+
+// Connects React Native's TimerManager to the thread's timers.
+class Timers final : public facebook::react::PlatformTimerRegistry {
+ public:
+  explicit Timers(std::shared_ptr<JsThread> thread) : thread_(std::move(thread)) {}
+
+  void createTimer(uint32_t id, double delayMs) override;
+  void createRecurringTimer(uint32_t id, double delayMs) override;
+  void deleteTimer(uint32_t id) override;
+  void setTimerManager(std::weak_ptr<facebook::react::TimerManager> manager) override;
+
+ private:
+  void start(uint32_t id, double delayMs, bool repeat);
+
+  std::shared_ptr<JsThread> thread_;
+  std::weak_ptr<facebook::react::TimerManager> manager_;
+};
+
+} // namespace host
