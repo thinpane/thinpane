@@ -6,14 +6,14 @@ use smithay::{
     backend::{
         allocator::{Fourcc, dmabuf::Dmabuf},
         egl::{EGLContext, EGLDevice, EGLDisplay},
-        input::ButtonState,
+        input::{Axis, AxisSource, ButtonState},
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
     delegate_compositor, delegate_dmabuf, delegate_seat, delegate_shm, delegate_xdg_decoration,
     delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
-        pointer::{ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+        pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
     },
     reexports::{
         wayland_protocols::xdg::{
@@ -131,6 +131,35 @@ impl Compositor {
         };
         let mouse = self.mouse.clone();
         mouse.button(self, &event);
+        mouse.frame(self);
+    }
+
+    /// `clicks` are down and to the right.
+    pub fn turn_wheel(&mut self, axis: Axis, clicks: i32) {
+        let frame = AxisFrame::new(self.time())
+            .source(AxisSource::Wheel)
+            .v120(axis, clicks * 120)
+            // What desktops send for a click.
+            .value(axis, f64::from(clicks) * 15.0);
+        self.scroll(frame);
+    }
+
+    pub fn swipe(&mut self, x: f64, y: f64) {
+        let frame = AxisFrame::new(self.time())
+            .source(AxisSource::Finger)
+            .value(Axis::Horizontal, x)
+            .value(Axis::Vertical, y);
+        self.scroll(frame);
+        let end = AxisFrame::new(self.time())
+            .source(AxisSource::Finger)
+            .stop(Axis::Horizontal)
+            .stop(Axis::Vertical);
+        self.scroll(end);
+    }
+
+    fn scroll(&mut self, frame: AxisFrame) {
+        let mouse = self.mouse.clone();
+        mouse.axis(self, frame);
         mouse.frame(self);
     }
 

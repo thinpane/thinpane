@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod input;
+mod scroll;
 mod view;
 
 use std::{
@@ -41,7 +42,11 @@ fn open(name: &str, width: i32, height: i32) -> App {
 #[track_caller]
 fn assert_screenshot(name: &str, width: i32, height: i32) {
     let picture = open(name, width, height).wait_for(|picture| !picture.is_blank());
+    assert_picture(name, &picture);
+}
 
+#[track_caller]
+fn assert_picture(name: &str, picture: &Picture) {
     let expected_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/screenshots")
         .join(format!("{name}.png"));

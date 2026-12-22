@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
 #include <react/renderer/components/text/TextComponentDescriptor.h>
@@ -60,6 +61,7 @@ std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents
   auto components = std::make_unique<react::ComponentDescriptorProviderRegistry>();
   components->add(react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>());
+  components->add(react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>());
   components->setComponentDescriptorProviderRequest(
@@ -325,6 +327,23 @@ bool facesAway(const react::Transform& transform) {
   return front * determinant < 0;
 }
 
+Offset toScrollRange(const react::ShadowView& view) {
+  if (view.componentHandle != react::ScrollViewShadowNode::Handle()) {
+    return {.x = 0, .y = 0};
+  }
+  const auto& state =
+      static_cast<const react::ScrollViewShadowNode::ConcreteState&>(*view.state).getData();
+  const auto& metrics = view.layoutMetrics;
+  // The content starts after the border on one side, and stops at the other.
+  const auto& content = state.contentBoundingRect;
+  return {
+      .x = std::max(
+          content.getMaxX() - (metrics.frame.size.width - metrics.borderWidth.right), 0.0f),
+      .y = std::max(
+          content.getMaxY() - (metrics.frame.size.height - metrics.borderWidth.bottom), 0.0f),
+  };
+}
+
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
@@ -419,6 +438,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .right = props.hitSlop.right,
               .bottom = props.hitSlop.bottom,
           },
+      .scroll_range = toScrollRange(shadowView),
   };
 }
 
@@ -475,11 +495,15 @@ void Fabric::takeTransaction(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Delete:
         emitters_.erase(oldView.tag);
+        scrollViews_.erase(oldView.tag);
         transaction.delete_view(oldView.tag);
         break;
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         setText(transaction, newView);
+        if (newView.componentHandle == react::ScrollViewShadowNode::Handle()) {
+          scrollViews_[newView.tag] = newView.state;
+        }
         break;
       case react::ShadowViewMutation::Remove:
         transaction.remove(oldView.tag, mutation.parentTag, mutation.index);
@@ -487,10 +511,27 @@ void Fabric::takeTransaction(Transaction& transaction) {
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
         setText(transaction, newView);
+        if (newView.componentHandle == react::ScrollViewShadowNode::Handle()) {
+          scrollViews_[newView.tag] = newView.state;
+        }
         break;
     }
   }
   scheduler_.reportMount(kSurfaceId);
+}
+
+void Fabric::scrolled(react::Tag tag, const Offset& offset) {
+  auto view = scrollViews_.find(tag);
+  if (view == scrollViews_.end()) {
+    return;
+  }
+  using State = react::ScrollViewShadowNode::ConcreteState;
+  static_cast<const State&>(*view->second)
+      .updateState([offset = react::Point{.x = offset.x, .y = offset.y}](const State::Data& old) {
+        auto data = std::make_shared<State::Data>(old);
+        data->contentOffset = offset;
+        return data;
+      });
 }
 
 void Fabric::touch(const Touch& touch) {

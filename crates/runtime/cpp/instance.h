@@ -8,6 +8,7 @@
 namespace host {
 
 struct Events;
+struct Offset;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -24,6 +25,7 @@ class Instance {
   void resize(const WindowMetrics& metrics) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
+  void scrolled(int32_t tag, Offset offset) const;
   void start_frame() const;
 
  private:

@@ -16,6 +16,7 @@
 namespace host {
 
 struct Events;
+struct Offset;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -29,6 +30,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
+  void scrolled(facebook::react::Tag tag, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();
@@ -71,6 +73,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
   // Sends events to each mounted view.
   std::unordered_map<facebook::react::Tag, facebook::react::SharedTouchEventEmitter> emitters_;
+  // What React Native keeps about each mounted ScrollView.
+  std::unordered_map<facebook::react::Tag, facebook::react::State::Shared> scrollViews_;
   // The touched view's. Kept until the touch ends even if the view goes, because
   // JavaScript has to see the end of every touch.
   facebook::react::SharedTouchEventEmitter touched_;

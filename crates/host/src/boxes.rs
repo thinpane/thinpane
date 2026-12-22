@@ -62,6 +62,20 @@ pub fn draw(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
     draw_outline(&data.outline, &frame, scene, transform);
 }
 
+/// Everything `draw` can touch.
+pub fn bounds(data: &ViewData) -> Rect {
+    let frame = size(data).to_rect();
+    let mut bounds = frame;
+    for shadow in data.shadows.iter().filter(|shadow| !shadow.inset) {
+        // Blurs fade out within three standard deviations.
+        let reach = f64::from(shadow.spread) + 1.5 * f64::from(shadow.blur);
+        let offset = Vec2::new(shadow.x.into(), shadow.y.into());
+        bounds = bounds.union(frame.inflate(reach, reach) + offset);
+    }
+    let outline = f64::from(data.outline.offset + data.outline.width).max(0.0);
+    bounds.union(frame.inflate(outline, outline))
+}
+
 /// The inside of a view's border, where its content goes.
 pub fn inside(data: &ViewData) -> NonUniformRoundedRect {
     inset(&frame(data), &data.border_widths)

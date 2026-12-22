@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
-use kurbo::{Affine, Point, Size};
-use runtime::{Runtime, Touch, WindowMetrics};
+use kurbo::{Affine, Point, Size, Vec2};
+use runtime::{Offset, Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::EventLoopError,
-    event::{ElementState, MouseButton, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
@@ -18,6 +18,9 @@ use crate::{
     input::Pointer,
     tree::ViewTree,
 };
+
+/// How far one click of a mouse wheel scrolls, in logical pixels.
+const WHEEL_STEP: f64 = 50.0;
 
 pub fn run(title: &str, app: &str, script: &[u8], url: &str) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
@@ -103,6 +106,7 @@ impl OpenWindow {
         for operation in self.runtime.take_transaction() {
             self.tree.apply(operation);
         }
+        self.report_scrolling();
         self.renderer.set_size(physical.width, physical.height);
         let scale = self.window.scale_factor();
         let size: LogicalSize<f64> = physical.to_logical(scale);
@@ -114,6 +118,30 @@ impl OpenWindow {
                 Affine::scale(scale),
             );
         });
+    }
+
+    fn scroll(&mut self, delta: MouseScrollDelta) {
+        let delta = match delta {
+            MouseScrollDelta::LineDelta(x, y) => Vec2::new(x.into(), y.into()) * WHEEL_STEP,
+            MouseScrollDelta::PixelDelta(delta) => {
+                let delta = delta.to_logical::<f64>(self.window.scale_factor());
+                Vec2::new(delta.x, delta.y)
+            }
+        };
+        // It says how the content moves, which is the other way.
+        if self.tree.scroll(self.pointer.position(), -delta) {
+            self.window.request_redraw();
+        }
+    }
+
+    fn report_scrolling(&mut self) {
+        for (tag, scroll) in self.tree.take_scrolled() {
+            let offset = Offset {
+                x: scroll.x as f32,
+                y: scroll.y as f32,
+            };
+            self.runtime.scrolled(tag, offset);
+        }
     }
 
     fn send(&self, touch: Option<Touch>) {
@@ -167,12 +195,15 @@ impl ApplicationHandler<FrameNeeded> for App<'_> {
                 button: MouseButton::Left,
                 ..
             } => {
+                // JavaScript looks up where the pressed view is.
+                open.report_scrolling();
                 let touch = match state {
                     ElementState::Pressed => open.pointer.press(&open.tree),
                     ElementState::Released => open.pointer.release(),
                 };
                 open.send(touch);
             }
+            WindowEvent::MouseWheel { delta, .. } => open.scroll(delta),
             // The release may never come.
             WindowEvent::Focused(false) => {
                 let touch = open.pointer.cancel();

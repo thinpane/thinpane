@@ -22,6 +22,10 @@ impl Pointer {
         self.touch(TouchPhase::Start)
     }
 
+    pub fn position(&self) -> Point {
+        self.position
+    }
+
     pub fn release(&mut self) -> Option<Touch> {
         let touch = self.touch(TouchPhase::End);
         self.pressed = None;

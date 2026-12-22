@@ -1,5 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
-import {AppRegistry, StyleSheet, Text, View} from 'react-native';
+import {AppRegistry, ScrollView, StyleSheet, Text, View} from 'react-native';
 
 // Made up, and always the same.
 const NAMES = ['Ada', 'Bruno', 'Chiara', 'Dmitri', 'Eleni'];
@@ -43,29 +42,23 @@ function Message({index, faded}) {
   );
 }
 
-const MESSAGES = Array.from({length: 26}, (_, index) => index);
+const MESSAGES = Array.from({length: 500}, (_, index) => index);
 
-// Slightly taller than the largest window it's measured in. It moves up and down
-// by 300, 4 at a time.
 function Chat({faded}) {
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setStep((step + 1) % 150));
-    return () => cancelAnimationFrame(frame);
-  }, [step]);
-  const messages = useMemo(
-    () => MESSAGES.map(index => <Message key={index} index={index} faded={faded} />),
-    [faded],
+  return (
+    <ScrollView contentContainerStyle={styles.chat}>
+      {MESSAGES.map(index => (
+        <Message key={index} index={index} faded={faded} />
+      ))}
+    </ScrollView>
   );
-  const top = -4 * Math.min(step, 150 - step);
-  return <View style={[styles.chat, {transform: [{translateY: top}]}]}>{messages}</View>;
 }
 
 const styles = StyleSheet.create({
   // Each needs a layer of its own.
   faded: {opacity: 0.9},
   clipped: {overflow: 'hidden'},
-  chat: {position: 'absolute', top: 0, left: 0, right: 0, padding: 12, gap: 8},
+  chat: {padding: 12, gap: 8},
   row: {flexDirection: 'row', alignItems: 'flex-end', gap: 8},
   ownRow: {justifyContent: 'flex-end'},
   avatar: {

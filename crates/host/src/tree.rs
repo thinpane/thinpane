@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    mem,
+    sync::Arc,
+};
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
@@ -12,6 +16,8 @@ use crate::boxes;
 pub struct ViewTree {
     /// By tag. Always contains the root.
     views: HashMap<i32, View>,
+    /// Which were scrolled since the app was told.
+    scrolled: BTreeSet<i32>,
 }
 
 #[derive(Default)]
@@ -19,12 +25,23 @@ struct View {
     /// Set when it's inserted. The root may not have any, and doesn't need it.
     data: Option<ViewData>,
     text: Option<Text>,
+    parent: Option<i32>,
     children: Vec<i32>,
+    /// How far its content moved up and to the left.
+    scroll: Vec2,
 }
 
 struct Text {
     origin: Vec2,
     layout: Arc<TextLayout>,
+}
+
+impl Text {
+    /// Letters can reach out of their line, but not by a whole line.
+    fn bounds(&self) -> Rect {
+        let size = Size::new(self.layout.width().into(), self.layout.height().into());
+        size.to_rect().inflate(size.height, size.height) + self.origin
+    }
 }
 
 /// A view that can be touched.
@@ -39,6 +56,7 @@ impl ViewTree {
     pub fn new() -> Self {
         Self {
             views: HashMap::from([(ROOT_TAG, View::default())]),
+            scrolled: BTreeSet::new(),
         }
     }
 
@@ -57,12 +75,13 @@ impl ViewTree {
                 view,
             } => {
                 self.view_mut(parent).children.insert(index, tag);
-                self.view_mut(tag).data = Some(view);
+                self.view_mut(tag).parent = Some(parent);
+                self.update(tag, view);
             }
             MountOperation::Remove { parent, index, .. } => {
                 self.view_mut(parent).children.remove(index);
             }
-            MountOperation::Update { tag, view } => self.view_mut(tag).data = Some(view),
+            MountOperation::Update { tag, view } => self.update(tag, view),
             MountOperation::SetText { tag, x, y, layout } => {
                 self.view_mut(tag).text = Some(Text {
                     origin: Vec2::new(x.into(), y.into()),
@@ -70,6 +89,58 @@ impl ViewTree {
                 });
             }
         }
+    }
+
+    fn update(&mut self, tag: i32, data: ViewData) {
+        let view = self.view_mut(tag);
+        // There may be less to scroll now.
+        let scroll = within(view.scroll, &data);
+        view.data = Some(data);
+        self.scroll_to(tag, scroll);
+    }
+
+    fn scroll_to(&mut self, tag: i32, scroll: Vec2) {
+        let view = self.view_mut(tag);
+        if view.scroll != scroll {
+            view.scroll = scroll;
+            self.scrolled.insert(tag);
+        }
+    }
+
+    /// Scrolls what's at a point in the window. What a view can't scroll any
+    /// further, the one around it does. Returns whether anything moved.
+    pub fn scroll(&mut self, point: Point, mut delta: Vec2) -> bool {
+        let Some(target) = self.hit_test(point) else {
+            return false;
+        };
+        let mut tag = target.tag;
+        let mut from_window = linear(target.from_window);
+        let mut moved = false;
+        loop {
+            let view = &self.views[&tag];
+            let (Some(data), Some(parent)) = (&view.data, view.parent) else {
+                return moved;
+            };
+            let from = view.scroll;
+            let wanted = from + (from_window * delta.to_point()).to_vec2();
+            let to = within(wanted, data);
+            let to_parent = linear(placement(data));
+            if to != from {
+                self.scroll_to(tag, to);
+                moved = true;
+                delta = (from_window.inverse() * (wanted - to).to_point()).to_vec2();
+            }
+            from_window = to_parent * from_window;
+            tag = parent;
+        }
+    }
+
+    /// The views that were scrolled since the last call, and how far they are.
+    pub fn take_scrolled(&mut self) -> Vec<(i32, Vec2)> {
+        mem::take(&mut self.scrolled)
+            .into_iter()
+            .filter_map(|tag| Some((tag, self.views.get(&tag)?.scroll)))
+            .collect()
     }
 
     fn view_mut(&mut self, tag: i32) -> &mut View {
@@ -94,43 +165,89 @@ impl ViewTree {
         self.draw_all(&self.views[&ROOT_TAG].children, scene, window, transform);
     }
 
-    fn draw_all(&self, tags: &[i32], scene: &mut impl PaintScene, window: Rect, transform: Affine) {
+    /// `visible` is the part of the window that isn't cut off, in physical
+    /// pixels.
+    fn draw_all(
+        &self,
+        tags: &[i32],
+        scene: &mut impl PaintScene,
+        visible: Rect,
+        transform: Affine,
+    ) {
         for (_, view, data) in self.mounted(tags) {
             if data.hidden || data.opacity <= 0.0 {
                 continue;
             }
+            let outer = transform;
+            let transform = outer * placement(data);
             // The view and its children fade and mix as one, wherever they overlap.
             let blend = blend(data.blend_mode);
             let is_group = data.opacity < 1.0 || blend != BlendMode::default() || data.isolated;
             if is_group {
+                let area = self.bounds(view, data, outer).intersect(visible);
+                if area.is_zero_area() {
+                    continue;
+                }
                 scene.push_layer(
                     Fill::NonZero,
                     blend,
                     data.opacity,
                     Affine::IDENTITY,
-                    &window,
+                    &area.expand(),
                     None,
                     None,
                 );
             }
-            let transform = transform * placement(data);
-            boxes::draw(data, scene, transform);
+            let is_visible = |area: Rect| transform.transform_rect_bbox(area).overlaps(visible);
+            if is_visible(boxes::bounds(data)) {
+                boxes::draw(data, scene, transform);
+            }
             let clips = data.clips && (view.text.is_some() || !view.children.is_empty());
-            if clips {
-                scene.push_clip_layer(Fill::NonZero, transform, &boxes::inside(data));
-            }
-            if let Some(text) = &view.text {
-                text.layout
-                    .draw(scene, transform * Affine::translate(text.origin));
-            }
-            self.draw_all(&view.children, scene, window, transform);
-            if clips {
-                scene.pop_layer();
+            let inside = boxes::inside(data);
+            if !clips || is_visible(inside.rect) {
+                let visible = if clips {
+                    scene.push_clip_layer(Fill::NonZero, transform, &inside);
+                    visible.intersect(transform.transform_rect_bbox(inside.rect))
+                } else {
+                    visible
+                };
+                if let Some(text) = &view.text
+                    && is_visible(text.bounds())
+                {
+                    text.layout
+                        .draw(scene, transform * Affine::translate(text.origin));
+                }
+                self.draw_all(
+                    &view.children,
+                    scene,
+                    visible,
+                    scrolled(transform, view.scroll),
+                );
+                if clips {
+                    scene.pop_layer();
+                }
             }
             if is_group {
                 scene.pop_layer();
             }
         }
+    }
+
+    /// Everything that drawing a view and its children can touch. `transform` is
+    /// its parent's.
+    fn bounds(&self, view: &View, data: &ViewData, transform: Affine) -> Rect {
+        let transform = transform * placement(data);
+        let mut bounds = transform.transform_rect_bbox(boxes::bounds(data));
+        if data.clips {
+            return bounds;
+        }
+        if let Some(text) = &view.text {
+            bounds = bounds.union(transform.transform_rect_bbox(text.bounds()));
+        }
+        for (_, child, data) in self.mounted(&view.children) {
+            bounds = bounds.union(self.bounds(child, data, transform));
+        }
+        bounds
     }
 
     /// The frontmost view that can be touched at a point in the window.
@@ -158,7 +275,10 @@ impl ViewTree {
             // Children can be outside of their parent, unless it cuts them off.
             let is_visible = !data.clips || boxes::inside(data).contains(local);
             let child = (children && is_visible)
-                .then(|| self.hit_test_all(&view.children, point, from_window))
+                .then(|| {
+                    let from_window = Affine::translate(view.scroll) * from_window;
+                    self.hit_test_all(&view.children, point, from_window)
+                })
                 .flatten();
             child.or_else(|| {
                 (itself && touchable_area(data).contains(local))
@@ -185,6 +305,25 @@ fn placement(data: &ViewData) -> Affine {
         .map(f64::from),
     );
     Affine::translate(position + center) * transform * Affine::translate(-center)
+}
+
+/// The closest a view can be scrolled to.
+fn within(scroll: Vec2, data: &ViewData) -> Vec2 {
+    let range = data.scroll_range;
+    Vec2::new(
+        scroll.x.clamp(0.0, range.x.into()),
+        scroll.y.clamp(0.0, range.y.into()),
+    )
+}
+
+/// Moves by whole physical pixels, so that what's scrolled stays sharp.
+fn scrolled(transform: Affine, scroll: Vec2) -> Affine {
+    let offset = linear(transform) * scroll.to_point();
+    Affine::translate(-offset.round().to_vec2()) * transform
+}
+
+fn linear(transform: Affine) -> Affine {
+    transform.with_translation(Vec2::ZERO)
 }
 
 fn blend(mode: runtime::BlendMode) -> BlendMode {
@@ -230,7 +369,8 @@ fn touchable_area(data: &ViewData) -> Rect {
 mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use runtime::{
-        BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Outline, Transform,
+        BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Offset,
+        Outline, Transform,
     };
 
     use super::*;
@@ -291,6 +431,7 @@ mod tests {
             clips: false,
             pointer_events: PointerEvents::Auto,
             hit_slop: none,
+            scroll_range: Offset { x: 0.0, y: 0.0 },
         }
     }
 
@@ -472,5 +613,96 @@ mod tests {
         tree.apply(MountOperation::Delete { tag: 6 });
         assert_eq!(hit(&tree, 35.0, 15.0), Some(4));
         assert_eq!(drawn(&tree).len(), 2);
+    }
+
+    /// The view fills the window, and scrolls 100 in both directions. The other
+    /// is inside, and scrolls 50 down.
+    fn nested_scroll_views() -> ViewTree {
+        let mut tree = ViewTree::new();
+        let mut scroll_view = |tag, parent, x, y| {
+            let mut view = view(0.0, 0.0, 100.0, 100.0);
+            view.clips = true;
+            view.scroll_range = Offset { x, y };
+            insert(&mut tree, tag, parent, 0, view);
+        };
+        scroll_view(2, ROOT_TAG, 100.0, 100.0);
+        scroll_view(4, 2, 0.0, 50.0);
+        insert(&mut tree, 6, 4, 0, view(0.0, 120.0, 100.0, 10.0));
+        tree
+    }
+
+    #[test]
+    fn scrolls_the_innermost_view_first() {
+        let mut tree = nested_scroll_views();
+        let point = Point::new(50.0, 90.0);
+        assert!(tree.scroll(point, Vec2::new(0.0, 30.0)));
+        assert_eq!(tree.take_scrolled(), [(4, Vec2::new(0.0, 30.0))]);
+        assert_eq!(hit(&tree, 50.0, 90.0), Some(6));
+
+        // It has 20 left, and doesn't scroll to the side.
+        assert!(tree.scroll(point, Vec2::new(10.0, 40.0)));
+        assert_eq!(
+            tree.take_scrolled(),
+            [(2, Vec2::new(10.0, 20.0)), (4, Vec2::new(0.0, 50.0))]
+        );
+
+        assert!(!tree.scroll(Point::new(50.0, 150.0), Vec2::new(0.0, 10.0)));
+        assert!(tree.take_scrolled().is_empty());
+    }
+
+    #[test]
+    fn scrolls_transformed_views_the_way_they_look() {
+        let mut tree = nested_scroll_views();
+        // Upside down and twice as large, so its top is at the bottom.
+        data(&mut tree, 4).transform.yy = -2.0;
+        assert!(!tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 0.0)));
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 10.0));
+        assert_eq!(tree.take_scrolled(), [(2, Vec2::new(0.0, 10.0))]);
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, -10.0));
+        assert_eq!(tree.take_scrolled(), [(4, Vec2::new(0.0, 5.0))]);
+    }
+
+    #[test]
+    fn scrolls_back_when_the_content_shrinks() {
+        let mut tree = nested_scroll_views();
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 50.0));
+        tree.take_scrolled();
+        let mut smaller = data(&mut tree, 4).clone();
+        smaller.scroll_range.y = 20.0;
+        tree.apply(MountOperation::Update {
+            tag: 4,
+            view: smaller,
+        });
+        assert_eq!(tree.take_scrolled(), [(4, Vec2::new(0.0, 20.0))]);
+    }
+
+    #[test]
+    fn draws_only_what_is_visible() {
+        let mut tree = nested_scroll_views();
+        // Two backgrounds and two clips. The last view is below.
+        assert_eq!(drawn(&tree).len(), 6);
+        // A shadow reaches into view before the view itself does.
+        data(&mut tree, 6).shadows = vec![BoxShadow {
+            x: 0.0,
+            y: 0.0,
+            blur: 10.0,
+            spread: 10.0,
+            color: 0xff00_0000,
+            inset: false,
+        }];
+        assert_eq!(drawn(&tree).len(), 8);
+        data(&mut tree, 6).shadows.clear();
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 20.4));
+        let drawn = drawn(&tree);
+        let RenderCommand::Fill(last) = &drawn[4] else {
+            panic!("expected a background, got {:?}", drawn[4]);
+        };
+        // At a scale of 2, on a whole pixel.
+        assert_eq!(last.transform.translation(), Vec2::new(0.0, 199.0));
+
+        // Faded views aren't given a layer either.
+        let mut tree = nested_scroll_views();
+        data(&mut tree, 6).opacity = 0.5;
+        assert_eq!(super::tests::drawn(&tree).len(), 6);
     }
 }

@@ -1,4 +1,4 @@
-//! Measures how fast a chat is drawn while it moves, in an invisible window.
+//! Measures how fast a chat is drawn while it scrolls, in an invisible window.
 //! Run it with `cargo bench`.
 
 #[cfg(target_os = "linux")]
@@ -48,8 +48,10 @@ mod linux {
             for app in ["Chat", "FadedChat"] {
                 let mut window = open(app, size);
                 // The first frames fill caches.
-                window.measure(Duration::from_secs(1), 60);
-                let measured = window.measure(Duration::from_secs(4), 60);
+                let scroll = |window: &mut App| window.swipe(0.0, 4.0);
+                window.move_mouse(100, 100);
+                window.measure(Duration::from_secs(1), 60, scroll);
+                let measured = window.measure(Duration::from_secs(4), 60, scroll);
                 println!(
                     "{:24}{:>8}{:>8}{:>8.2}{:>8.2}{:>8}{:>8}",
                     format!("{app} {}x{}", size.0, size.1),

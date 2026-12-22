@@ -1,7 +1,7 @@
 // The apps the tests in tests/ open, one for each.
 
 import {useEffect, useState} from 'react';
-import {AppRegistry, Pressable, StyleSheet, View} from 'react-native';
+import {AppRegistry, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
 // on the right it's raised.
@@ -99,6 +99,31 @@ function ClippedButton() {
       <View style={{width: 100, height: 100, overflow: 'hidden'}}>
         {button('front', {width: 200, height: 100})}
       </View>
+    </View>
+  );
+}
+
+const RAINBOW = ['#ff0000', '#ffaa00', '#ffff00', '#00ff00', '#00aaff', '#0000ff', '#aa00ff'];
+
+// On the left a vertical ScrollView with another inside, and on the right a
+// horizontal one, with a border, round corners and a button at the end.
+function Scrolling() {
+  const [pressed, setPressed] = useState(false);
+  const boxes = style =>
+    RAINBOW.map(color => <View key={color} style={[style, {backgroundColor: color}]} />);
+  return (
+    <View style={[styles.window, {flexDirection: 'row', gap: 20, padding: 20}]}>
+      <ScrollView style={styles.scrollView}>
+        <ScrollView style={{height: 100, margin: 10}}>{boxes({height: 30})}</ScrollView>
+        {boxes({height: 40, marginHorizontal: 20})}
+      </ScrollView>
+      <ScrollView horizontal style={[styles.scrollView, {borderWidth: 10, borderRadius: 40}]}>
+        {boxes({width: 50})}
+        <Pressable
+          onPress={() => setPressed(true)}
+          style={{width: 100, backgroundColor: pressed ? '#ffffff' : '#808080'}}
+        />
+      </ScrollView>
     </View>
   );
 }
@@ -243,6 +268,7 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     borderBottomColor: '#0000ff',
   },
+  scrollView: {width: 200, height: 200, flexGrow: 0, backgroundColor: '#dddddd'},
   blended: {
     width: 60,
     height: 60,
@@ -265,6 +291,7 @@ AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
+AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

@@ -11,8 +11,9 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius,
-    EdgeColors, Edges, Frame, Gradient, GradientDirection, JsError, Length, Outline, PointerEvents,
-    RadialSize, Repeat, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    EdgeColors, Edges, Frame, Gradient, GradientDirection, JsError, Length, Offset, Outline,
+    PointerEvents, RadialSize, Repeat, StackFrame, Touch, TouchPhase, Transform, ViewData,
+    WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -71,6 +72,8 @@ mod ffi {
         pointer_events: PointerEvents,
         /// How far outside of its frame it can be touched.
         hit_slop: Edges,
+        /// How far its content can be scrolled. Zero if it isn't a `ScrollView`.
+        scroll_range: Offset,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.
@@ -142,6 +145,12 @@ mod ffi {
         /// 0xAARRGGBB.
         color: u32,
         style: BorderStyle,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Offset {
+        x: f32,
+        y: f32,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -357,6 +366,7 @@ mod ffi {
         fn resize(&self, metrics: &WindowMetrics);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
+        fn scrolled(&self, tag: i32, offset: Offset);
         fn start_frame(&self);
     }
 }
@@ -533,6 +543,12 @@ impl Runtime {
     /// from transactions already taken can be touched.
     pub fn touch(&self, touch: Touch) {
         self.0.touch(&touch);
+    }
+
+    /// Tells the app how far a `ScrollView` is scrolled. It needs to know where
+    /// views are.
+    pub fn scrolled(&self, tag: i32, offset: Offset) {
+        self.0.scrolled(tag, offset);
     }
 
     /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It

@@ -1,11 +1,12 @@
 // The app the tests in fabric.rs run.
 
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   AppRegistry,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
   useWindowDimensions,
@@ -52,13 +53,35 @@ function Replaced() {
 function Unsupported() {
   return (
     <>
-      <ScrollView />
-      <ScrollView onLayout={() => console.log('shown')} />
+      <Switch />
+      <Switch onLayout={() => console.log('shown')} />
     </>
   );
 }
 
+// Reports where its content is whenever that changes.
+function Scrolling() {
+  const content = useRef(null);
+  useEffect(() => {
+    let last;
+    const timer = setInterval(() => {
+      const {top} = content.current.getBoundingClientRect();
+      if (top !== last) {
+        console.log(`at ${top}`);
+      }
+      last = top;
+    }, 5);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <ScrollView style={styles.scrolling}>
+      <View ref={content} style={{height: 300}} />
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
+  scrolling: {flexGrow: 0, width: 100, height: 100, borderWidth: 5},
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
   box: {
     width: '50%',
@@ -88,6 +111,7 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('Replaced', () => Replaced);
+AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');

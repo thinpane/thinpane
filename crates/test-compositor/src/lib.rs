@@ -22,7 +22,10 @@ use rustix::{
     io::Errno,
     process::{Pid, PidfdFlags, pidfd_open},
 };
-use smithay::{backend::input::ButtonState, reexports::wayland_server::Display};
+use smithay::{
+    backend::input::{Axis, ButtonState},
+    reexports::wayland_server::Display,
+};
 
 use compositor::{Client, Compositor};
 pub use measure::Measurement;
@@ -107,10 +110,15 @@ impl App {
         }
     }
 
-    /// Watches an app that draws all the time, on a screen that shows `rate`
-    /// frames a second.
+    /// Watches an app on a screen that shows `rate` frames a second. Before each
+    /// frame, `act` has to do something that changes it.
     #[track_caller]
-    pub fn measure(&mut self, duration: Duration, rate: u32) -> Measurement {
+    pub fn measure(
+        &mut self,
+        duration: Duration,
+        rate: u32,
+        mut act: impl FnMut(&mut Self),
+    ) -> Measurement {
         self.compositor.is_measuring = true;
         let before = Usage::of(self.process.id());
         let first = self.compositor.frames;
@@ -119,6 +127,7 @@ impl App {
         let mut next = Instant::now();
         while next < end {
             let shown = self.compositor.frames;
+            act(self);
             self.compositor.next_frame();
             next += Duration::from_secs(1) / rate;
             loop {
@@ -157,6 +166,17 @@ impl App {
         self.move_mouse(x, y);
         self.press();
         self.release();
+    }
+
+    /// Turns the mouse wheel down by a number of clicks.
+    pub fn turn_wheel(&mut self, clicks: i32) {
+        self.compositor.turn_wheel(Axis::Vertical, clicks);
+    }
+
+    /// Scrolls by a distance down and to the right, with two fingers on a
+    /// touchpad.
+    pub fn swipe(&mut self, x: f64, y: f64) {
+        self.compositor.swipe(x, y);
     }
 
     /// Closes the window, as its close button would, and waits for the app to

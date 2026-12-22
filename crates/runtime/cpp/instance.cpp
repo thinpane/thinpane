@@ -156,6 +156,10 @@ void Instance::touch(const Touch& touch) const {
   state_->fabric->touch(touch);
 }
 
+void Instance::scrolled(int32_t tag, Offset offset) const {
+  state_->fabric->scrolled(tag, offset);
+}
+
 void Instance::start_frame() const {
   state_->frames->start();
 }

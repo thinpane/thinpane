@@ -12,7 +12,7 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, Edges, Frame, JsError, LogLevel, MountOperation,
+    BorderStyle, CornerRadius, Delegate, Edges, Frame, JsError, LogLevel, MountOperation, Offset,
     PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
@@ -419,6 +419,19 @@ fn ends_touches_on_deleted_views() {
 }
 
 #[test]
+fn knows_where_scrolled_views_are() {
+    let mut app = App::start("Scrolling");
+    app.log_until("at 5");
+    let range = app.tree.views()[0].scroll_range;
+    // Between borders of 5.
+    assert_eq!(range, Offset { x: 0.0, y: 210.0 });
+
+    app.runtime
+        .scrolled(app.tree.tag(0), Offset { x: 0.0, y: 50.0 });
+    app.log_until("at -45");
+}
+
+#[test]
 fn reports_errors_from_components() {
     let app = App::start("Broken");
     loop {
@@ -439,7 +452,7 @@ fn reports_unsupported_components() {
     // Once, though it's used twice.
     assert_eq!(
         reports,
-        ["The native component ScrollView isn't supported yet, so it's shown as a plain view."]
+        ["The native component Switch isn't supported yet, so it's shown as a plain view."]
     );
 }
 
