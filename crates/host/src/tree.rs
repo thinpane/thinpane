@@ -1,10 +1,12 @@
 use std::{collections::HashMap, sync::Arc};
 
-use anyrender::{AntiAliasing, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene};
+use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
-use peniko::{Color, Fill, Mix};
-use runtime::{CornerRadius, MountOperation, PointerEvents, ROOT_TAG, ViewData};
+use peniko::{Fill, Mix};
+use runtime::{MountOperation, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
+
+use crate::boxes;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -111,7 +113,7 @@ impl ViewTree {
                 );
             }
             let transform = transform * Affine::translate(position(data));
-            draw_background(data, scene, transform);
+            boxes::draw(data, scene, transform);
             if let Some(text) = &view.text {
                 text.layout
                     .draw(scene, transform * Affine::translate(text.origin));
@@ -156,7 +158,7 @@ fn position(data: &ViewData) -> Vec2 {
     Vec2::new(data.frame.x.into(), data.frame.y.into())
 }
 
-fn size(data: &ViewData) -> Size {
+pub fn size(data: &ViewData) -> Size {
     Size::new(data.frame.width.into(), data.frame.height.into())
 }
 
@@ -171,32 +173,10 @@ fn touchable_area(data: &ViewData, origin: Point) -> Rect {
     )
 }
 
-fn draw_background(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
-    let [a, r, g, b] = data.background_color.to_be_bytes();
-    if a == 0 {
-        return;
-    }
-    let radius = |radius: CornerRadius| Vec2::new(radius.horizontal.into(), radius.vertical.into());
-    let radii = NonUniformRoundedRectRadii {
-        top_left: radius(data.corner_radii.top_left),
-        top_right: radius(data.corner_radii.top_right),
-        bottom_right: radius(data.corner_radii.bottom_right),
-        bottom_left: radius(data.corner_radii.bottom_left),
-    };
-    scene.fill(
-        Fill::NonZero,
-        transform,
-        Color::from_rgba8(r, g, b, a),
-        None,
-        &NonUniformRoundedRect::new(size(data).to_rect(), radii),
-        AntiAliasing::Enabled,
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use anyrender::{Scene, recording::RenderCommand};
-    use runtime::{CornerRadii, Frame, HitSlop};
+    use runtime::{BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Outline};
 
     use super::*;
 
@@ -204,6 +184,12 @@ mod tests {
         let sharp = CornerRadius {
             horizontal: 0.0,
             vertical: 0.0,
+        };
+        let none = Edges {
+            left: 0.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
         };
         ViewData {
             frame: Frame {
@@ -220,13 +206,22 @@ mod tests {
                 bottom_right: sharp,
                 bottom_left: sharp,
             },
-            pointer_events: PointerEvents::Auto,
-            hit_slop: HitSlop {
-                left: 0.0,
-                top: 0.0,
-                right: 0.0,
-                bottom: 0.0,
+            border_widths: none,
+            border_colors: EdgeColors {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
             },
+            border_style: BorderStyle::Solid,
+            outline: Outline {
+                width: 0.0,
+                offset: 0.0,
+                color: 0,
+                style: BorderStyle::Solid,
+            },
+            pointer_events: PointerEvents::Auto,
+            hit_slop: none,
         }
     }
 

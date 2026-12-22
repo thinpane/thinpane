@@ -10,8 +10,8 @@ use cxx::UniquePtr;
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
-    CornerRadii, CornerRadius, Frame, HitSlop, JsError, PointerEvents, StackFrame, Touch,
-    TouchPhase, ViewData, WindowMetrics,
+    BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, JsError, Outline,
+    PointerEvents, StackFrame, Touch, TouchPhase, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -48,8 +48,14 @@ mod ffi {
         background_color: u32,
         opacity: f32,
         corner_radii: CornerRadii,
+        /// Whole numbers of physical pixels, inside the frame.
+        border_widths: Edges,
+        border_colors: EdgeColors,
+        border_style: BorderStyle,
+        outline: Outline,
         pointer_events: PointerEvents,
-        hit_slop: HitSlop,
+        /// How far outside of its frame it can be touched.
+        hit_slop: Edges,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.
@@ -75,6 +81,43 @@ mod ffi {
         vertical: f32,
     }
 
+    /// A length for each side, in logical pixels.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Edges {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    }
+
+    /// 0xAARRGGBB.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct EdgeColors {
+        left: u32,
+        top: u32,
+        right: u32,
+        bottom: u32,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum BorderStyle {
+        Solid,
+        Dotted,
+        Dashed,
+    }
+
+    /// A border around the view that takes no space.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Outline {
+        /// A whole number of physical pixels.
+        width: f32,
+        /// How far it is from the frame.
+        offset: f32,
+        /// 0xAARRGGBB.
+        color: u32,
+        style: BorderStyle,
+    }
+
     /// Which of a view and its children can be touched.
     #[derive(Debug, Clone, Copy)]
     enum PointerEvents {
@@ -84,15 +127,6 @@ mod ffi {
         BoxNone,
         /// Only the view itself.
         BoxOnly,
-    }
-
-    /// How far outside of its frame a view can be touched, in logical pixels.
-    #[derive(Debug, Clone, Copy, PartialEq)]
-    struct HitSlop {
-        left: f32,
-        top: f32,
-        right: f32,
-        bottom: f32,
     }
 
     #[derive(Debug, Clone, Copy)]

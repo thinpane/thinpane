@@ -6,9 +6,12 @@ use std::{
 
 use test_compositor::{App, Picture};
 
+pub const BLACK: [u8; 3] = [0, 0, 0];
 pub const WHITE: [u8; 3] = [255, 255, 255];
 pub const RED: [u8; 3] = [255, 0, 0];
+pub const GREEN: [u8; 3] = [0, 255, 0];
 pub const BLUE: [u8; 3] = [0, 0, 255];
+pub const YELLOW: [u8; 3] = [255, 255, 0];
 
 static BUNDLE: LazyLock<PathBuf> = LazyLock::new(|| {
     let bundle = output("window-tests.js");

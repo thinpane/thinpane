@@ -1,5 +1,8 @@
 #include "fabric.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
 #include <react/renderer/components/text/TextComponentDescriptor.h>
@@ -121,12 +124,43 @@ PointerEvents toPointerEvents(react::PointerEventsMode mode) {
   }
 }
 
+BorderStyle toBorderStyle(react::BorderStyle style) {
+  switch (style) {
+    case react::BorderStyle::Solid:
+      return BorderStyle::Solid;
+    case react::BorderStyle::Dotted:
+      return BorderStyle::Dotted;
+    case react::BorderStyle::Dashed:
+      return BorderStyle::Dashed;
+  }
+}
+
+BorderStyle toBorderStyle(react::OutlineStyle style) {
+  switch (style) {
+    case react::OutlineStyle::Solid:
+      return BorderStyle::Solid;
+    case react::OutlineStyle::Dotted:
+      return BorderStyle::Dotted;
+    case react::OutlineStyle::Dashed:
+      return BorderStyle::Dashed;
+  }
+}
+
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
-  const auto radii = props.resolveBorderMetrics(shadowView.layoutMetrics).borderRadii;
+  const auto borders = props.resolveBorderMetrics(shadowView.layoutMetrics);
+  const auto& radii = borders.borderRadii;
   auto toRadius = [](const react::CornerRadii& radius) {
     return CornerRadius{.horizontal = radius.horizontal, .vertical = radius.vertical};
+  };
+  // Whole pixels, so that lines are sharp, and never so thin that they vanish.
+  auto toLineWidth = [scale = shadowView.layoutMetrics.pointScaleFactor](react::Float width) {
+    return width > 0 ? std::max(std::round(width * scale), 1.0f) / scale : 0;
+  };
+  // Lines are black unless they're given a color.
+  auto toLineColor = [](const react::SharedColor& color) {
+    return color ? static_cast<uint32_t>(*color) : 0xff000000;
   };
   return ViewData{
       .frame =
@@ -145,9 +179,32 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .bottom_right = toRadius(radii.bottomRight),
               .bottom_left = toRadius(radii.bottomLeft),
           },
+      .border_widths =
+          Edges{
+              .left = toLineWidth(borders.borderWidths.left),
+              .top = toLineWidth(borders.borderWidths.top),
+              .right = toLineWidth(borders.borderWidths.right),
+              .bottom = toLineWidth(borders.borderWidths.bottom),
+          },
+      .border_colors =
+          EdgeColors{
+              .left = toLineColor(borders.borderColors.left),
+              .top = toLineColor(borders.borderColors.top),
+              .right = toLineColor(borders.borderColors.right),
+              .bottom = toLineColor(borders.borderColors.bottom),
+          },
+      // React Native has one style for all sides.
+      .border_style = toBorderStyle(borders.borderStyles.top),
+      .outline =
+          Outline{
+              .width = toLineWidth(props.outlineWidth),
+              .offset = props.outlineOffset,
+              .color = toLineColor(props.outlineColor),
+              .style = toBorderStyle(props.outlineStyle),
+          },
       .pointer_events = toPointerEvents(props.pointerEvents),
       .hit_slop =
-          HitSlop{
+          Edges{
               .left = props.hitSlop.left,
               .top = props.hitSlop.top,
               .right = props.hitSlop.right,

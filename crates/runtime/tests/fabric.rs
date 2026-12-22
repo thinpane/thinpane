@@ -12,8 +12,8 @@ use std::{
 };
 
 use runtime::{
-    CornerRadius, Delegate, Frame, HitSlop, JsError, LogLevel, MountOperation, PointerEvents,
-    ROOT_TAG, Runtime, Touch, TouchPhase, ViewData, WindowMetrics,
+    BorderStyle, CornerRadius, Delegate, Edges, Frame, JsError, LogLevel, MountOperation,
+    PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -263,6 +263,21 @@ fn mounts_laid_out_views() {
     };
     assert_eq!(box_.corner_radii.top_left, radius(4.0));
     assert_eq!(box_.corner_radii.bottom_right, radius(8.0));
+    // Whole pixels, and at least one.
+    assert_eq!(
+        box_.border_widths,
+        Edges {
+            left: 2.0,
+            top: 1.0,
+            right: 2.0,
+            bottom: 2.0
+        }
+    );
+    assert_eq!(box_.border_colors.left, 0xff00_0000);
+    assert_eq!(box_.border_colors.right, 0xffff_0000);
+    assert_eq!(box_.border_style, BorderStyle::Solid);
+    assert_eq!(box_.outline.width, 1.0);
+    assert_eq!(box_.outline.style, BorderStyle::Dotted);
 
     // Stretched to the width of the container, and as tall as its text.
     let layout = &app.tree.text(2).layout;
@@ -342,7 +357,7 @@ fn presses_buttons() {
     assert_eq!(view.pointer_events, PointerEvents::Auto);
     assert_eq!(
         view.hit_slop,
-        HitSlop {
+        Edges {
             left: 1.0,
             top: 2.0,
             right: 3.0,

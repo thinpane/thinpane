@@ -1,5 +1,6 @@
 //! Shows a React Native app in a window.
 
+mod boxes;
 mod delegate;
 mod input;
 mod tree;
