@@ -1,4 +1,5 @@
 use std::{
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
     sync::LazyLock,
@@ -6,12 +7,9 @@ use std::{
 
 use test_compositor::{App, Picture};
 
-pub const BLACK: [u8; 3] = [0, 0, 0];
-pub const WHITE: [u8; 3] = [255, 255, 255];
-pub const RED: [u8; 3] = [255, 0, 0];
-pub const GREEN: [u8; 3] = [0, 255, 0];
-pub const BLUE: [u8; 3] = [0, 0, 255];
-pub const YELLOW: [u8; 3] = [255, 255, 0];
+/// How much a pixel's red, green or blue may be off, out of 255. GPUs round the
+/// smooth edges of shapes differently.
+const TOLERANCE: u8 = 16;
 
 static BUNDLE: LazyLock<PathBuf> = LazyLock::new(|| {
     let bundle = output("window-tests.js");
@@ -30,10 +28,51 @@ pub fn open(name: &str, width: i32, height: i32) -> App {
     App::launch(command, width, height)
 }
 
-/// What an app shows once it's drawn, which is also saved as a PNG with its name.
-/// All the apps cover the window, so its corner has their colour.
-pub fn screenshot(name: &str, width: i32, height: i32) -> Picture {
-    let picture = open(name, width, height).wait_for(|picture| picture.pixel(0, 0) == WHITE);
-    picture.save(&output(&format!("{name}.png")));
-    picture
+/// Checks that an app looks like its picture in `tests/screenshots`. The apps
+/// have no text, which depends on the installed fonts.
+///
+/// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
+#[track_caller]
+pub fn assert_screenshot(name: &str, width: i32, height: i32) {
+    // All the apps are white in the corner. The window is black until they draw.
+    let picture =
+        open(name, width, height).wait_for(|picture| picture.pixel(0, 0) == [255, 255, 255]);
+
+    let expected_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/screenshots")
+        .join(format!("{name}.png"));
+    let expected = expected_path
+        .exists()
+        .then(|| Picture::open(&expected_path));
+    let difference = match &expected {
+        Some(expected) => match picture.difference(expected, TOLERANCE) {
+            Some(difference) => Some(difference),
+            None => return,
+        },
+        None => None,
+    };
+
+    if env::var_os("UPDATE_SCREENSHOTS").is_some() {
+        fs::create_dir_all(expected_path.parent().unwrap()).unwrap();
+        picture.save(&expected_path);
+        return;
+    }
+    let actual_path = output(&format!("{name}.png"));
+    picture.save(&actual_path);
+    let Some(difference) = difference else {
+        panic!(
+            "{name} has no screenshot to compare with. If {} is right, run the tests again with \
+             UPDATE_SCREENSHOTS=1.",
+            actual_path.display()
+        );
+    };
+    let difference_path = output(&format!("{name}.difference.png"));
+    difference.save(&difference_path);
+    panic!(
+        "{name} looks different.\n  expected: {}\n  actual: {}\n  difference: {}\nIf it's right, \
+         run the tests again with UPDATE_SCREENSHOTS=1.",
+        expected_path.display(),
+        actual_path.display(),
+        difference_path.display()
+    );
 }

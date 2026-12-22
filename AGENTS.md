@@ -47,7 +47,10 @@ pnpm counter   # a demo app
 ```
 
 The first build compiles Hermes and React Native's C++, which takes minutes.
-On Linux, the tests also run the counter in an invisible window, which needs a GPU.
+On Linux, the tests also run apps in invisible windows, which needs a GPU. How
+things are drawn is compared with the pictures in
+`crates/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
+accepts new ones: look at them before committing.
 Changes to React Native go through `pnpm patch` and are listed in
 `patches/README.md`.
 
