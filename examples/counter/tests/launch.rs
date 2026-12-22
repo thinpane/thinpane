@@ -1,36 +1,12 @@
 //! Opens the counter in a window, clicks its buttons and checks what it shows.
 #![cfg(target_os = "linux")]
 
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{path::Path, process::Command};
 
 use test_compositor::{App, Picture};
 
 const BUTTON: [u8; 3] = [0x1f, 0x6f, 0xeb];
 const PRESSED_BUTTON: [u8; 3] = [0x0b, 0x3d, 0x91];
-
-/// Bundles the counter with Metro.
-fn bundle() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("counter.js");
-    let output = Command::new("node")
-        .current_dir(&root)
-        .args(["node_modules/metro/src/cli.js", "build"])
-        .args(["examples/counter/index.js", "--platform", "thinpane"])
-        .args(["--config", "metro.config.js", "--out"])
-        .arg(&bundle)
-        .output()
-        .expect("failed to run Metro");
-    assert!(
-        output.status.success(),
-        "Metro failed:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    bundle
-}
 
 /// A point in each button, from left to right. They're all in one row.
 fn buttons(picture: &Picture) -> Vec<(u32, u32)> {
@@ -48,8 +24,11 @@ fn buttons(picture: &Picture) -> Vec<(u32, u32)> {
 
 #[test]
 fn counts_clicks() {
+    let outputs = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let bundle = outputs.join("counter.js");
+    test_bundle::bundle("examples/counter/index.js", &bundle);
     let mut counter = Command::new(env!("CARGO_BIN_EXE_counter"));
-    counter.arg(bundle());
+    counter.arg(bundle);
     let mut app = App::launch(counter, 800, 600);
 
     let start = app.wait_for(|picture| buttons(picture).len() == 2);
@@ -68,7 +47,7 @@ fn counts_clicks() {
     app.release();
     let counted =
         app.wait_for(|picture| count(picture) != zero && picture.pixel(add.0, add.1) == BUTTON);
-    counted.save(&Path::new(env!("CARGO_TARGET_TMPDIR")).join("counter.png"));
+    counted.save(&outputs.join("counter.png"));
 
     app.move_mouse(reset.0, reset.1);
     app.press();

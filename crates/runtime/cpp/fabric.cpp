@@ -3,6 +3,7 @@
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
 #include <react/renderer/components/text/TextComponentDescriptor.h>
+#include <react/renderer/components/unimplementedview/UnimplementedViewComponentDescriptor.h>
 #include <react/renderer/components/view/ViewComponentDescriptor.h>
 #include <react/renderer/runtimescheduler/RuntimeScheduler.h>
 
@@ -29,12 +30,39 @@ class ImmediateEventBeat final : public react::EventBeat {
   }
 };
 
-std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents() {
+// Shows a component we don't have as a plain view, and says so. React Native asks
+// for each one once.
+void addUnsupported(
+    const react::ComponentDescriptorProviderRegistry& components,
+    const rust::Box<Events>& events,
+    react::ComponentName name) {
+  constexpr uint32_t kErrorLevel = 3;
+  events->log(
+      kErrorLevel,
+      std::string("The native component ") + name +
+          " isn't supported yet, so it's shown as a plain view.");
+  // The handle and the name point into the flavor, which the provider keeps.
+  auto flavor = std::make_shared<const std::string>(name);
+  components.add({
+      .handle = reinterpret_cast<react::ComponentHandle>(flavor->c_str()),
+      .name = flavor->c_str(),
+      .flavor = flavor,
+      .constructor =
+          react::concreteComponentDescriptorConstructor<react::UnimplementedViewComponentDescriptor>,
+  });
+}
+
+std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents(
+    std::shared_ptr<rust::Box<Events>> events) {
   auto components = std::make_unique<react::ComponentDescriptorProviderRegistry>();
   components->add(react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>());
+  components->setComponentDescriptorProviderRequest(
+      [&components = *components, events = std::move(events)](react::ComponentName name) {
+        addUnsupported(components, *events, name);
+      });
   return components;
 }
 
@@ -132,7 +160,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
 
 Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events)
     : events_(std::move(events)),
-      components_(makeComponents()),
+      components_(makeComponents(events_)),
       textLayouts_(std::make_shared<const TextLayouts>()),
       scheduler_(makeToolbox(react, *components_, textLayouts_), nullptr, this) {}
 

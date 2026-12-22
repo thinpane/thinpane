@@ -1,0 +1,20 @@
+[package]
+name = "window-tests"
+description = "Tests of what apps look like and how they respond, in a real window"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "window-tests"
+path = "src/main.rs"
+# All the tests are in `tests`.
+test = false
+
+[dependencies]
+host = { path = "../host" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+test-bundle = { path = "../test-bundle" }
+test-compositor = { path = "../test-compositor" }

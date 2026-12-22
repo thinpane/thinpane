@@ -16,4 +16,5 @@ test = false
 host = { path = "../../crates/host" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+test-bundle = { path = "../../crates/test-bundle" }
 test-compositor = { path = "../../crates/test-compositor" }

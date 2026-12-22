@@ -61,6 +61,7 @@ set(react_common_directories
   react/renderer/components/root
   react/renderer/components/scrollview
   react/renderer/components/text
+  react/renderer/components/unimplementedview
   react/renderer/components/view
   react/renderer/consistency
   react/renderer/core
@@ -108,6 +109,7 @@ target_link_libraries(host PRIVATE
   react_renderer_scheduler
   rrc_root
   rrc_text
+  rrc_unimplementedview
   rrc_view)
 
 # React Native's targets are a mix of object and static libraries that depend on

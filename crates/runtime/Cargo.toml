@@ -12,6 +12,9 @@ cxx = "1.0.206"
 peniko = "0.6"
 text = { path = "../text" }
 
+[dev-dependencies]
+test-bundle = { path = "../test-bundle" }
+
 [build-dependencies]
 cmake = "0.1.58"
 cxx-build = "1.0.206"

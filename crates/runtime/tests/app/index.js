@@ -4,6 +4,7 @@ import {useState} from 'react';
 import {
   AppRegistry,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -48,6 +49,15 @@ function Replaced() {
   return <Button key={key} onPressIn={() => setKey(1)} />;
 }
 
+function Unsupported() {
+  return (
+    <>
+      <ScrollView />
+      <ScrollView onLayout={() => console.log('shown')} />
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
   box: {
@@ -70,6 +80,7 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('Replaced', () => Replaced);
+AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');
 });

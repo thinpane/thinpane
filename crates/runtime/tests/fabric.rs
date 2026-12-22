@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     fs,
     path::Path,
-    process::Command,
     sync::{
         Arc, LazyLock,
         mpsc::{Receiver, Sender, channel},
@@ -26,26 +25,8 @@ const WINDOW: WindowMetrics = WindowMetrics {
 
 /// The app, bundled by Metro.
 static BUNDLE: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("app.js");
-    let output = Command::new("node")
-        .current_dir(&root)
-        .args(["node_modules/metro/src/cli.js", "build"])
-        .args([
-            "crates/runtime/tests/app/index.js",
-            "--platform",
-            "thinpane",
-        ])
-        .args(["--config", "metro.config.js", "--out"])
-        .arg(&bundle)
-        .output()
-        .expect("failed to run Metro");
-    assert!(
-        output.status.success(),
-        "Metro failed:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
+    test_bundle::bundle("crates/runtime/tests/app/index.js", &bundle);
     fs::read(bundle).unwrap()
 });
 
@@ -415,6 +396,20 @@ fn reports_errors_from_components() {
             break;
         }
     }
+}
+
+#[test]
+fn reports_unsupported_components() {
+    let log = App::start("Unsupported").log_until("shown");
+    let reports: Vec<_> = log
+        .iter()
+        .filter(|m| m.contains("isn't supported"))
+        .collect();
+    // Once, though it's used twice.
+    assert_eq!(
+        reports,
+        ["The native component ScrollView isn't supported yet, so it's shown as a plain view."]
+    );
 }
 
 #[test]
