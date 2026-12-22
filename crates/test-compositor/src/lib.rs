@@ -111,18 +111,51 @@ impl App {
         }
     }
 
-    /// Watches an app on a screen that shows `rate` frames a second. Before each
+    /// Measures an app on a screen that shows `rate` frames a second. Before each
     /// frame, `act` has to do something that changes it.
     #[track_caller]
     pub fn measure(
         &mut self,
         duration: Duration,
         rate: u32,
-        mut act: impl FnMut(&mut Self),
+        act: impl FnMut(&mut Self),
     ) -> Measurement {
-        self.compositor.is_measuring = true;
+        self.compositor.copies_frames = false;
         let before = Usage::of(self.process.id());
         let first = self.compositor.frames;
+        let late = self.play(duration, rate, act, |_| {});
+        let after = Usage::of(self.process.id());
+        let frames = self.compositor.frames - first;
+        self.compositor.copies_frames = true;
+        Measurement::new(frames, late, &before, &after)
+    }
+
+    /// Looks at each frame instead, which takes the GPU some time.
+    #[track_caller]
+    pub fn watch(
+        &mut self,
+        duration: Duration,
+        rate: u32,
+        act: impl FnMut(&mut Self),
+        mut look: impl FnMut(&Picture),
+    ) {
+        self.play(duration, rate, act, |app| {
+            if let Some(picture) = &app.compositor.picture {
+                look(picture);
+            }
+        });
+    }
+
+    /// Returns how many frames were late.
+    #[track_caller]
+    fn play(
+        &mut self,
+        duration: Duration,
+        rate: u32,
+        mut act: impl FnMut(&mut Self),
+        mut look: impl FnMut(&Self),
+    ) -> u32 {
+        self.compositor.is_paced = true;
         let end = Instant::now() + duration;
         let mut late = 0;
         let mut next = Instant::now();
@@ -139,12 +172,11 @@ impl App {
                 }
             }
             late += u32::from(self.compositor.frames == shown);
+            look(self);
         }
-        let after = Usage::of(self.process.id());
-        let frames = self.compositor.frames - first;
-        self.compositor.is_measuring = false;
+        self.compositor.is_paced = false;
         self.compositor.next_frame();
-        Measurement::new(frames, late, &before, &after)
+        late
     }
 
     /// Moves the mouse to a point in the window.

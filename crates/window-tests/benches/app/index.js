@@ -1,4 +1,4 @@
-import {AppRegistry, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {AppRegistry, FlatList, ScrollView, StyleSheet, Text, View} from 'react-native';
 
 // Made up, and always the same.
 const NAMES = ['Ada', 'Bruno', 'Chiara', 'Dmitri', 'Eleni'];
@@ -54,6 +54,19 @@ function Chat({faded}) {
   );
 }
 
+const MANY_MESSAGES = Array.from({length: 10000}, (_, index) => index);
+
+function List() {
+  return (
+    <FlatList
+      contentContainerStyle={styles.chat}
+      data={MANY_MESSAGES}
+      keyExtractor={String}
+      renderItem={({item}) => <Message index={item} />}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   // Each needs a layer of its own.
   faded: {opacity: 0.9},
@@ -92,3 +105,4 @@ const styles = StyleSheet.create({
 
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
+AppRegistry.registerComponent('List', () => List);

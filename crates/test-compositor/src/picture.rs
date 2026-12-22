@@ -44,6 +44,11 @@ impl Picture {
         pixels.iter().all(|pixel| *pixel == pixels[0])
     }
 
+    /// Whether a row of pixels is all the same color.
+    pub fn is_blank_row(&self, y: u32) -> bool {
+        (1..self.width).all(|x| self.pixel(x, y) == self.pixel(0, y))
+    }
+
     /// The pixels of the first `count` rows.
     pub fn top_rows(&self, count: u32) -> &[u8] {
         &self.pixels[..count as usize * self.width as usize * 4]

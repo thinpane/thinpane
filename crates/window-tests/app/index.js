@@ -1,7 +1,7 @@
 // The apps the tests in tests/ open, one for each.
 
 import {useEffect, useRef, useState} from 'react';
-import {AppRegistry, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {AppRegistry, FlatList, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
 // on the right it's raised.
@@ -169,6 +169,96 @@ function History() {
       <Pressable
         onPress={onPress}
         style={{width: 100, backgroundColor: offset === 140 ? '#00ff00' : '#0000ff'}}
+      />
+    </View>
+  );
+}
+
+// Lists of colors: with a header, a footer and separators, the same upside down,
+// horizontal, in columns, and empty.
+function Lists() {
+  const box = (width, height, backgroundColor) => <View style={{width, height, backgroundColor}} />;
+  const around = {
+    ListHeaderComponent: box(100, 20, '#000000'),
+    ListFooterComponent: box(100, 10, '#808080'),
+  };
+  const list = props => (
+    <FlatList
+      data={RAINBOW}
+      keyExtractor={color => color}
+      renderItem={({item}) => box(100, 20, item)}
+      style={styles.list}
+      {...props}
+    />
+  );
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {list({...around, ItemSeparatorComponent: () => box(100, 5, '#ffffff')})}
+      {list({...around, inverted: true})}
+      {list({horizontal: true, renderItem: ({item}) => box(20, 60, item)})}
+      {list({horizontal: true, inverted: true, renderItem: ({item}) => box(20, 60, item)})}
+      {list({numColumns: 3, renderItem: ({item}) => box(30, 30, item)})}
+      {list({...around, data: [], ListEmptyComponent: box(50, 50, '#ff0000')})}
+    </View>
+  );
+}
+
+// The tests read which row is where from its color.
+const rowColor = index => `rgb(${index % 256}, ${Math.floor(index / 256)}, 200)`;
+
+const MANY = Array.from({length: 10000}, (_, index) => index);
+
+// 10,000 rows, with a button to go to the middle and another to the end. On the
+// right is the color of the first row that the list says is visible.
+function LongList() {
+  const list = useRef(null);
+  const [first, setFirst] = useState(0);
+  const button = (color, onPress) => (
+    <Pressable onPress={onPress} style={{width: 50, backgroundColor: color}} />
+  );
+  return (
+    <View style={styles.window}>
+      <FlatList
+        ref={list}
+        data={MANY}
+        getItemLayout={(_, index) => ({index, length: 20, offset: 20 * index})}
+        keyExtractor={String}
+        onViewableItemsChanged={({viewableItems}) => setFirst(viewableItems[0]?.index ?? 0)}
+        renderItem={({item}) => <View style={{height: 20, backgroundColor: rowColor(item)}} />}
+        style={styles.rows}
+      />
+      {button('#00ff00', () => list.current.scrollToIndex({index: 5000, viewPosition: 0.5}))}
+      {button('#ff0000', () => list.current.scrollToEnd())}
+      <View style={{width: 50, backgroundColor: rowColor(first)}} />
+    </View>
+  );
+}
+
+// Messages of different heights, the newest at the bottom. More older ones are
+// added when scrolling to the top. The button adds a new one, and has its color.
+function Messages() {
+  const [messages, setMessages] = useState(() => MANY.slice(981, 1001).reverse());
+  const addOlder = () =>
+    setMessages(messages => {
+      const oldest = messages.at(-1);
+      return [...messages, ...MANY.slice(oldest - 20, oldest).reverse()];
+    });
+  return (
+    <View style={styles.window}>
+      <FlatList
+        inverted
+        data={messages}
+        keyExtractor={String}
+        maintainVisibleContentPosition={{minIndexForVisible: 0}}
+        onEndReached={addOlder}
+        renderItem={({item}) => (
+          <View style={{height: 20 + 10 * (item % 3), backgroundColor: rowColor(item)}} />
+        )}
+        style={styles.rows}
+      />
+      <Pressable
+        onPress={() => setMessages(messages => [messages[0] + 1, ...messages])}
+        style={{width: 50, backgroundColor: rowColor(messages[0])}}
       />
     </View>
   );
@@ -348,6 +438,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#0000ff',
   },
   scrollView: {width: 200, height: 200, flexGrow: 0, backgroundColor: '#dddddd'},
+  list: {width: 100, height: 200, flexGrow: 0, backgroundColor: '#dddddd'},
+  rows: {width: 100, flexGrow: 0},
   blended: {
     width: 60,
     height: 60,
@@ -378,6 +470,9 @@ AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('Lists', () => Lists);
+AppRegistry.registerComponent('LongList', () => LongList);
+AppRegistry.registerComponent('Messages', () => Messages);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

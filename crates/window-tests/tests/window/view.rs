@@ -48,6 +48,11 @@ fn filters() {
 }
 
 #[test]
+fn lists() {
+    assert_screenshot("Lists", 740, 240);
+}
+
+#[test]
 fn draws_frames_for_animations() {
     open("Waiting", 100, 100).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
 }

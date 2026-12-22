@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod input;
+mod list;
 mod scroll;
 mod view;
 

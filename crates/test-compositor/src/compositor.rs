@@ -73,9 +73,10 @@ pub struct Compositor {
     pub picture: Option<Picture>,
     /// How many frames the window has shown.
     pub frames: u64,
-    /// Set while measuring, when frames aren't copied and the app only draws the
-    /// next one when it's told to.
-    pub is_measuring: bool,
+    /// Whether frames are copied to `picture`.
+    pub copies_frames: bool,
+    /// Whether the app only draws the next frame when it's told to.
+    pub is_paced: bool,
     callbacks: Vec<WlCallback>,
 }
 
@@ -114,7 +115,8 @@ impl Compositor {
             window: None,
             picture: None,
             frames: 0,
-            is_measuring: false,
+            copies_frames: true,
+            is_paced: false,
             callbacks: Vec::new(),
         }
     }
@@ -282,7 +284,7 @@ impl CompositorHandler for Compositor {
         });
         match buffer {
             Some(BufferAssignment::NewBuffer(buffer)) => {
-                if !self.is_measuring {
+                if self.copies_frames {
                     // An app can draw before it knows the scale.
                     let picture = self.read(&buffer);
                     let size = self
@@ -302,7 +304,7 @@ impl CompositorHandler for Compositor {
         }
         // The frame is on screen, so the app can draw the next one.
         self.callbacks.extend(callbacks);
-        if !self.is_measuring {
+        if !self.is_paced {
             self.next_frame();
         }
     }
