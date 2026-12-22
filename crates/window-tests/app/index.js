@@ -42,6 +42,21 @@ function Borders() {
       <View style={[styles.cell, {borderWidth: 6, borderStyle: 'dotted', ...colors}]} />
       <View style={[styles.cell, {borderWidth: 10, borderColor: 'transparent'}]} />
       <View style={styles.triangle} />
+      <View
+        style={[styles.cell, {borderWidth: 6, borderRadius: 30, borderStyle: 'dashed', ...colors}]}
+      />
+      <View
+        style={[
+          styles.cell,
+          {borderWidth: 4, borderBottomWidth: 12, borderRadius: 30, borderStyle: 'dotted'},
+        ]}
+      />
+      <View
+        style={[
+          styles.cell,
+          {borderWidth: 6, borderLeftWidth: 0, borderRadius: 30, borderStyle: 'dashed', ...colors},
+        ]}
+      />
     </View>
   );
 }
@@ -168,6 +183,39 @@ function Waiting() {
     requestAnimationFrame(wait);
   }, []);
   return <View style={[styles.window, {backgroundColor: done ? '#00ff00' : '#ff0000'}]} />;
+}
+
+// The same view with a child that sticks out, changed in different ways.
+function Filters() {
+  const shadow = {dropShadow: {offsetX: 8, offsetY: 8, standardDeviation: 3, color: '#0000ff'}};
+  const cell = (filter, style) => (
+    <View style={[styles.filtered, {filter}, style]}>
+      <View style={[styles.corner, {top: 40, left: 50, borderRadius: 15}]} />
+    </View>
+  );
+  return (
+    <View style={[styles.window, styles.grid, {gap: 40, padding: 30}]}>
+      {cell([])}
+      {cell([{blur: 4}])}
+      {cell([{brightness: 0.5}])}
+      {cell([{contrast: 2}])}
+      {cell([{grayscale: 1}])}
+      {cell([{hueRotate: '90deg'}])}
+      {cell([{invert: 1}])}
+      {cell([{opacity: 0.5}])}
+      {cell([{saturate: 0.3}])}
+      {cell([{sepia: 1}])}
+      {cell([shadow])}
+      {cell([shadow, {grayscale: 1}])}
+      {cell([{grayscale: 1}, shadow])}
+      {cell([shadow], {opacity: 0.5})}
+      {cell('blur(2px) invert(100%)')}
+      {cell([shadow], {transform: [{rotate: '45deg'}]})}
+      <View style={{width: 70, height: 60, overflow: 'hidden', borderRadius: 20}}>
+        {cell([shadow])}
+      </View>
+    </View>
+  );
 }
 
 // Each view turns around its middle, and has a red box in its top left corner.
@@ -306,6 +354,11 @@ const styles = StyleSheet.create({
     left: 30,
     backgroundImage: 'linear-gradient(to right, #204080, white)',
   },
+  filtered: {
+    width: 70,
+    height: 60,
+    backgroundImage: 'linear-gradient(to right, #40a060, #ffff00)',
+  },
   corner: {width: 30, height: 30, backgroundColor: '#ff0000'},
   overflowing: {top: 20, left: 20, width: 80, height: 80, backgroundColor: '#ff0000'},
   pair: {width: 200, height: 200},
@@ -320,6 +373,7 @@ AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
+AppRegistry.registerComponent('Filters', () => Filters);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);

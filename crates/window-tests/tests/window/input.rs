@@ -1,6 +1,6 @@
 //! Checks how views respond to the mouse.
 
-use crate::open;
+use crate::{open, open_scaled};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -28,4 +28,12 @@ fn clicks_follow_transforms() {
     assert_eq!(picture.pixel(50, 100), WHITE);
     app.click(100, 150);
     app.wait_for(|picture| picture.pixel(100, 100) == PRESSED);
+}
+
+#[test]
+fn clicks_land_on_screens_with_more_pixels() {
+    let mut app = open_scaled("TurnedButton", 200, 200, 1.5);
+    app.wait_for(|picture| picture.pixel(150, 150) == RED);
+    app.click(100, 150);
+    app.wait_for(|picture| picture.pixel(150, 150) == PRESSED);
 }

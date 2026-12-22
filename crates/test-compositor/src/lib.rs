@@ -1,8 +1,8 @@
 //! A Wayland compositor for tests. It runs an app in an invisible window,
 //! clicks in it and reads what it draws.
 //!
-//! It only has what the tests need: one window that fills the screen, at a
-//! scale of 1, and a mouse. The app has to draw on the GPU.
+//! It only has what the tests need: one window that fills the screen, and
+//! a mouse. The app has to draw on the GPU.
 #![cfg(target_os = "linux")]
 
 mod compositor;
@@ -46,12 +46,13 @@ pub struct App {
 }
 
 impl App {
-    /// Starts an app whose window has the given size.
+    /// Starts an app whose window has the given size, on a screen with `scale`
+    /// times as many pixels in each direction.
     ///
     /// The app only makes progress on screen while the test waits for it.
-    pub fn launch(mut command: Command, width: i32, height: i32) -> Self {
+    pub fn launch(mut command: Command, width: i32, height: i32, scale: f64) -> Self {
         let display = Display::new().expect("failed to create a Wayland display");
-        let compositor = Compositor::new(&display.handle(), (width, height).into());
+        let compositor = Compositor::new(&display.handle(), (width, height).into(), scale);
 
         // The app gets its end of the connection as its standard input, so that
         // no other app can connect. Without the other variables it can't open

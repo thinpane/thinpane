@@ -9,7 +9,7 @@ fn stacking() {
 
 #[test]
 fn borders() {
-    assert_screenshot("Borders", 620, 220);
+    assert_screenshot("Borders", 620, 320);
 }
 
 #[test]
@@ -40,6 +40,11 @@ fn gradients() {
 #[test]
 fn blending() {
     assert_screenshot("Blending", 620, 320);
+}
+
+#[test]
+fn filters() {
+    assert_screenshot("Filters", 740, 380);
 }
 
 #[test]

@@ -29,7 +29,7 @@ fn counts_clicks() {
     test_bundle::bundle("examples/counter/index.js", &bundle);
     let mut counter = Command::new(env!("CARGO_BIN_EXE_counter"));
     counter.arg(bundle);
-    let mut app = App::launch(counter, 800, 600);
+    let mut app = App::launch(counter, 800, 600, 1.0);
 
     let start = app.wait_for(|picture| buttons(picture).len() == 2);
     assert_eq!((start.width(), start.height()), (800, 600));

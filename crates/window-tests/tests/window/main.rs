@@ -30,19 +30,27 @@ fn output(name: &str) -> PathBuf {
 
 /// Opens one of the apps in `app/index.js`.
 fn open(name: &str, width: i32, height: i32) -> App {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-    command.arg(&*BUNDLE).arg(name);
-    App::launch(command, width, height)
+    open_scaled(name, width, height, 1.0)
 }
 
-/// Checks that an app looks like its picture in `tests/screenshots`. The apps
-/// have no text, which depends on the installed fonts.
+/// Opens it on a screen with more pixels.
+fn open_scaled(name: &str, width: i32, height: i32, scale: f64) -> App {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command.arg(&*BUNDLE).arg(name);
+    App::launch(command, width, height, scale)
+}
+
+/// Checks that an app looks like its pictures in `tests/screenshots`, on
+/// screens with different scales. The apps have no text, which depends on the installed fonts.
 ///
 /// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
 #[track_caller]
 fn assert_screenshot(name: &str, width: i32, height: i32) {
-    let picture = open(name, width, height).wait_for(|picture| !picture.is_blank());
-    assert_picture(name, &picture);
+    for (scale, suffix) in [(1.0, ""), (1.5, "@1.5x"), (2.0, "@2x")] {
+        let picture =
+            open_scaled(name, width, height, scale).wait_for(|picture| !picture.is_blank());
+        assert_picture(&format!("{name}{suffix}"), &picture);
+    }
 }
 
 #[track_caller]

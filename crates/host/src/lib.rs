@@ -2,6 +2,7 @@
 
 mod boxes;
 mod delegate;
+mod filter;
 mod gradient;
 mod input;
 mod tree;

@@ -380,6 +380,48 @@ const react::ScrollViewEventEmitter& scrollViewEmitter(const react::ShadowView& 
   return static_cast<const react::ScrollViewEventEmitter&>(*view.eventEmitter);
 }
 
+// Lines and shadows are black unless they're given a color.
+uint32_t toDefaultBlack(const react::SharedColor& color) {
+  return color ? static_cast<uint32_t>(*color) : 0xff000000;
+}
+
+FilterKind toFilterKind(react::FilterType type) {
+  switch (type) {
+    case react::FilterType::Blur:
+      return FilterKind::Blur;
+    case react::FilterType::Brightness:
+      return FilterKind::Brightness;
+    case react::FilterType::Contrast:
+      return FilterKind::Contrast;
+    case react::FilterType::DropShadow:
+      return FilterKind::DropShadow;
+    case react::FilterType::Grayscale:
+      return FilterKind::Grayscale;
+    case react::FilterType::HueRotate:
+      return FilterKind::HueRotate;
+    case react::FilterType::Invert:
+      return FilterKind::Invert;
+    case react::FilterType::Opacity:
+      return FilterKind::Opacity;
+    case react::FilterType::Saturate:
+      return FilterKind::Saturate;
+    case react::FilterType::Sepia:
+      return FilterKind::Sepia;
+  }
+}
+
+Filter toFilter(const react::FilterFunction& function) {
+  Filter filter{.kind = toFilterKind(function.type)};
+  if (const auto* shadow = std::get_if<react::DropShadowParams>(&function.parameters)) {
+    filter.amount = shadow->standardDeviation;
+    filter.offset = {.x = shadow->offsetX, .y = shadow->offsetY};
+    filter.color = toDefaultBlack(shadow->color);
+  } else {
+    filter.amount = std::get<react::Float>(function.parameters);
+  }
+  return filter;
+}
+
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
@@ -392,10 +434,6 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   auto toLineWidth = [scale = shadowView.layoutMetrics.pointScaleFactor](react::Float width) {
     return width > 0 ? std::max(std::round(width * scale), 1.0f) / scale : 0;
   };
-  // Lines and shadows are black unless they're given a color.
-  auto toDefaultBlack = [](const react::SharedColor& color) {
-    return color ? static_cast<uint32_t>(*color) : 0xff000000;
-  };
   rust::Vec<BoxShadow> shadows;
   for (const auto& shadow : props.boxShadow) {
     shadows.push_back(BoxShadow{
@@ -406,6 +444,10 @@ ViewData toViewData(const react::ShadowView& shadowView) {
         .color = toDefaultBlack(shadow.color),
         .inset = shadow.inset,
     });
+  }
+  rust::Vec<Filter> filters;
+  for (const auto& function : props.filter) {
+    filters.push_back(toFilter(function));
   }
   // Drawing is flat, so the parts of the matrix about depth aren't used.
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
@@ -432,6 +474,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
       .background_color = static_cast<uint32_t>(*props.backgroundColor),
       .backgrounds = toBackgrounds(props),
       .shadows = std::move(shadows),
+      .filters = std::move(filters),
       .opacity = props.opacity,
       .blend_mode = toBlendMode(props.mixBlendMode),
       .isolated = props.isolation == react::Isolation::Isolate,

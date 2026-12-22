@@ -11,9 +11,9 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
-    EdgeColors, Edges, Frame, Gradient, GradientDirection, JsError, Length, Offset, Outline,
-    PointerEvents, RadialSize, Repeat, Scrolling, StackFrame, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics,
+    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, JsError, Length,
+    Offset, Outline, PointerEvents, RadialSize, Repeat, Scrolling, StackFrame, Touch, TouchPhase,
+    Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -56,6 +56,8 @@ mod ffi {
         backgrounds: Vec<Background>,
         /// From front to back.
         shadows: Vec<BoxShadow>,
+        /// Applied in order to the view with everything in it.
+        filters: Vec<Filter>,
         opacity: f32,
         /// How it mixes with what's behind it.
         blend_mode: BlendMode,
@@ -168,6 +170,18 @@ mod ffi {
         follows_within: f32,
     }
 
+    /// Changes what a view looks like, as the CSS filter of the same name.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Filter {
+        kind: FilterKind,
+        /// Degrees for `HueRotate`, the standard deviation for `Blur` and
+        /// `DropShadow`, and otherwise 1 for 100%.
+        amount: f32,
+        /// Where a `DropShadow` is, and its color as 0xAARRGGBB.
+        offset: Offset,
+        color: u32,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct BoxShadow {
         x: f32,
@@ -260,6 +274,20 @@ mod ffi {
     }
 
     #[derive(Debug, Clone, Copy)]
+    enum FilterKind {
+        Blur,
+        Brightness,
+        Contrast,
+        DropShadow,
+        Grayscale,
+        HueRotate,
+        Invert,
+        Opacity,
+        Saturate,
+        Sepia,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum BlendMode {
         Normal,
         Multiply,

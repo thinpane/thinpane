@@ -10,7 +10,7 @@ use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
-use crate::boxes;
+use crate::{boxes, filter};
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -296,23 +296,41 @@ impl ViewTree {
             if data.hidden || data.opacity <= 0.0 {
                 continue;
             }
-            let outer = transform;
-            let transform = outer * placement(data);
+            let transform = transform * placement(data);
             // The view and its children fade and mix as one, wherever they overlap.
             let blend = blend(data.blend_mode);
-            let is_group = data.opacity < 1.0 || blend != BlendMode::default() || data.isolated;
+            let is_group = data.opacity < 1.0
+                || blend != BlendMode::default()
+                || data.isolated
+                || !data.filters.is_empty();
+            let mut visible = visible;
             if is_group {
-                let area = self.bounds(view, data, outer).intersect(visible);
+                // Room for the smooth edges of shapes.
+                let bounds = self.bounds(view, data).inflate(1.0, 1.0);
+                let reach = filter::reach(data);
+                let bounds_after = grow(bounds, reach);
+                let area = transform.transform_rect_bbox(bounds_after);
+                let area = area.intersect(visible);
                 if area.is_zero_area() {
                     continue;
                 }
+                let filter = filter::filter(data, bounds);
+                // Filters are in the view's coordinates.
+                let (layer_transform, clip) = if filter.is_some() {
+                    (transform, bounds_after)
+                } else {
+                    (Affine::IDENTITY, area.expand())
+                };
+                // What's out of view can still be seen as a shadow or blurred.
+                let seen_from = Rect::new(-reach.x1, -reach.y1, -reach.x0, -reach.y0);
+                visible = grow(visible, linear(transform).transform_rect_bbox(seen_from));
                 scene.push_layer(
                     Fill::NonZero,
                     blend,
                     data.opacity,
-                    Affine::IDENTITY,
-                    &area.expand(),
-                    None,
+                    layer_transform,
+                    &clip,
+                    filter.map(Arc::new),
                     None,
                 );
             }
@@ -351,19 +369,19 @@ impl ViewTree {
         }
     }
 
-    /// Everything that drawing a view and its children can touch. `transform` is
-    /// its parent's.
-    fn bounds(&self, view: &View, data: &ViewData, transform: Affine) -> Rect {
-        let transform = transform * placement(data);
-        let mut bounds = transform.transform_rect_bbox(boxes::bounds(data));
+    /// Everything that drawing a view and its children can touch before its own
+    /// filters, in its coordinates.
+    fn bounds(&self, view: &View, data: &ViewData) -> Rect {
+        let mut bounds = boxes::bounds(data);
         if data.clips {
             return bounds;
         }
         if let Some(text) = &view.text {
-            bounds = bounds.union(transform.transform_rect_bbox(text.bounds()));
+            bounds = bounds.union(text.bounds());
         }
         for (_, child, data) in self.mounted(&view.children) {
-            bounds = bounds.union(self.bounds(child, data, transform));
+            let child = grow(self.bounds(child, data), filter::reach(data));
+            bounds = bounds.union(placement(data).transform_rect_bbox(child));
         }
         bounds
     }
@@ -399,11 +417,20 @@ impl ViewTree {
                 })
                 .flatten();
             child.or_else(|| {
-                (itself && touchable_area(data).contains(local))
-                    .then_some(Target { tag, from_window })
+                (itself && boxes::is_touchable(data, local)).then_some(Target { tag, from_window })
             })
         })
     }
+}
+
+/// Moves each side by as much as `reach` is from zero on that side.
+fn grow(rect: Rect, reach: Rect) -> Rect {
+    Rect::new(
+        rect.x0 + reach.x0,
+        rect.y0 + reach.y0,
+        rect.x1 + reach.x1,
+        rect.y1 + reach.y1,
+    )
 }
 
 /// From a view's coordinates to its parent's.
@@ -471,23 +498,12 @@ pub fn size(data: &ViewData) -> Size {
     Size::new(data.frame.width.into(), data.frame.height.into())
 }
 
-fn touchable_area(data: &ViewData) -> Rect {
-    let area = size(data).to_rect();
-    let slop = &data.hit_slop;
-    Rect::new(
-        area.x0 - f64::from(slop.left),
-        area.y0 - f64::from(slop.top),
-        area.x1 + f64::from(slop.right),
-        area.y1 + f64::from(slop.bottom),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use runtime::{
-        BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Offset,
-        Outline, Scrolling, Transform,
+        BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Filter, FilterKind,
+        Frame, Offset, Outline, Scrolling, Transform,
     };
 
     use super::*;
@@ -522,6 +538,7 @@ mod tests {
             background_color: 0xff00_0000,
             backgrounds: Vec::new(),
             shadows: Vec::new(),
+            filters: Vec::new(),
             opacity: 1.0,
             blend_mode: runtime::BlendMode::Normal,
             isolated: false,
@@ -680,7 +697,7 @@ mod tests {
         assert_eq!(hit(&tree, 20.0, 25.0), Some(4));
         // On the border, and in the corner.
         assert_eq!(hit(&tree, 12.0, 25.0), Some(2));
-        assert_eq!(hit(&tree, 16.0, 2.0), Some(2));
+        assert_eq!(hit(&tree, 16.0, 2.0), None);
     }
 
     #[test]
@@ -725,6 +742,38 @@ mod tests {
         }]);
         assert_eq!(drawn(&tree).len(), 3);
         assert_eq!(hit(&tree, 5.0, 5.0), None);
+    }
+
+    #[test]
+    fn ignores_cut_off_corners() {
+        let mut tree = family();
+        let corner = CornerRadius {
+            horizontal: 10.0,
+            vertical: 10.0,
+        };
+        data(&mut tree, 6).corner_radii.top_left = corner;
+        // In the corner of the last one is the other child.
+        assert_eq!(hit(&tree, 31.0, 11.0), Some(4));
+        assert_eq!(hit(&tree, 39.0, 19.0), Some(6));
+        // They're around the larger area too.
+        let slop = &mut data(&mut tree, 6).hit_slop;
+        (slop.left, slop.top) = (10.0, 10.0);
+        assert_eq!(hit(&tree, 31.0, 11.0), Some(6));
+    }
+
+    #[test]
+    fn draws_what_is_seen_through_filters() {
+        let mut tree = ViewTree::new();
+        insert(&mut tree, 2, ROOT_TAG, 0, view(-60.0, 0.0, 50.0, 50.0));
+        assert_eq!(drawn(&tree).len(), 0);
+        data(&mut tree, 2).filters = vec![Filter {
+            kind: FilterKind::DropShadow,
+            amount: 0.0,
+            offset: Offset { x: 60.0, y: 0.0 },
+            color: 0xff00_0000,
+        }];
+        // In a layer.
+        assert_eq!(drawn(&tree).len(), 3);
     }
 
     #[test]

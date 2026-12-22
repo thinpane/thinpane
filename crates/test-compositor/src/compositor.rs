@@ -9,8 +9,8 @@ use smithay::{
         input::{Axis, AxisSource, ButtonState},
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
-    delegate_compositor, delegate_dmabuf, delegate_seat, delegate_shm, delegate_xdg_decoration,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_dmabuf, delegate_fractional_scale, delegate_seat, delegate_shm,
+    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
@@ -39,11 +39,15 @@ use smithay::{
             DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
             get_dmabuf,
         },
+        fractional_scale::{
+            FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
+        },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
             decoration::{XdgDecorationHandler, XdgDecorationState},
         },
         shm::{ShmHandler, ShmState},
+        viewporter::ViewporterState,
     },
 };
 
@@ -61,6 +65,8 @@ pub struct Compositor {
     mouse: PointerHandle<Self>,
     renderer: GlesRenderer,
     size: Size<i32, Logical>,
+    /// How many pixels the screen has for each of those.
+    scale: f64,
     started: Instant,
     window: Option<ToplevelSurface>,
     /// What the window shows.
@@ -74,7 +80,7 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    pub fn new(display: &DisplayHandle, size: Size<i32, Logical>) -> Self {
+    pub fn new(display: &DisplayHandle, size: Size<i32, Logical>, scale: f64) -> Self {
         let (renderer, device) = open_gpu();
         // The formats that `read` can copy.
         let formats = renderer
@@ -87,6 +93,9 @@ impl Compositor {
         let mut dmabuf = DmabufState::new();
         dmabuf.create_global_with_default_feedback::<Self>(display, &feedback);
 
+        // How apps learn the scale, and say that they drew for it.
+        FractionalScaleManagerState::new::<Self>(display);
+        ViewporterState::new::<Self>(display);
         // Apps ask who draws the title bar. Here nobody does.
         XdgDecorationState::new::<Self>(display);
         let mut seats = SeatState::new();
@@ -100,6 +109,7 @@ impl Compositor {
             mouse,
             renderer,
             size,
+            scale,
             started: Instant::now(),
             window: None,
             picture: None,
@@ -273,7 +283,16 @@ impl CompositorHandler for Compositor {
         match buffer {
             Some(BufferAssignment::NewBuffer(buffer)) => {
                 if !self.is_measuring {
-                    self.picture = Some(self.read(&buffer));
+                    // An app can draw before it knows the scale.
+                    let picture = self.read(&buffer);
+                    let size = self
+                        .size
+                        .to_f64()
+                        .to_physical(self.scale)
+                        .to_i32_round::<i32>();
+                    if (picture.width() as i32, picture.height() as i32) == (size.w, size.h) {
+                        self.picture = Some(picture);
+                    }
                 }
                 self.frames += 1;
                 buffer.release();
@@ -351,6 +370,14 @@ impl BufferHandler for Compositor {
     fn buffer_destroyed(&mut self, _: &WlBuffer) {}
 }
 
+impl FractionalScaleHandler for Compositor {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        with_states(&surface, |states| {
+            with_fractional_scale(states, |scale| scale.set_preferred_scale(self.scale));
+        });
+    }
+}
+
 impl ShmHandler for Compositor {
     fn shm_state(&self) -> &ShmState {
         &self.shm
@@ -373,7 +400,9 @@ impl SeatHandler for Compositor {
 
 delegate_compositor!(Compositor);
 delegate_dmabuf!(Compositor);
+delegate_fractional_scale!(Compositor);
 delegate_seat!(Compositor);
 delegate_shm!(Compositor);
+delegate_viewporter!(Compositor);
 delegate_xdg_decoration!(Compositor);
 delegate_xdg_shell!(Compositor);

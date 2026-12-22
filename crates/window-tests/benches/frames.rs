@@ -25,7 +25,7 @@ mod linux {
         let open = |app: &str, (width, height)| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
             command.arg(&bundle).arg(app);
-            let mut app = App::launch(command, width, height);
+            let mut app = App::launch(command, width, height, 1.0);
             app.wait_for(|picture| !picture.is_blank());
             app
         };

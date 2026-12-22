@@ -3,7 +3,7 @@
 use anyrender::{
     AntiAliasing, BoxShadowKind, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene,
 };
-use kurbo::{Affine, BezPath, Cap, Point, Rect, Shape, Size, Stroke, Vec2};
+use kurbo::{Affine, BezPath, Cap, Point, Rect, Shape, Size, Stroke, StrokeOpts, Vec2};
 use peniko::{Color, Fill};
 use runtime::{
     Background, BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Length,
@@ -79,6 +79,31 @@ pub fn bounds(data: &ViewData) -> Rect {
 /// The inside of a view's border, where its content goes.
 pub fn inside(data: &ViewData) -> NonUniformRoundedRect {
     inset(&frame(data), &data.border_widths)
+}
+
+/// Whether a view can be touched at a point: where it's drawn, or in a larger
+/// area if it says so.
+pub fn is_touchable(data: &ViewData, point: Point) -> bool {
+    let slop = &data.hit_slop;
+    let outwards = Edges {
+        left: -slop.left,
+        top: -slop.top,
+        right: -slop.right,
+        bottom: -slop.bottom,
+    };
+    // Most views aren't anywhere near, which is much faster to tell without the
+    // corners.
+    grow(size(data).to_rect(), slop).contains(point)
+        && inset(&frame(data), &outwards).contains(point)
+}
+
+fn grow(rect: Rect, edges: &Edges) -> Rect {
+    Rect::new(
+        rect.x0 - f64::from(edges.left),
+        rect.y0 - f64::from(edges.top),
+        rect.x1 + f64::from(edges.right),
+        rect.y1 + f64::from(edges.bottom),
+    )
 }
 
 fn frame(data: &ViewData) -> NonUniformRoundedRect {
@@ -306,13 +331,11 @@ impl Border {
             (Fill::EvenOdd, self.ring())
         } else if is_sharp {
             (Fill::NonZero, self.dashes(&sides))
-        } else if same_color && same_width {
-            self.draw_curved_dashes(first, scene, transform);
-            return;
+        } else if same_width {
+            (Fill::NonZero, self.curved_dashes(first.width, first.width))
         } else {
-            // Dashes can't follow a curve where the width or the color changes.
-            // Android draws a solid border then too.
-            (Fill::EvenOdd, self.ring())
+            self.draw_uneven_dashes(&sides, scene, transform);
+            return;
         };
         if same_color {
             if let Some(color) = visible(first.color) {
@@ -356,27 +379,56 @@ impl Border {
         dashes
     }
 
-    /// Draws one line around the view, with a whole number of dashes.
-    fn draw_curved_dashes(&self, side: &Side, scene: &mut impl PaintScene, transform: Affine) {
-        let Some(color) = visible(side.color) else {
-            return;
-        };
-        let half = side.width / 2.0;
-        let center = inset_by(&self.outer, half, half, half, half).to_path(TOLERANCE);
+    /// A whole number of dashes around the view, as long as they are for a side
+    /// that's `width` wide.
+    fn curved_dashes(&self, width: f64, line_width: f64) -> BezPath {
+        let half = |width: f32| f64::from(width) / 2.0;
+        let center = inset_by(
+            &self.outer,
+            half(self.widths.left),
+            half(self.widths.top),
+            half(self.widths.right),
+            half(self.widths.bottom),
+        );
         let length = center.perimeter(TOLERANCE);
-        let count = (length / self.dash(side.width) / 2.0).round().max(1.0);
+        let count = (length / self.dash(width) / 2.0).round().max(1.0);
         let dash = length / count / 2.0;
-        let style = Stroke::new(side.width)
+        let style = Stroke::new(line_width)
             .with_caps(Cap::Butt)
             .with_dashes(0.0, [dash, dash]);
-        scene.stroke(
+        kurbo::stroke(
+            center.path_elements(TOLERANCE),
             &style,
-            transform,
-            color,
-            None,
-            &center,
-            AntiAliasing::Enabled,
-        );
+            &StrokeOpts::default(),
+            TOLERANCE,
+        )
+    }
+
+    /// Each side has dashes of its own, cut off where the next side starts, as in
+    /// browsers.
+    fn draw_uneven_dashes(
+        &self,
+        sides: &[Side; 4],
+        scene: &mut impl PaintScene,
+        transform: Affine,
+    ) {
+        let widest = sides.iter().map(|side| side.width).fold(0.0, f64::max);
+        scene.push_clip_layer(Fill::EvenOdd, transform, &self.ring());
+        for side in sides.iter().filter(|side| side.width > 0.0) {
+            if let Some(color) = visible(side.color) {
+                scene.push_clip_layer(Fill::NonZero, transform, &side.area);
+                scene.fill(
+                    Fill::NonZero,
+                    transform,
+                    color,
+                    None,
+                    &self.curved_dashes(side.width, widest),
+                    AntiAliasing::Enabled,
+                );
+                scene.pop_layer();
+            }
+        }
+        scene.pop_layer();
     }
 
     /// How long dashes are, and the spaces between them.
