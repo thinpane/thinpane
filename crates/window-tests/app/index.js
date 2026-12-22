@@ -90,7 +90,7 @@ function ClippedButton() {
   const button = (name, style) => (
     <Pressable
       onPress={() => setPressed({...pressed, [name]: true})}
-      style={[style, {backgroundColor: pressed[name] ? '#00ff00' : '#ffffff'}]}
+      style={[style, {backgroundColor: pressed[name] ? '#00ff00' : '#ff0000'}]}
     />
   );
   return (

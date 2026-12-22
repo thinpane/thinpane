@@ -38,6 +38,12 @@ impl Picture {
         self.pixels[start..start + 3].try_into().unwrap()
     }
 
+    /// Whether it's all the same color, as before an app has drawn anything.
+    pub fn is_blank(&self) -> bool {
+        let (pixels, _) = self.pixels.as_chunks::<4>();
+        pixels.iter().all(|pixel| *pixel == pixels[0])
+    }
+
     /// The pixels of the first `count` rows.
     pub fn top_rows(&self, count: u32) -> &[u8] {
         &self.pixels[..count as usize * self.width as usize * 4]

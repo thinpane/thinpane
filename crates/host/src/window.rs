@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyrender::WindowRenderer;
-use anyrender_vello_gpu::VelloGpuWindowRenderer;
+use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size};
 use runtime::{Runtime, Touch, WindowMetrics};
 use winit::{
@@ -48,7 +48,7 @@ struct OpenWindow {
     metrics: WindowMetrics,
     tree: ViewTree,
     pointer: Pointer,
-    renderer: VelloGpuWindowRenderer,
+    renderer: SkiaWindowRenderer,
     window: Arc<Window>,
 }
 
@@ -66,7 +66,7 @@ impl App<'_> {
         runtime.start_app(self.app);
 
         let size = window.inner_size();
-        let mut renderer = VelloGpuWindowRenderer::new();
+        let mut renderer = SkiaWindowRenderer::new();
         // On desktop this finishes before returning.
         renderer.resume(window.clone(), size.width, size.height, || {});
         assert!(renderer.complete_resume(), "the renderer didn't start");

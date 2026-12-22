@@ -6,6 +6,7 @@
 #![cfg(target_os = "linux")]
 
 mod compositor;
+mod measure;
 mod picture;
 
 use std::{
@@ -24,6 +25,8 @@ use rustix::{
 use smithay::{backend::input::ButtonState, reexports::wayland_server::Display};
 
 use compositor::{Client, Compositor};
+pub use measure::Measurement;
+use measure::Usage;
 pub use picture::Picture;
 
 /// How long the app has to do what a test waits for.
@@ -102,6 +105,36 @@ impl App {
                 },
             }
         }
+    }
+
+    /// Watches an app that draws all the time, on a screen that shows `rate`
+    /// frames a second.
+    #[track_caller]
+    pub fn measure(&mut self, duration: Duration, rate: u32) -> Measurement {
+        self.compositor.is_measuring = true;
+        let before = Usage::of(self.process.id());
+        let first = self.compositor.frames;
+        let end = Instant::now() + duration;
+        let mut late = 0;
+        let mut next = Instant::now();
+        while next < end {
+            let shown = self.compositor.frames;
+            self.compositor.next_frame();
+            next += Duration::from_secs(1) / rate;
+            loop {
+                match self.run(next) {
+                    Progress::Ran => {}
+                    Progress::TimedOut => break,
+                    Progress::Exited => panic!("the app ended"),
+                }
+            }
+            late += u32::from(self.compositor.frames == shown);
+        }
+        let after = Usage::of(self.process.id());
+        let frames = self.compositor.frames - first;
+        self.compositor.is_measuring = false;
+        self.compositor.next_frame();
+        Measurement::new(frames, late, &before, &after)
     }
 
     /// Moves the mouse to a point in the window.

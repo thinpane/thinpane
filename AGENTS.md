@@ -18,7 +18,7 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
 - The host is in Rust. C++ stays a thin layer around Hermes and ReactCommon,
   bridged with cxx: batched mount operations, typed events (no JSON), and
   synchronous text measurement, possibly off the main thread.
-- Drawing goes through AnyRender with Vello GPU, so we can switch to Skia.
+- Drawing goes through AnyRender with Skia, so the renderer can be swapped.
 - winit for windows, AccessKit for accessibility.
 - Parley both measures and draws text. Drawing reuses the layout made for
   measuring whenever the width matches.
@@ -44,6 +44,7 @@ packages of ICU and libxkbcommon.
 pnpm install
 cargo test
 pnpm counter   # a demo app
+cargo bench    # how fast frames are drawn, on Linux
 ```
 
 The first build compiles Hermes and React Native's C++, which takes minutes.

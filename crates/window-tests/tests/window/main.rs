@@ -40,9 +40,7 @@ fn open(name: &str, width: i32, height: i32) -> App {
 /// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
 #[track_caller]
 fn assert_screenshot(name: &str, width: i32, height: i32) {
-    // All the apps are white in the corner. The window is black until they draw.
-    let picture =
-        open(name, width, height).wait_for(|picture| picture.pixel(0, 0) == [255, 255, 255]);
+    let picture = open(name, width, height).wait_for(|picture| !picture.is_blank());
 
     let expected_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/screenshots")

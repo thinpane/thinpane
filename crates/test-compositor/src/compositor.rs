@@ -1,6 +1,6 @@
 //! The Wayland side: what the app talks to.
 
-use std::{os::unix::fs::MetadataExt, time::Instant};
+use std::{mem, os::unix::fs::MetadataExt, time::Instant};
 
 use smithay::{
     backend::{
@@ -22,7 +22,10 @@ use smithay::{
         wayland_server::{
             self, DisplayHandle,
             backend::ClientData,
-            protocol::{wl_buffer::WlBuffer, wl_seat::WlSeat, wl_surface::WlSurface},
+            protocol::{
+                wl_buffer::WlBuffer, wl_callback::WlCallback, wl_seat::WlSeat,
+                wl_surface::WlSurface,
+            },
         },
     },
     utils::{Logical, Rectangle, SERIAL_COUNTER, Serial, Size},
@@ -64,12 +67,21 @@ pub struct Compositor {
     pub picture: Option<Picture>,
     /// How many frames the window has shown.
     pub frames: u64,
+    /// Set while measuring, when frames aren't copied and the app only draws the
+    /// next one when it's told to.
+    pub is_measuring: bool,
+    callbacks: Vec<WlCallback>,
 }
 
 impl Compositor {
     pub fn new(display: &DisplayHandle, size: Size<i32, Logical>) -> Self {
         let (renderer, device) = open_gpu();
-        let feedback = DmabufFeedbackBuilder::new(device, renderer.dmabuf_formats())
+        // The formats that `read` can copy.
+        let formats = renderer
+            .dmabuf_formats()
+            .into_iter()
+            .filter(|format| matches!(format.code, Fourcc::Argb8888 | Fourcc::Xrgb8888));
+        let feedback = DmabufFeedbackBuilder::new(device, formats)
             .build()
             .expect("failed to describe the GPU");
         let mut dmabuf = DmabufState::new();
@@ -92,6 +104,8 @@ impl Compositor {
             window: None,
             picture: None,
             frames: 0,
+            is_measuring: false,
+            callbacks: Vec::new(),
         }
     }
 
@@ -122,6 +136,14 @@ impl Compositor {
 
     pub fn close_window(&self) {
         self.window().send_close();
+    }
+
+    /// Tells the app to draw the next frame.
+    pub fn next_frame(&mut self) {
+        let time = self.time();
+        for callback in mem::take(&mut self.callbacks) {
+            callback.done(time);
+        }
     }
 
     fn window(&self) -> &ToplevelSurface {
@@ -216,12 +238,14 @@ impl CompositorHandler for Compositor {
             let attributes = attributes.current();
             (
                 attributes.buffer.take(),
-                std::mem::take(&mut attributes.frame_callbacks),
+                mem::take(&mut attributes.frame_callbacks),
             )
         });
         match buffer {
             Some(BufferAssignment::NewBuffer(buffer)) => {
-                self.picture = Some(self.read(&buffer));
+                if !self.is_measuring {
+                    self.picture = Some(self.read(&buffer));
+                }
                 self.frames += 1;
                 buffer.release();
             }
@@ -229,9 +253,9 @@ impl CompositorHandler for Compositor {
             None => {}
         }
         // The frame is on screen, so the app can draw the next one.
-        let time = self.time();
-        for callback in callbacks {
-            callback.done(time);
+        self.callbacks.extend(callbacks);
+        if !self.is_measuring {
+            self.next_frame();
         }
     }
 }
