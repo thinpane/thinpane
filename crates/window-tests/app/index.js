@@ -7,6 +7,7 @@ import {
   FlatList,
   Pressable,
   ScrollView,
+  SectionList,
   StyleSheet,
   View,
   useAnimatedValue,
@@ -360,6 +361,27 @@ function PinnedBar() {
   );
 }
 
+// Sections of five rows, with headers that stick.
+const sections = Array.from({length: 200}, (_, section) => ({
+  color: `rgb(${section}, 100, 0)`,
+  data: MANY.slice(section * 5, section * 5 + 5),
+}));
+
+function Sections({inverted}) {
+  return (
+    <SectionList
+      inverted={inverted}
+      keyExtractor={String}
+      renderItem={({item}) => <View style={{height: 20, backgroundColor: rowColor(item)}} />}
+      renderSectionHeader={({section}) => (
+        <View style={{height: 20, backgroundColor: section.color}} />
+      )}
+      sections={sections}
+      stickySectionHeadersEnabled
+    />
+  );
+}
+
 // Changes color after a few frames, in which nothing else changes.
 function Waiting() {
   const [done, setDone] = useState(false);
@@ -572,6 +594,8 @@ AppRegistry.registerComponent('Messages', () => Messages);
 AppRegistry.registerComponent('MovingButton', () => MovingButton);
 AppRegistry.registerComponent('Animations', () => Animations);
 AppRegistry.registerComponent('PinnedBar', () => PinnedBar);
+AppRegistry.registerComponent('Sections', () => Sections);
+AppRegistry.registerComponent('InvertedSections', () => () => <Sections inverted />);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

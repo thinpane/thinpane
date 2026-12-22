@@ -18,6 +18,7 @@
 #include <react/runtime/ReactInstance.h>
 #include <react/utils/Telemetry.h>
 
+#include "animated_commits.h"
 #include "choreographer.h"
 #include "rust/cxx.h"
 #include "text_layouts.h"
@@ -49,8 +50,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
  private:
   void takeMutations(Transaction& transaction);
-  void mount(
-      const facebook::react::ShadowView& view, facebook::react::TelemetryTimePoint committed);
+  void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
 
@@ -91,6 +91,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
   std::shared_ptr<const TextLayouts> textLayouts_;
   std::shared_ptr<Choreographer> choreographer_;
+  std::shared_ptr<AnimatedCommits> animatedCommits_;
   facebook::react::Scheduler scheduler_;
   std::unique_ptr<facebook::react::SurfaceHandler> surface_;
 
@@ -102,8 +103,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
     folly::dynamic value;
     facebook::react::TelemetryTimePoint time;
   };
-  // By property. Commits contain the values from before they started, so these are
-  // kept until the next one that has them.
+  // By property. Kept until a commit that has them is mounted.
   std::unordered_map<facebook::react::Tag, std::map<std::string, AnimatedValue>> animated_;
   // Those that changed since the last transaction.
   std::unordered_set<facebook::react::Tag> changed_;

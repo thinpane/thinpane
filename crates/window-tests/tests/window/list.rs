@@ -68,3 +68,80 @@ fn chats_grow_at_both_ends() {
     app.swipe(0.0, 10_000.0);
     app.wait_for(|picture| row(picture, 50, 199) == Some(1001));
 }
+
+/// Which section's header is at a point.
+fn header(picture: &Picture, x: u32, y: u32) -> Option<u32> {
+    match picture.pixel(x, y) {
+        [section, 100, 0] => Some(section.into()),
+        _ => None,
+    }
+}
+
+/// What's at a height in a list with sections of 120, each with a header and
+/// five rows of 20.
+#[derive(Debug, PartialEq)]
+enum Item {
+    Header(u32),
+    Row(u32),
+}
+
+fn expected_item(scroll: u32, y: u32) -> Item {
+    const SECTION: u32 = 120;
+    const HEIGHT: u32 = 20;
+    let section = scroll / SECTION;
+    // The next header pushes the one at the top away.
+    let pushed = (scroll % SECTION).saturating_sub(SECTION - HEIGHT);
+    if y < HEIGHT - pushed {
+        return Item::Header(section);
+    }
+    let y = scroll + y;
+    match y % SECTION / HEIGHT {
+        0 => Item::Header(y / SECTION),
+        row => Item::Row(y / SECTION * 5 + row - 1),
+    }
+}
+
+#[test]
+fn headers_stick_in_every_frame() {
+    let mut app = open("Sections", 100, 200);
+    let looks_scrolled_by = |picture: &Picture, scroll: u32| {
+        (0..200).all(|y| {
+            let item = header(picture, 50, y)
+                .map(Item::Header)
+                .or_else(|| row(picture, 50, y).map(Item::Row));
+            item == Some(expected_item(scroll, y))
+        })
+    };
+    app.wait_for(|picture| looks_scrolled_by(picture, 0));
+
+    app.move_mouse(50, 100);
+    let mut scroll = 0;
+    app.watch(
+        Duration::from_secs(4),
+        60,
+        |app| app.swipe(0.0, 7.0),
+        |picture| {
+            // It can be held back until there are more rows.
+            scroll = (scroll..scroll + 50)
+                .find(|scroll| looks_scrolled_by(picture, *scroll))
+                .unwrap_or_else(|| panic!("the picture after {scroll} is wrong"));
+        },
+    );
+    assert!(scroll > 1000);
+}
+
+#[test]
+fn headers_stick_in_inverted_lists() {
+    let mut app = open("InvertedSections", 100, 200);
+    app.wait_for(|picture| header(picture, 50, 190) == Some(0));
+    app.move_mouse(50, 100);
+    // Once there's enough to scroll, the third header comes in and stays at the top.
+    app.watch(Duration::from_millis(500), 60, |_| {}, |_| {});
+    let is_at_top = |picture: &Picture| (0..20).all(|y| header(picture, 50, y) == Some(2));
+    app.swipe(0.0, -70.0);
+    app.wait_for(is_at_top);
+    let scroll = |app: &mut App| app.swipe(0.0, -10.0);
+    app.watch(Duration::from_millis(100), 60, scroll, |picture| {
+        assert!(is_at_top(picture))
+    });
+}

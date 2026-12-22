@@ -75,7 +75,8 @@ react::SchedulerToolbox makeToolbox(
     react::ReactInstance& react,
     const react::ComponentDescriptorProviderRegistry& components,
     const std::shared_ptr<const TextLayouts>& textLayouts,
-    const std::shared_ptr<Choreographer>& choreographer) {
+    const std::shared_ptr<Choreographer>& choreographer,
+    const std::shared_ptr<AnimatedCommits>& animatedCommits) {
   auto runtimeScheduler = react.getRuntimeScheduler();
   auto context = std::make_shared<react::ContextContainer>();
   context->insert(
@@ -99,6 +100,7 @@ react::SchedulerToolbox makeToolbox(
     return std::make_unique<ImmediateEventBeat>(std::move(owner), *runtimeScheduler);
   };
   toolbox.animationChoreographer = choreographer;
+  toolbox.commitHooks = {animatedCommits};
   return toolbox;
 }
 
@@ -531,8 +533,11 @@ Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> e
       textLayouts_(std::make_shared<const TextLayouts>()),
       choreographer_(
           std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
+      animatedCommits_(std::make_shared<AnimatedCommits>()),
       scheduler_(
-          makeToolbox(react, *components_, textLayouts_, choreographer_), nullptr, this) {}
+          makeToolbox(react, *components_, textLayouts_, choreographer_, animatedCommits_),
+          nullptr,
+          this) {}
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
   surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);
@@ -588,7 +593,12 @@ void Fabric::takeMutations(Transaction& transaction) {
   if (!pulled) {
     return;
   }
-  const auto committed = pulled->getTelemetry().getCommitStartTime();
+  if (auto start = animatedCommits_->startOfLast(pulled->getTelemetry().getCommitEndTime())) {
+    for (auto& [tag, values] : animated_) {
+      std::erase_if(values, [&](const auto& value) { return value.second.time < *start; });
+    }
+    std::erase_if(animated_, [](const auto& entry) { return entry.second.empty(); });
+  }
   // Applied once the content is there.
   std::vector<std::pair<react::Tag, react::Point>> offsets;
   for (const auto& mutation : pulled->getMutations()) {
@@ -609,7 +619,7 @@ void Fabric::takeMutations(Transaction& transaction) {
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         setText(transaction, newView);
-        mount(newView, committed);
+        mount(newView);
         break;
       case react::ShadowViewMutation::Remove:
         transaction.remove(oldView.tag, mutation.parentTag, mutation.index);
@@ -617,7 +627,7 @@ void Fabric::takeMutations(Transaction& transaction) {
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
         setText(transaction, newView);
-        mount(newView, committed);
+        mount(newView);
         if (isScrollView(newView)) {
           const auto& offset = scrollViewProps(newView).contentOffset;
           if (offset != scrollViewProps(oldView).contentOffset) {
@@ -633,21 +643,15 @@ void Fabric::takeMutations(Transaction& transaction) {
   scheduler_.reportMount(kSurfaceId);
 }
 
-void Fabric::mount(const react::ShadowView& view, react::TelemetryTimePoint committed) {
+void Fabric::mount(const react::ShadowView& view) {
   views_.insert_or_assign(view.tag, view);
   auto entry = animated_.find(view.tag);
   if (entry == animated_.end()) {
     return;
   }
-  auto& values = entry->second;
-  std::erase_if(values, [&](const auto& value) { return value.second.time < committed; });
-  if (values.empty()) {
-    animated_.erase(entry);
-    return;
-  }
   // They changed while this was on its way.
   folly::dynamic props = folly::dynamic::object();
-  for (const auto& [name, value] : values) {
+  for (const auto& [name, value] : entry->second) {
     props[name] = value.value;
   }
   setProps(view.tag, props);

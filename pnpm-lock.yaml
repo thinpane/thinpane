@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@react-native/virtualized-lists@0.89.1': 8a156e791864ec1c39e80fe6d816eae4b9590fb68963ebec63eeeccbf04c584c
   react-native@0.89.1: cd81b9c62d0a86e9318aebd14e13eaf8e9e9df6375dcbbc13acc9a3c4724ba5f
 
 importers:
@@ -1719,7 +1720,7 @@ snapshots:
 
   '@react-native/normalize-colors@0.89.1': {}
 
-  '@react-native/virtualized-lists@0.89.1(react-native@0.89.1(patch_hash=cd81b9c62d0a86e9318aebd14e13eaf8e9e9df6375dcbbc13acc9a3c4724ba5f)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)':
+  '@react-native/virtualized-lists@0.89.1(patch_hash=8a156e791864ec1c39e80fe6d816eae4b9590fb68963ebec63eeeccbf04c584c)(react-native@0.89.1(patch_hash=cd81b9c62d0a86e9318aebd14e13eaf8e9e9df6375dcbbc13acc9a3c4724ba5f)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)':
     dependencies:
       invariant: 2.2.4
       nullthrows: 1.1.1
@@ -2337,7 +2338,7 @@ snapshots:
       '@react-native/community-cli-plugin': 0.89.1(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(supports-color@8.1.1)
       '@react-native/gradle-plugin': 0.89.1
       '@react-native/normalize-colors': 0.89.1
-      '@react-native/virtualized-lists': 0.89.1(react-native@0.89.1(patch_hash=cd81b9c62d0a86e9318aebd14e13eaf8e9e9df6375dcbbc13acc9a3c4724ba5f)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+      '@react-native/virtualized-lists': 0.89.1(patch_hash=8a156e791864ec1c39e80fe6d816eae4b9590fb68963ebec63eeeccbf04c584c)(react-native@0.89.1(patch_hash=cd81b9c62d0a86e9318aebd14e13eaf8e9e9df6375dcbbc13acc9a3c4724ba5f)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       anser: 1.4.10
       ansi-regex: 5.0.1
       base64-js: 1.5.1
