@@ -146,6 +146,16 @@ BorderStyle toBorderStyle(react::OutlineStyle style) {
   }
 }
 
+// Whether a view that was turned in 3D shows its back: its front no longer points
+// towards us. Mirroring a view isn't turning it.
+bool facesAway(const react::Transform& transform) {
+  const auto& m = transform.matrix;
+  const auto front = m[0] * m[5] - m[1] * m[4];
+  const auto determinant = m[10] * front + m[6] * (m[1] * m[8] - m[0] * m[9]) +
+      m[2] * (m[4] * m[9] - m[5] * m[8]);
+  return front * determinant < 0;
+}
+
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
   const auto& frame = shadowView.layoutMetrics.frame;
@@ -162,6 +172,9 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   auto toLineColor = [](const react::SharedColor& color) {
     return color ? static_cast<uint32_t>(*color) : 0xff000000;
   };
+  // Drawing is flat, so the parts of the matrix about depth aren't used.
+  const auto transform = props.resolveTransform(shadowView.layoutMetrics);
+  const auto& matrix = transform.matrix;
   return ViewData{
       .frame =
           Frame{
@@ -170,6 +183,17 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .width = frame.size.width,
               .height = frame.size.height,
           },
+      .transform =
+          Transform{
+              .xx = matrix[0],
+              .xy = matrix[1],
+              .yx = matrix[4],
+              .yy = matrix[5],
+              .x0 = matrix[12],
+              .y0 = matrix[13],
+          },
+      .hidden = shadowView.layoutMetrics.displayType == react::DisplayType::None ||
+          (props.backfaceVisibility == react::BackfaceVisibility::Hidden && facesAway(transform)),
       .background_color = static_cast<uint32_t>(*props.backgroundColor),
       .opacity = props.opacity,
       .corner_radii =

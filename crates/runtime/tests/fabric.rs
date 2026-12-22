@@ -13,7 +13,7 @@ use std::{
 
 use runtime::{
     BorderStyle, CornerRadius, Delegate, Edges, Frame, JsError, LogLevel, MountOperation,
-    PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, ViewData, WindowMetrics,
+    PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -279,6 +279,19 @@ fn mounts_laid_out_views() {
     assert_eq!(box_.outline.width, 1.0);
     assert_eq!(box_.outline.style, BorderStyle::Dotted);
     assert!(box_.clips && !container.clips);
+    // From its center, twice as large, and moved by a tenth of its width.
+    assert_eq!(
+        box_.transform,
+        Transform {
+            xx: 2.0,
+            xy: 0.0,
+            yx: 0.0,
+            yy: 2.0,
+            x0: 19.0 + 95.0,
+            y0: 20.0
+        }
+    );
+    assert!(!box_.hidden);
 
     // Stretched to the width of the container, and as tall as its text.
     let layout = &app.tree.text(2).layout;

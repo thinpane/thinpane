@@ -31,8 +31,8 @@ struct Text {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Target {
     pub tag: i32,
-    /// Its position in the window.
-    pub origin: Point,
+    /// From the window's coordinates to its own.
+    pub from_window: Affine,
 }
 
 impl ViewTree {
@@ -96,7 +96,7 @@ impl ViewTree {
 
     fn draw_all(&self, tags: &[i32], scene: &mut impl PaintScene, window: Rect, transform: Affine) {
         for (_, view, data) in self.mounted(tags) {
-            if data.opacity <= 0.0 {
+            if data.hidden || data.opacity <= 0.0 {
                 continue;
             }
             // The view and its children fade as one, wherever they overlap.
@@ -112,7 +112,7 @@ impl ViewTree {
                     None,
                 );
             }
-            let transform = transform * Affine::translate(position(data));
+            let transform = transform * placement(data);
             boxes::draw(data, scene, transform);
             let clips = data.clips && (view.text.is_some() || !view.children.is_empty());
             if clips {
@@ -134,13 +134,20 @@ impl ViewTree {
 
     /// The frontmost view that can be touched at a point in the window.
     pub fn hit_test(&self, point: Point) -> Option<Target> {
-        self.hit_test_all(&self.views[&ROOT_TAG].children, point, Vec2::ZERO)
+        self.hit_test_all(&self.views[&ROOT_TAG].children, point, Affine::IDENTITY)
     }
 
-    /// `parent` is where the views' parent is in the window.
-    fn hit_test_all(&self, tags: &[i32], point: Point, parent: Vec2) -> Option<Target> {
+    /// `from_window` is from the window's coordinates to those of the views'
+    /// parent.
+    fn hit_test_all(&self, tags: &[i32], point: Point, from_window: Affine) -> Option<Target> {
         self.mounted(tags).rev().find_map(|(tag, view, data)| {
-            let origin = parent + position(data);
+            let placement = placement(data);
+            // A view scaled down to nothing can't be touched, or converted to.
+            if data.hidden || placement.determinant() == 0.0 {
+                return None;
+            }
+            let from_window = placement.inverse() * from_window;
+            let local = from_window * point;
             let (itself, children) = match data.pointer_events {
                 PointerEvents::None => (false, false),
                 PointerEvents::BoxNone => (false, true),
@@ -148,30 +155,43 @@ impl ViewTree {
                 _ => (true, true),
             };
             // Children can be outside of their parent, unless it cuts them off.
-            let is_visible = !data.clips || boxes::inside(data).contains(point - origin);
+            let is_visible = !data.clips || boxes::inside(data).contains(local);
             let child = (children && is_visible)
-                .then(|| self.hit_test_all(&view.children, point, origin))
+                .then(|| self.hit_test_all(&view.children, point, from_window))
                 .flatten();
             child.or_else(|| {
-                let origin = origin.to_point();
-                (itself && touchable_area(data, origin).contains(point))
-                    .then_some(Target { tag, origin })
+                (itself && touchable_area(data).contains(local))
+                    .then_some(Target { tag, from_window })
             })
         })
     }
 }
 
-/// Relative to the parent.
-fn position(data: &ViewData) -> Vec2 {
-    Vec2::new(data.frame.x.into(), data.frame.y.into())
+/// From a view's coordinates to its parent's.
+fn placement(data: &ViewData) -> Affine {
+    let position = Vec2::new(data.frame.x.into(), data.frame.y.into());
+    let center = size(data).to_vec2() / 2.0;
+    let transform = data.transform;
+    let transform = Affine::new(
+        [
+            transform.xx,
+            transform.xy,
+            transform.yx,
+            transform.yy,
+            transform.x0,
+            transform.y0,
+        ]
+        .map(f64::from),
+    );
+    Affine::translate(position + center) * transform * Affine::translate(-center)
 }
 
 pub fn size(data: &ViewData) -> Size {
     Size::new(data.frame.width.into(), data.frame.height.into())
 }
 
-fn touchable_area(data: &ViewData, origin: Point) -> Rect {
-    let area = Rect::from_origin_size(origin, size(data));
+fn touchable_area(data: &ViewData) -> Rect {
+    let area = size(data).to_rect();
     let slop = &data.hit_slop;
     Rect::new(
         area.x0 - f64::from(slop.left),
@@ -184,7 +204,9 @@ fn touchable_area(data: &ViewData, origin: Point) -> Rect {
 #[cfg(test)]
 mod tests {
     use anyrender::{Scene, recording::RenderCommand};
-    use runtime::{BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Outline};
+    use runtime::{
+        BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, Outline, Transform,
+    };
 
     use super::*;
 
@@ -206,6 +228,15 @@ mod tests {
                 width,
                 height,
             },
+            transform: Transform {
+                xx: 1.0,
+                xy: 0.0,
+                yx: 0.0,
+                yy: 1.0,
+                x0: 0.0,
+                y0: 0.0,
+            },
+            hidden: false,
             background_color: 0xff00_0000,
             opacity: 1.0,
             corner_radii: CornerRadii {
@@ -280,7 +311,7 @@ mod tests {
             tree.hit_test(Point::new(100.0, 15.0)),
             Some(Target {
                 tag: 6,
-                origin: Point::new(30.0, 10.0)
+                from_window: Affine::translate((-30.0, -10.0))
             })
         );
     }
@@ -303,6 +334,40 @@ mod tests {
         data(&mut tree, 2).hit_slop.left = 6.0;
         assert_eq!(hit(&tree, 5.0, 45.0), Some(2));
         assert_eq!(hit(&tree, 3.0, 45.0), None);
+    }
+
+    #[test]
+    fn follows_transforms() {
+        let mut tree = family();
+        // A quarter turn clockwise around (35, 25), then 10 to the right.
+        data(&mut tree, 2).transform = Transform {
+            xx: 0.0,
+            xy: 1.0,
+            yx: -1.0,
+            yy: 0.0,
+            x0: 10.0,
+            y0: 0.0,
+        };
+        // The child that starts 20 along and 10 down now starts 10 from the
+        // right and 20 down, and reaches out at the bottom.
+        let target = tree.hit_test(Point::new(55.0, 90.0)).unwrap();
+        assert_eq!(target.tag, 6);
+        assert_eq!(
+            target.from_window * Point::new(55.0, 90.0),
+            Point::new(70.0, 5.0)
+        );
+        assert_eq!(hit(&tree, 100.0, 15.0), None);
+
+        data(&mut tree, 6).transform.xx = 0.0;
+        assert_eq!(hit(&tree, 55.0, 90.0), None);
+    }
+
+    #[test]
+    fn leaves_out_hidden_views() {
+        let mut tree = family();
+        data(&mut tree, 6).hidden = true;
+        assert_eq!(hit(&tree, 35.0, 15.0), Some(4));
+        assert_eq!(drawn(&tree).len(), 2);
     }
 
     #[test]

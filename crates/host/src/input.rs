@@ -36,7 +36,7 @@ impl Pointer {
 
     fn touch(&self, phase: TouchPhase) -> Option<Touch> {
         let target = self.pressed?;
-        let local = self.position - target.origin;
+        let local = target.from_window * self.position;
         Some(Touch {
             phase,
             target: target.tag,

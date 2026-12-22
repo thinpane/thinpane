@@ -21,3 +21,8 @@ fn outlines() {
 fn clipping() {
     assert_screenshot("Clipping", 640, 120);
 }
+
+#[test]
+fn transforms() {
+    assert_screenshot("Transforms", 640, 280);
+}

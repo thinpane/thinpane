@@ -73,6 +73,8 @@ const styles = StyleSheet.create({
     outlineWidth: 1,
     outlineStyle: 'dotted',
     overflow: 'hidden',
+    transform: [{translateX: '10%'}, {scale: 2}],
+    transformOrigin: 'left top',
   },
   text: {fontSize: 20, color: 'black'},
   count: {fontSize: 24, color: 'red'},

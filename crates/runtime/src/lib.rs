@@ -11,7 +11,7 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
     BorderStyle, CornerRadii, CornerRadius, EdgeColors, Edges, Frame, JsError, Outline,
-    PointerEvents, StackFrame, Touch, TouchPhase, ViewData, WindowMetrics,
+    PointerEvents, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -44,6 +44,10 @@ mod ffi {
     #[derive(Debug, Clone, PartialEq)]
     struct ViewData {
         frame: Frame,
+        /// Around the center of the frame.
+        transform: Transform,
+        /// Whether it and what's in it are neither shown nor touched.
+        hidden: bool,
         /// 0xAARRGGBB.
         background_color: u32,
         opacity: f32,
@@ -67,6 +71,17 @@ mod ffi {
         y: f32,
         width: f32,
         height: f32,
+    }
+
+    /// Moves a point to `(xx * x + yx * y + x0, xy * x + yy * y + y0)`.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Transform {
+        xx: f32,
+        xy: f32,
+        yx: f32,
+        yy: f32,
+        x0: f32,
+        y0: f32,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]

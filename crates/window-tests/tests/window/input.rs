@@ -3,6 +3,7 @@
 use crate::open;
 
 const WHITE: [u8; 3] = [255, 255, 255];
+const RED: [u8; 3] = [255, 0, 0];
 const PRESSED: [u8; 3] = [0, 255, 0];
 
 #[test]
@@ -17,4 +18,14 @@ fn clicks_miss_what_is_cut_off() {
 
     app.click(50, 50);
     app.wait_for(|picture| picture.pixel(50, 50) == PRESSED);
+}
+
+#[test]
+fn clicks_follow_transforms() {
+    let mut app = open("TurnedButton", 200, 200);
+    // Upright, so it doesn't reach the sides.
+    let picture = app.wait_for(|picture| picture.pixel(100, 100) == RED);
+    assert_eq!(picture.pixel(50, 100), WHITE);
+    app.click(100, 150);
+    app.wait_for(|picture| picture.pixel(100, 100) == PRESSED);
 }
