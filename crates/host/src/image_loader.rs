@@ -2,21 +2,14 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, OnceLock, Weak,
-        mpsc::{Receiver, Sender, channel},
-    },
-    thread,
+    sync::{Arc, OnceLock, Weak},
 };
 
 use data_url::DataUrl;
 use peniko::ImageData;
 use url::Url;
 
-use crate::image::Placing;
-
-/// Decoding takes a lot of memory, so only this many are decoded at once.
-const WORKERS: usize = 2;
+use crate::{image::Placing, workers::Workers};
 
 /// Larger files aren't pictures, and would only fill the memory.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -52,17 +45,16 @@ pub struct Picture {
 /// Loads images on other threads.
 pub struct ImageLoader {
     images: HashMap<Request, Weak<Loading>>,
-    /// Those that no view needs any more by the time it's their turn are skipped.
-    queue: Option<Sender<Weak<Loading>>>,
+    workers: Arc<Workers>,
     on_loaded: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl ImageLoader {
     /// `on_loaded` is called on another thread whenever an image is done.
-    pub fn new(on_loaded: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(workers: Arc<Workers>, on_loaded: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             images: HashMap::new(),
-            queue: None,
+            workers,
             on_loaded: Arc::new(on_loaded),
         }
     }
@@ -77,45 +69,46 @@ impl ImageLoader {
             result: OnceLock::new(),
         });
         self.images.insert(request, Arc::downgrade(&image));
-        let queue = self
-            .queue
-            .get_or_insert_with(|| start_workers(&self.on_loaded));
-        queue
-            .send(Arc::downgrade(&image))
-            .expect("the workers run as long as there's a queue");
+        let waiting = Arc::downgrade(&image);
+        let on_loaded = self.on_loaded.clone();
+        self.workers.run(move || {
+            // Maybe no view needs it any more.
+            if let Some(image) = waiting.upgrade() {
+                // Nobody else sets it.
+                let _ = image.result.set(load(&image.request));
+                on_loaded();
+            }
+        });
         image
     }
 }
 
-fn start_workers(on_loaded: &Arc<dyn Fn() + Send + Sync>) -> Sender<Weak<Loading>> {
-    let (queue, waiting) = channel();
-    let waiting = Arc::new(Mutex::new(waiting));
-    for _ in 0..WORKERS {
-        let waiting = waiting.clone();
-        let on_loaded = on_loaded.clone();
-        thread::Builder::new()
-            .name("images".to_owned())
-            .spawn(move || work(&waiting, &*on_loaded))
-            .expect("failed to start a thread");
-    }
-    queue
+/// The size of an image in pixels, once it's the right way up.
+pub fn size(uri: &str) -> Result<(u32, u32), String> {
+    read(uri)
+        .and_then(|file| {
+            let image = images::Image::open(&file).map_err(|error| error.to_string())?;
+            Ok((image.width(), image.height()))
+        })
+        .map_err(|reason| failure(uri, &reason))
 }
 
-fn work(waiting: &Mutex<Receiver<Weak<Loading>>>, on_loaded: &dyn Fn()) {
-    loop {
-        let next = waiting.lock().unwrap().recv();
-        let Ok(image) = next else {
-            return;
-        };
-        if let Some(image) = image.upgrade() {
-            let result = read(&image.request.uri)
-                .and_then(|file| decode(&file, &image.request.placing))
-                .map_err(|reason| format!("Failed to load the image: {reason}"));
-            // Nobody else sets it.
-            let _ = image.result.set(result);
-            on_loaded();
-        }
-    }
+fn load(request: &Request) -> Result<Picture, String> {
+    read(&request.uri)
+        .and_then(|file| decode(&file, &request.placing))
+        .map_err(|reason| failure(&request.uri, &reason))
+}
+
+fn failure(uri: &str, reason: &str) -> String {
+    // Those with the image in them can be very long.
+    const LONGEST: usize = 200;
+    let shortened: String = uri.chars().take(LONGEST).collect();
+    let dots = if shortened.len() < uri.len() {
+        "…"
+    } else {
+        ""
+    };
+    format!("Failed to load the image {shortened}{dots}: {reason}")
 }
 
 fn decode(file: &[u8], placing: &Placing) -> Result<Picture, String> {
@@ -166,6 +159,8 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, channel};
+
     use runtime::ResizeMode;
 
     use super::*;
@@ -181,7 +176,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(move || {
+        let loader = ImageLoader::new(Arc::default(), move || {
             let _ = sender.send(());
         });
         (loader, loaded)
@@ -219,6 +214,15 @@ mod tests {
         }
         assert_eq!(read("data:image/png;base64,aGk=").unwrap(), b"hi");
         assert_eq!(read("data:,h%69").unwrap(), b"hi");
+    }
+
+    #[test]
+    fn measures_images() {
+        assert_eq!(size(&format!("{FILES}/turned.jpg")), Ok((40, 20)));
+        let long = format!("data:,{}", "é".repeat(1000));
+        let error = size(&long).unwrap_err();
+        assert!(error.contains("é…: it isn't"), "{error}");
+        assert!(error.chars().count() < 300, "{error}");
     }
 
     #[test]

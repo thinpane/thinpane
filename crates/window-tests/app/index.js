@@ -572,10 +572,85 @@ function Images() {
   );
 }
 
+const EVENTS = ['onLoadStart', 'onLoad', 'onError', 'onLoadEnd'];
+
+// Green once all it expects has happened in this order, and red after anything
+// else.
+function Expect({events, children}) {
+  const [happened, setHappened] = useState([]);
+  const isRight = happened.every((event, index) => event === events[index]);
+  const isDone = happened.length === events.length;
+  const backgroundColor = !isRight ? '#ff0000' : isDone ? '#00ff00' : '#ffff00';
+  const report = event => setHappened(before => [...before, event]);
+  return <View style={[styles.square, {backgroundColor}]}>{children(report)}</View>;
+}
+
+function WatchedImage({report, source}) {
+  const handlers = EVENTS.map(name => [
+    name,
+    ({nativeEvent}) => {
+      const {source: loaded, error} = nativeEvent ?? {};
+      const details = loaded ? ` ${loaded.width}x${loaded.height}` : error ? ' reason' : '';
+      report(name + details);
+    },
+  ]);
+  return <Image source={source} style={styles.tiny} {...Object.fromEntries(handlers)} />;
+}
+
+function MeasuredImage({report, uri}) {
+  const latest = useRef(report);
+  useEffect(() => {
+    Image.getSize(
+      uri,
+      (width, height) => latest.current(`${width}x${height}`),
+      error => latest.current(error.message.includes('missing.png') ? 'missing' : `${error}`),
+    );
+  }, [uri]);
+  return null;
+}
+
+function ImageEvents() {
+  const loaded = ['onLoadStart', 'onLoad 400x300', 'onLoadEnd'];
+  const failed = ['onLoadStart', 'onError reason', 'onLoadEnd'];
+  const broken = 'data:image/png;base64,aGk=';
+  const {uri} = Image.resolveAssetSource(LARGE);
+  return (
+    <View style={styles.window}>
+      <Expect events={loaded}>
+        {report => <WatchedImage report={report} source={LARGE} />}
+      </Expect>
+      <Expect events={failed}>
+        {report => <WatchedImage report={report} source={{uri: broken}} />}
+      </Expect>
+      <Expect events={['400x300']}>{report => <MeasuredImage report={report} uri={uri} />}</Expect>
+      <Expect events={['missing']}>
+        {report => <MeasuredImage report={report} uri="file:///missing.png" />}
+      </Expect>
+      <Expect events={['taken away']}>{report => <ShortImage report={report} />}</Expect>
+    </View>
+  );
+}
+
+// Goes as soon as it starts to load.
+function ShortImage({report}) {
+  const [isShown, setIsShown] = useState(true);
+  const onLoadStart = () => {
+    setIsShown(false);
+    report('taken away');
+  };
+  // It's the only one of this size, so it isn't there already.
+  return (
+    isShown && <Image source={LARGE} style={styles.short} onLoadStart={onLoadStart} />
+  );
+}
+
 const styles = StyleSheet.create({
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
+  square: {width: 50, height: 50},
+  tiny: {width: 10, height: 10},
+  short: {width: 30, height: 5},
   image: {width: 80, height: 80, backgroundColor: '#dddddd'},
   framed: {borderWidth: 6, borderColor: '#404040', borderRadius: 20, padding: 4},
   // A trick that only works if transparent borders are.
@@ -620,6 +695,7 @@ AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Images', () => Images);
+AppRegistry.registerComponent('ImageEvents', () => ImageEvents);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);

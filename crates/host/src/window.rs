@@ -15,9 +15,11 @@ use winit::{
 
 use crate::{
     delegate::{FrameNeeded, HostDelegate},
+    image::ImageEvent,
     image_loader::ImageLoader,
     input::Pointer,
     tree::ViewTree,
+    workers::Workers,
 };
 
 /// How far one click of a mouse wheel scrolls, in logical pixels.
@@ -68,7 +70,14 @@ impl App<'_> {
 
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window);
-        let runtime = Runtime::new(HostDelegate(self.proxy.clone()), metrics);
+        let workers = Arc::new(Workers::default());
+        let runtime = Runtime::new(
+            HostDelegate {
+                proxy: self.proxy.clone(),
+                workers: workers.clone(),
+            },
+            metrics,
+        );
         runtime.load_script(self.script, self.url);
         runtime.start_app(self.app);
 
@@ -83,7 +92,7 @@ impl App<'_> {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(move || {
+            images: ImageLoader::new(workers, move || {
                 // It fails only once the event loop is gone, when nothing is shown.
                 let _ = proxy.send_event(FrameNeeded);
             }),
@@ -119,7 +128,9 @@ impl OpenWindow {
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
         let scale = self.window.scale_factor();
-        self.tree.load_images(&mut self.images, scale);
+        for (tag, event) in self.tree.load_images(&mut self.images, scale) {
+            self.report_image(tag, &event);
+        }
         self.renderer.set_size(physical.width, physical.height);
         let size: LogicalSize<f64> = physical.to_logical(scale);
         self.window.pre_present_notify();
@@ -167,6 +178,17 @@ impl OpenWindow {
     fn report_scrolling(&mut self) {
         for (tag, scroll) in self.tree.take_scrolled() {
             self.runtime.scrolled(tag, offset(scroll));
+        }
+    }
+
+    fn report_image(&self, tag: i32, event: &ImageEvent) {
+        match event {
+            ImageEvent::Started => self.runtime.image_loading(tag),
+            ImageEvent::Loaded(size) => self.runtime.image_loaded(tag, *size),
+            ImageEvent::Failed(reason) => {
+                eprintln!("warning: {reason}");
+                self.runtime.image_failed(tag, reason);
+            }
         }
     }
 

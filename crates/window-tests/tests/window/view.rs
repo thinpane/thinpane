@@ -64,6 +64,13 @@ fn images() {
 }
 
 #[test]
+fn tells_the_app_about_images() {
+    // One square for each thing it expects.
+    open("ImageEvents", 250, 50)
+        .wait_for(|picture| (0..5).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0]));
+}
+
+#[test]
 fn draws_frames_for_animations() {
     open("Waiting", 100, 100).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
 }

@@ -6,6 +6,7 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
+#include "image_size_promise.h"
 #include "runtime/src/lib.rs.h"
 
 namespace host {
@@ -39,18 +40,53 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
   std::shared_ptr<const Dimensions> dimensions_;
 };
 
+class SizePromise final : public ImageSizePromise {
+ public:
+  using Promise = react::AsyncPromise<std::vector<double>>;
+
+  SizePromise(std::shared_ptr<react::CallInvoker> jsInvoker, Promise promise)
+      : jsInvoker_(std::move(jsInvoker)), promise_(std::move(promise)) {}
+
+  void resolve(uint32_t width, uint32_t height) override {
+    settle([width, height](Promise& promise) {
+      promise.resolve({static_cast<double>(width), static_cast<double>(height)});
+    });
+  }
+
+  void reject(rust::Str reason) override {
+    settle([reason = std::string(reason)](Promise& promise) {
+      promise.reject(react::Error(reason));
+    });
+  }
+
+ private:
+  // The promise has to be let go of on JavaScript's thread.
+  void settle(std::function<void(Promise&)> how) {
+    jsInvoker_->invokeAsync(
+        [how = std::move(how), promise = std::move(promise_)]() mutable { how(promise); });
+  }
+
+  std::shared_ptr<react::CallInvoker> jsInvoker_;
+  Promise promise_;
+};
+
 // What `Image` has besides the component. It can't be loaded without this.
 class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader> {
  public:
-  explicit ImageLoader(std::shared_ptr<react::CallInvoker> jsInvoker)
-      : NativeImageLoaderIOSCxxSpec(std::move(jsInvoker)) {}
+  ImageLoader(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Events>> events)
+      : NativeImageLoaderIOSCxxSpec(std::move(jsInvoker)), events_(std::move(events)) {}
 
   jsi::Object getConstants(jsi::Runtime& runtime) {
     return jsi::Object(runtime);
   }
 
-  react::AsyncPromise<std::vector<double>> getSize(jsi::Runtime& runtime, const std::string&) {
-    return unsupported<std::vector<double>>(runtime, "Image.getSize");
+  SizePromise::Promise getSize(jsi::Runtime& runtime, const std::string& uri) {
+    SizePromise::Promise promise(runtime, jsInvoker_);
+    (*events_)->image_size_requested(
+        rust::String::lossy(uri), std::make_unique<SizePromise>(jsInvoker_, promise));
+    return promise;
   }
 
   react::AsyncPromise<jsi::Object> getSizeWithHeaders(
@@ -78,6 +114,8 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
     promise.reject(react::Error(name + " isn't supported yet."));
     return promise;
   }
+
+  std::shared_ptr<const rust::Box<Events>> events_;
 };
 
 // Images that came with the script are found next to it.
@@ -114,11 +152,13 @@ folly::dynamic Dimensions::get() const {
 void installNativeModules(
     jsi::Runtime& runtime,
     std::shared_ptr<react::CallInvoker> jsInvoker,
+    std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<const std::string> scriptUrl) {
   react::TurboModuleBinding::install(
       runtime,
       [jsInvoker = std::move(jsInvoker),
+       events = std::move(events),
        dimensions = std::move(dimensions),
        scriptUrl = std::move(scriptUrl)](
           jsi::Runtime&, const std::string& name) -> std::shared_ptr<react::TurboModule> {
@@ -126,7 +166,7 @@ void installNativeModules(
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
         }
         if (name == ImageLoader::kModuleName) {
-          return std::make_shared<ImageLoader>(jsInvoker);
+          return std::make_shared<ImageLoader>(jsInvoker, events);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

@@ -43,6 +43,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void touch(const Touch& touch);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
+  void imageLoading(facebook::react::Tag tag);
+  // The size is the file's, in pixels.
+  void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
+  void imageFailed(facebook::react::Tag tag, const std::string& reason);
   void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
@@ -52,6 +56,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void takeMutations(Transaction& transaction);
   void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
+  const facebook::react::ShadowView* findImage(facebook::react::Tag tag) const;
   void setContent(Transaction& transaction, const facebook::react::ShadowView& view) const;
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
 

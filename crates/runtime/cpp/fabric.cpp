@@ -9,6 +9,7 @@
 #include <react/renderer/components/view/ViewComponentDescriptor.h>
 #include <react/renderer/runtimescheduler/RuntimeScheduler.h>
 
+#include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
 #include "view_data.h"
@@ -133,6 +134,10 @@ react::ScrollEvent toScrollEvent(const react::ShadowView& view, const Offset& of
 
 const react::ScrollViewEventEmitter& scrollViewEmitter(const react::ShadowView& view) {
   return static_cast<const react::ScrollViewEventEmitter&>(*view.eventEmitter);
+}
+
+const react::ImageEventEmitter& imageEmitter(const react::ShadowView& view) {
+  return static_cast<const react::ImageEventEmitter&>(*view.eventEmitter);
 }
 
 } // namespace
@@ -352,6 +357,34 @@ void Fabric::dragged(react::Tag tag, DragPhase phase, const Offset& offset) {
   }
 }
 
+const react::ShadowView* Fabric::findImage(react::Tag tag) const {
+  auto entry = views_.find(tag);
+  return entry != views_.end() && isImage(entry->second) ? &entry->second : nullptr;
+}
+
+void Fabric::imageLoading(react::Tag tag) {
+  if (const auto* view = findImage(tag)) {
+    imageEmitter(*view).onLoadStart();
+  }
+}
+
+void Fabric::imageLoaded(react::Tag tag, uint32_t width, uint32_t height) {
+  if (const auto* view = findImage(tag)) {
+    auto source = imageState(*view).getImageSource();
+    source.size = {.width = static_cast<float>(width), .height = static_cast<float>(height)};
+    source.scale = 1;
+    imageEmitter(*view).onLoad(source);
+    imageEmitter(*view).onLoadEnd();
+  }
+}
+
+void Fabric::imageFailed(react::Tag tag, const std::string& reason) {
+  if (const auto* view = findImage(tag)) {
+    imageEmitter(*view).onError({.error = reason});
+    imageEmitter(*view).onLoadEnd();
+  }
+}
+
 void Fabric::touch(const Touch& touch) {
   if (touch.phase == TouchPhase::Start) {
     auto view = views_.find(touch.target);
@@ -398,7 +431,7 @@ void Fabric::touch(const Touch& touch) {
 void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
   if (view.componentHandle == react::ParagraphShadowNode::Handle()) {
     setText(transaction, view);
-  } else if (view.componentHandle == react::ImageShadowNode::Handle()) {
+  } else if (isImage(view)) {
     transaction.set_image(view.tag, toImage(view));
   }
 }

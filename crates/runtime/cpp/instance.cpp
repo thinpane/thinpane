@@ -118,7 +118,7 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    installNativeModules(runtime, jsInvoker, dimensions, scriptUrl);
+    installNativeModules(runtime, jsInvoker, events, dimensions, scriptUrl);
     frames->install(runtime);
   });
 }
@@ -169,6 +169,18 @@ void Instance::scrolled(int32_t tag, Offset offset) const {
 
 void Instance::dragged(int32_t tag, DragPhase phase, Offset offset) const {
   state_->fabric->dragged(tag, phase, offset);
+}
+
+void Instance::image_loading(int32_t tag) const {
+  state_->fabric->imageLoading(tag);
+}
+
+void Instance::image_loaded(int32_t tag, uint32_t width, uint32_t height) const {
+  state_->fabric->imageLoaded(tag, width, height);
+}
+
+void Instance::image_failed(int32_t tag, rust::Str reason) const {
+  state_->fabric->imageFailed(tag, std::string(reason));
 }
 
 void Instance::run_animations() const {

@@ -6,9 +6,9 @@
 #include <variant>
 #include <vector>
 
-#include <react/renderer/components/image/ImageShadowNode.h>
 #include <react/renderer/components/view/BaseViewProps.h>
 
+#include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
 
@@ -422,8 +422,7 @@ Image toImage(const react::ShadowView& view) {
   const auto& props = static_cast<const react::ImageProps&>(*view.props);
   // React Native picks the source that fits best, but sets its scale to the
   // screen's.
-  using State = react::ImageShadowNode::ConcreteState;
-  const auto source = static_cast<const State&>(*view.state).getData().getImageSource();
+  const auto source = imageState(view).getImageSource();
   const auto original = std::find(props.sources.begin(), props.sources.end(), source);
   const auto scale = original != props.sources.end() ? original->scale : 0;
   return Image{

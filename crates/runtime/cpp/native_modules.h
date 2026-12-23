@@ -8,8 +8,11 @@
 #include <folly/dynamic.h>
 #include <jsi/jsi.h>
 
+#include "rust/cxx.h"
+
 namespace host {
 
+struct Events;
 struct WindowMetrics;
 
 // The window's size as JavaScript's `Dimensions` knows it. JavaScript reads it
@@ -31,6 +34,7 @@ class Dimensions {
 void installNativeModules(
     facebook::jsi::Runtime& runtime,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+    std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<const std::string> scriptUrl);
 

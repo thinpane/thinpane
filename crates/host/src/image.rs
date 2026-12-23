@@ -7,6 +7,24 @@ use runtime::{Frame, Image, ResizeMode};
 
 use crate::image_loader::{ImageLoader, Loading, Request};
 
+/// What the app is told about an image.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImageEvent {
+    Started,
+    /// With the file's size in pixels.
+    Loaded((u32, u32)),
+    Failed(String),
+}
+
+/// The last thing the app was told about the current image.
+#[derive(Default, PartialEq)]
+enum Told {
+    #[default]
+    Nothing,
+    Started,
+    Done,
+}
+
 /// What an `Image` shows.
 #[derive(Default)]
 pub struct ImageView {
@@ -16,6 +34,7 @@ pub struct ImageView {
     /// Stays until the next one is done, so that nothing flickers.
     shown: Option<Arc<Loading>>,
     next: Option<Arc<Loading>>,
+    told: Told,
 }
 
 impl ImageView {
@@ -23,6 +42,7 @@ impl ImageView {
         if *self.uri != *image.uri {
             self.uri = image.uri.as_str().into();
             self.next = None;
+            self.told = Told::Nothing;
             if self.uri.is_empty() {
                 self.shown = None;
             }
@@ -31,8 +51,38 @@ impl ImageView {
     }
 
     /// Loads what's needed to show it on a screen with this scale. Returns whether
-    /// that's done.
-    pub fn load(&mut self, loader: &mut ImageLoader, scale: f64) -> bool {
+    /// that's done. The app is told once for each image, not for each size.
+    pub fn load(
+        &mut self,
+        loader: &mut ImageLoader,
+        scale: f64,
+        mut tell: impl FnMut(ImageEvent),
+    ) -> bool {
+        if self.told == Told::Nothing && !self.uri.is_empty() {
+            self.told = Told::Started;
+            tell(ImageEvent::Started);
+        }
+        let is_done = self.load_needed(loader, scale);
+        if self.told == Told::Started
+            && let Some(result) = self.current().and_then(Loading::result)
+        {
+            let event = match result {
+                Ok(picture) => ImageEvent::Loaded(picture.size),
+                Err(reason) => ImageEvent::Failed(reason.to_owned()),
+            };
+            self.told = Told::Done;
+            tell(event);
+        }
+        is_done
+    }
+
+    /// What's shown, unless it's still the image before.
+    fn current(&self) -> Option<&Loading> {
+        let shown = self.shown.as_deref();
+        shown.filter(|shown| shown.request.uri == self.uri)
+    }
+
+    fn load_needed(&mut self, loader: &mut ImageLoader, scale: f64) -> bool {
         loop {
             // One at a time, also while the view keeps growing.
             if let Some(next) = &self.next {
@@ -58,11 +108,7 @@ impl ImageView {
         if self.uri.is_empty() {
             return false;
         }
-        let Some(shown) = self
-            .shown
-            .as_ref()
-            .filter(|shown| shown.request.uri == self.uri)
-        else {
+        let Some(shown) = self.current() else {
             return true;
         };
         // One that failed isn't tried again.
@@ -246,10 +292,23 @@ mod tests {
         }
     }
 
-    fn load(view: &mut ImageView, loader: &mut ImageLoader, loaded: &Receiver<()>, scale: f64) {
-        while !view.load(loader, scale) {
+    /// Loads until it's done, and returns what the app is told.
+    fn load(
+        view: &mut ImageView,
+        loader: &mut ImageLoader,
+        loaded: &Receiver<()>,
+        scale: f64,
+    ) -> Vec<ImageEvent> {
+        let mut events = Vec::new();
+        while !view.load(loader, scale, |event| events.push(event)) {
             loaded.recv().unwrap();
         }
+        events
+    }
+
+    /// Whether it's done already, without telling the app anything.
+    fn is_loaded(view: &mut ImageView, loader: &mut ImageLoader, scale: f64) -> bool {
+        view.load(loader, scale, |event| panic!("the app was told {event:?}"))
     }
 
     /// How wide the decoded picture is.
@@ -260,46 +319,51 @@ mod tests {
 
     #[test]
     fn loads_larger_images_when_needed() {
+        const LOADED: [ImageEvent; 2] = [ImageEvent::Started, ImageEvent::Loaded((40, 20))];
         let (sender, loaded) = channel();
-        let mut loader = ImageLoader::new(move || {
+        let mut loader = ImageLoader::new(Arc::default(), move || {
             let _ = sender.send(());
         });
         let mut view = ImageView::default();
-        assert!(view.load(&mut loader, 1.0));
+        assert!(is_loaded(&mut view, &mut loader, 1.0));
 
         view.set(image("quarters.png", 10.0));
-        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), LOADED);
         assert_eq!(width(&view), Some(10));
         // It grows, and the old one stays meanwhile.
         view.set(image("quarters.png", 14.0));
-        assert!(!view.load(&mut loader, 1.0));
+        assert!(!is_loaded(&mut view, &mut loader, 1.0));
         assert_eq!(width(&view), Some(10));
-        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);
         assert_eq!(width(&view), Some(14));
-        load(&mut view, &mut loader, &loaded, 2.0);
+        assert_eq!(load(&mut view, &mut loader, &loaded, 2.0), []);
         assert_eq!(width(&view), Some(28));
         // It shrinks, and what's there is enough.
         view.set(image("quarters.png", 5.0));
-        assert!(view.load(&mut loader, 2.0));
+        assert!(is_loaded(&mut view, &mut loader, 2.0));
         assert_eq!(width(&view), Some(28));
         // The file has no more pixels than these.
         view.set(image("quarters.png", 1000.0));
-        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);
         assert_eq!(width(&view), Some(40));
-        assert!(view.load(&mut loader, 2.0));
+        assert!(is_loaded(&mut view, &mut loader, 2.0));
 
         view.set(image("quarters.jpg", 20.0));
         assert_eq!(width(&view), Some(40));
-        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), LOADED);
         assert_eq!(width(&view), Some(20));
         view.set(image("missing.png", 20.0));
-        load(&mut view, &mut loader, &loaded, 1.0);
+        let events = load(&mut view, &mut loader, &loaded, 1.0);
+        assert!(
+            matches!(&events[..], [ImageEvent::Started, ImageEvent::Failed(_)]),
+            "{events:?}"
+        );
         assert_eq!(width(&view), None);
         view.set(Image {
             uri: String::new(),
             ..image("", 20.0)
         });
-        assert!(view.load(&mut loader, 1.0));
+        assert!(is_loaded(&mut view, &mut loader, 1.0));
         assert_eq!(width(&view), None);
     }
 }

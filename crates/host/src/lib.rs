@@ -9,6 +9,7 @@ mod image_loader;
 mod input;
 mod tree;
 mod window;
+mod workers;
 
 use std::{
     error::Error,

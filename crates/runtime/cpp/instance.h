@@ -28,6 +28,9 @@ class Instance {
   void touch(const Touch& touch) const;
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
+  void image_loading(int32_t tag) const;
+  void image_loaded(int32_t tag, uint32_t width, uint32_t height) const;
+  void image_failed(int32_t tag, rust::Str reason) const;
   void start_frame() const;
   void run_animations() const;
 

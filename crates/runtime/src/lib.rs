@@ -409,6 +409,7 @@ mod ffi {
         fn error(self: &Events, error: JsError);
         fn transaction_ready(self: &Events);
         fn frame_requested(self: &Events);
+        fn image_size_requested(self: &Events, uri: String, promise: UniquePtr<ImageSizePromise>);
 
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
@@ -449,8 +450,18 @@ mod ffi {
         fn touch(&self, touch: &Touch);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
+        fn image_loading(&self, tag: i32);
+        fn image_loaded(&self, tag: i32, width: u32, height: u32);
+        fn image_failed(&self, tag: i32, reason: &str);
         fn start_frame(&self);
         fn run_animations(&self);
+    }
+
+    unsafe extern "C++" {
+        include!("image_size_promise.h");
+        type ImageSizePromise;
+        fn resolve(self: Pin<&mut ImageSizePromise>, width: u32, height: u32);
+        fn reject(self: Pin<&mut ImageSizePromise>, reason: &str);
     }
 }
 
@@ -464,6 +475,25 @@ pub trait Delegate: Send + Sync {
     /// JavaScript or an animation waits for a frame: [`Runtime::start_frame`] and
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
+    /// JavaScript wants to know how large an image is.
+    fn image_size_requested(&self, uri: String, promise: ImageSizePromise);
+}
+
+/// JavaScript waits for the size of an image.
+pub struct ImageSizePromise(UniquePtr<ffi::ImageSizePromise>);
+
+// SAFETY: it passes the size on to JavaScript's thread.
+unsafe impl Send for ImageSizePromise {}
+
+impl ImageSizePromise {
+    /// Tells JavaScript the width and height in pixels, or why there are none. It
+    /// can be called on any thread.
+    pub fn settle(mut self, size: Result<(u32, u32), String>) {
+        match size {
+            Ok((width, height)) => self.0.pin_mut().resolve(width, height),
+            Err(reason) => self.0.pin_mut().reject(&reason),
+        }
+    }
 }
 
 /// The tag of the view that contains the app. It always exists.
@@ -614,6 +644,10 @@ impl Events {
     fn frame_requested(&self) {
         self.0.frame_requested();
     }
+
+    fn image_size_requested(&self, uri: String, promise: UniquePtr<ffi::ImageSizePromise>) {
+        self.0.image_size_requested(uri, ImageSizePromise(promise));
+    }
 }
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread.
@@ -667,6 +701,21 @@ impl Runtime {
     /// `ScrollView`.
     pub fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset) {
         self.0.dragged(tag, phase, offset);
+    }
+
+    /// Tells the app that an `Image` starts to load.
+    pub fn image_loading(&self, tag: i32) {
+        self.0.image_loading(tag);
+    }
+
+    /// Tells the app that an `Image` was loaded, and the size of its file in pixels.
+    pub fn image_loaded(&self, tag: i32, (width, height): (u32, u32)) {
+        self.0.image_loaded(tag, width, height);
+    }
+
+    /// Tells the app why an `Image` can't be shown.
+    pub fn image_failed(&self, tag: i32, reason: &str) {
+        self.0.image_failed(tag, reason);
     }
 
     /// Moves animations on to the current time, if there are any. What that

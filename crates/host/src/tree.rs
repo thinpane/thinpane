@@ -11,7 +11,11 @@ use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
-use crate::{boxes, filter, image::ImageView, image_loader::ImageLoader};
+use crate::{
+    boxes, filter,
+    image::{ImageEvent, ImageView},
+    image_loader::ImageLoader,
+};
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -300,17 +304,22 @@ impl ViewTree {
     }
 
     /// Loads the images that are missing or too small, and shows those that are
-    /// done. It has to be called before drawing.
-    pub fn load_images(&mut self, loader: &mut ImageLoader, scale: f64) {
+    /// done. It has to be called before drawing. Returns what to tell the app.
+    pub fn load_images(&mut self, loader: &mut ImageLoader, scale: f64) -> Vec<(i32, ImageEvent)> {
         if self.scale != scale {
             self.scale = scale;
             let images = self.views.iter().filter(|(_, view)| view.image.is_some());
             self.loading.extend(images.map(|(tag, _)| *tag));
         }
+        let mut events = Vec::new();
         self.loading.retain(|tag| {
             let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());
-            image.is_some_and(|image| !image.load(loader, scale))
+            image.is_some_and(|image| {
+                let is_done = image.load(loader, scale, |event| events.push((*tag, event)));
+                !is_done
+            })
         });
+        events
     }
 
     fn view_mut(&mut self, tag: i32) -> &mut View {

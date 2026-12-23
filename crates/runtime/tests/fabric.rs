@@ -12,9 +12,9 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, Image, JsError, LogLevel,
-    MountOperation, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase,
-    Transform, ViewData, WindowMetrics,
+    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, Image, ImageSizePromise, JsError,
+    LogLevel, MountOperation, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch,
+    TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -54,6 +54,10 @@ impl Delegate for Recorder {
     }
 
     fn frame_requested(&self) {}
+
+    fn image_size_requested(&self, _: String, _: ImageSizePromise) {
+        unreachable!("nothing asks for one");
+    }
 }
 
 #[derive(Debug)]

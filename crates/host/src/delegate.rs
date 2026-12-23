@@ -1,11 +1,18 @@
-use runtime::{Delegate, JsError, LogLevel};
+use std::sync::Arc;
+
+use runtime::{Delegate, ImageSizePromise, JsError, LogLevel};
 use winit::event_loop::EventLoopProxy;
+
+use crate::{image_loader, workers::Workers};
 
 /// Tells the main thread that the app needs a frame.
 #[derive(Debug)]
 pub struct FrameNeeded;
 
-pub struct HostDelegate(pub EventLoopProxy<FrameNeeded>);
+pub struct HostDelegate {
+    pub proxy: EventLoopProxy<FrameNeeded>,
+    pub workers: Arc<Workers>,
+}
 
 impl Delegate for HostDelegate {
     fn log(&self, level: LogLevel, message: String) {
@@ -28,10 +35,15 @@ impl Delegate for HostDelegate {
 
     fn transaction_ready(&self) {
         // It fails only once the event loop is gone, when nothing is shown.
-        let _ = self.0.send_event(FrameNeeded);
+        let _ = self.proxy.send_event(FrameNeeded);
     }
 
     fn frame_requested(&self) {
-        let _ = self.0.send_event(FrameNeeded);
+        let _ = self.proxy.send_event(FrameNeeded);
+    }
+
+    fn image_size_requested(&self, uri: String, promise: ImageSizePromise) {
+        self.workers
+            .run(move || promise.settle(image_loader::size(&uri)));
     }
 }
