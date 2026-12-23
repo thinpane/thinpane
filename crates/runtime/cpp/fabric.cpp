@@ -195,6 +195,9 @@ void Fabric::takeTransaction(Transaction& transaction) {
   for (auto tag : changed_) {
     if (auto view = views_.find(tag); view != views_.end()) {
       transaction.update(tag, toViewData(view->second));
+      if (isImage(view->second)) {
+        transaction.set_image(tag, toImage(view->second));
+      }
     }
   }
   changed_.clear();

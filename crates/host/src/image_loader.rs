@@ -19,6 +19,8 @@ const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub struct Request {
     pub uri: Arc<str>,
     pub placing: Placing,
+    /// The standard deviation in physical pixels, as the bits of an `f32`.
+    pub blur: u32,
 }
 
 /// An image that's being loaded or that was. It's shared by the views that show
@@ -95,7 +97,7 @@ pub fn size(uri: &str) -> Result<(u32, u32), String> {
 
 fn load(request: &Request) -> Result<Picture, String> {
     read(&request.uri)
-        .and_then(|file| decode(&file, &request.placing))
+        .and_then(|file| decode(&file, request))
         .map_err(|reason| failure(&request.uri, &reason))
 }
 
@@ -111,13 +113,21 @@ fn failure(uri: &str, reason: &str) -> String {
     format!("Failed to load the image {shortened}{dots}: {reason}")
 }
 
-fn decode(file: &[u8], placing: &Placing) -> Result<Picture, String> {
+fn decode(file: &[u8], request: &Request) -> Result<Picture, String> {
     let image = images::Image::open(file).map_err(|error| error.to_string())?;
     let size = (image.width(), image.height());
-    let shown = placing.place(size);
+    let shown = request.placing.place(size);
     let pixels = image
         .decode(shown.width, shown.height)
         .map_err(|error| error.to_string())?;
+    let blur = f32::from_bits(request.blur);
+    if blur <= 0.0 {
+        return Ok(Picture { size, pixels });
+    }
+    // It's decoded smaller than it's shown when the file has fewer pixels.
+    let grown_x = shown.width as f32 / pixels.width as f32;
+    let grown_y = shown.height as f32 / pixels.height as f32;
+    let pixels = images::blur(&pixels, blur / (grown_x * grown_y).sqrt());
     Ok(Picture { size, pixels })
 }
 
@@ -171,6 +181,7 @@ mod tests {
         Request {
             uri: uri.into(),
             placing: Placing::new(ResizeMode::Cover, (width, width / 2), 1.0),
+            blur: 0,
         }
     }
 

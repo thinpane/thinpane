@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use anyrender::{AntiAliasing, Paint, PaintScene};
 use kurbo::{Affine, Rect};
-use peniko::{Extend, Fill, ImageBrushRef, ImageSampler};
+use peniko::{Extend, Fill, ImageBrushRef, ImageData, ImageSampler};
 use runtime::{Frame, Image, ResizeMode};
 
-use crate::image_loader::{ImageLoader, Loading, Request};
+use crate::image_loader::{ImageLoader, Loading, Picture, Request};
 
 /// What the app is told about an image.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +34,17 @@ pub struct ImageView {
     /// Stays until the next one is done, so that nothing flickers.
     shown: Option<Arc<Loading>>,
     next: Option<Arc<Loading>>,
+    tinted: Option<Tinted>,
+    /// Shown until the image is there.
+    default: Option<Box<Self>>,
     told: Told,
+}
+
+/// The pixels of an image in another color.
+struct Tinted {
+    of: Arc<Loading>,
+    color: u32,
+    pixels: ImageData,
 }
 
 impl ImageView {
@@ -62,7 +72,12 @@ impl ImageView {
             self.told = Told::Started;
             tell(ImageEvent::Started);
         }
-        let is_done = self.load_needed(loader, scale);
+        // Asked for first, so that it's there first.
+        let has_default = self.load_default(loader, scale);
+        let is_done = self.update(loader, scale);
+        if self.is_shown() {
+            self.default = None;
+        }
         if self.told == Told::Started
             && let Some(result) = self.current().and_then(Loading::result)
         {
@@ -73,7 +88,62 @@ impl ImageView {
             self.told = Told::Done;
             tell(event);
         }
+        is_done && (has_default || self.default.is_none())
+    }
+
+    /// Returns whether there's nothing left to load for it.
+    fn load_default(&mut self, loader: &mut ImageLoader, scale: f64) -> bool {
+        let needed = self
+            .image
+            .as_ref()
+            .filter(|image| !image.default_uri.is_empty());
+        let Some(image) = needed.filter(|_| !self.is_shown()) else {
+            self.default = None;
+            return true;
+        };
+        let image = Image {
+            uri: image.default_uri.clone(),
+            scale: image.default_scale,
+            default_uri: String::new(),
+            ..image.clone()
+        };
+        let default = self.default.get_or_insert_default();
+        default.set(image);
+        default.update(loader, scale)
+    }
+
+    fn is_shown(&self) -> bool {
+        self.picture().is_some()
+    }
+
+    fn picture(&self) -> Option<&Picture> {
+        self.shown.as_ref()?.result()?.ok()
+    }
+
+    fn update(&mut self, loader: &mut ImageLoader, scale: f64) -> bool {
+        let is_done = self.load_needed(loader, scale);
+        self.tint();
         is_done
+    }
+
+    fn tint(&mut self) {
+        let color = self
+            .image
+            .as_ref()
+            .filter(|image| image.is_tinted)
+            .map(|image| image.tint);
+        let (Some(color), Some(shown), Some(picture)) = (color, &self.shown, self.picture()) else {
+            self.tinted = None;
+            return;
+        };
+        let is_same = |tinted: &Tinted| Arc::ptr_eq(&tinted.of, shown) && tinted.color == color;
+        if !self.tinted.as_ref().is_some_and(is_same) {
+            self.tinted = Some(Tinted {
+                of: shown.clone(),
+                color,
+                pixels: images::tint(&picture.pixels, color),
+            });
+        }
     }
 
     /// What's shown, unless it's still the image before.
@@ -91,20 +161,17 @@ impl ImageView {
                 }
                 self.shown = self.next.take();
             }
-            let Some(placing) = self.placing(scale) else {
+            let Some(request) = self.request(scale) else {
                 return true;
             };
-            if !self.needs_load(&placing) {
+            if !self.needs_load(&request) {
                 return true;
             }
-            self.next = Some(loader.load(Request {
-                uri: self.uri.clone(),
-                placing,
-            }));
+            self.next = Some(loader.load(request));
         }
     }
 
-    fn needs_load(&self, placing: &Placing) -> bool {
+    fn needs_load(&self, request: &Request) -> bool {
         if self.uri.is_empty() {
             return false;
         }
@@ -115,10 +182,23 @@ impl ImageView {
         let Some(Ok(picture)) = shown.result() else {
             return false;
         };
-        let place = placing.place(picture.size);
+        // A blurred one can't be used at other sizes.
+        if request.blur != shown.request.blur || request.blur != 0 {
+            return *request != shown.request;
+        }
+        let place = request.placing.place(picture.size);
         let is_too_small = |shown: u32, decoded: u32, whole: u32| decoded < shown.min(whole);
         is_too_small(place.width, picture.pixels.width, picture.size.0)
             || is_too_small(place.height, picture.pixels.height, picture.size.1)
+    }
+
+    fn request(&self, scale: f64) -> Option<Request> {
+        let blur = self.image.as_ref()?.blur * scale as f32;
+        Some(Request {
+            uri: self.uri.clone(),
+            placing: self.placing(scale)?,
+            blur: if blur > 0.0 { blur.to_bits() } else { 0 },
+        })
     }
 
     fn placing(&self, scale: f64) -> Option<Placing> {
@@ -143,7 +223,10 @@ impl ImageView {
     }
 
     pub fn draw(&self, scene: &mut impl PaintScene, transform: Affine, scale: f64) {
-        let Some(Ok(picture)) = self.shown.as_ref().and_then(|shown| shown.result()) else {
+        let Some(picture) = self.picture() else {
+            if let Some(default) = &self.default {
+                default.draw(scene, transform, scale);
+            }
             return;
         };
         let Some(placing) = self.placing(scale) else {
@@ -152,7 +235,8 @@ impl ImageView {
         let place = placing.place(picture.size);
         let (width, height) = placing.area;
         let area = Rect::new(0.0, 0.0, width.into(), height.into());
-        let pixels = &picture.pixels;
+        let tinted = self.tinted.as_ref().map(|tinted| &tinted.pixels);
+        let pixels = tinted.unwrap_or(&picture.pixels);
         let position = (f64::from(place.x), f64::from(place.y));
         let size = (f64::from(place.width), f64::from(place.height));
         let (shape, extend) = if placing.mode == ResizeMode::Repeat {
@@ -289,6 +373,11 @@ mod tests {
                 width,
                 height: width / 2.0,
             },
+            blur: 0.0,
+            is_tinted: false,
+            tint: 0,
+            default_uri: String::new(),
+            default_scale: 1.0,
         }
     }
 
@@ -313,17 +402,13 @@ mod tests {
 
     /// How wide the decoded picture is.
     fn width(view: &ImageView) -> Option<u32> {
-        let picture = view.shown.as_ref()?.result()?.ok()?;
-        Some(picture.pixels.width)
+        Some(view.picture()?.pixels.width)
     }
 
     #[test]
     fn loads_larger_images_when_needed() {
         const LOADED: [ImageEvent; 2] = [ImageEvent::Started, ImageEvent::Loaded((40, 20))];
-        let (sender, loaded) = channel();
-        let mut loader = ImageLoader::new(Arc::default(), move || {
-            let _ = sender.send(());
-        });
+        let (mut loader, loaded) = loader();
         let mut view = ImageView::default();
         assert!(is_loaded(&mut view, &mut loader, 1.0));
 
@@ -365,5 +450,92 @@ mod tests {
         });
         assert!(is_loaded(&mut view, &mut loader, 1.0));
         assert_eq!(width(&view), None);
+    }
+
+    fn loader() -> (ImageLoader, Receiver<()>) {
+        let (sender, loaded) = channel();
+        let loader = ImageLoader::new(Arc::default(), move || {
+            let _ = sender.send(());
+        });
+        (loader, loaded)
+    }
+
+    #[test]
+    fn blurs_again_for_each_size() {
+        let (mut loader, loaded) = loader();
+        let blurred = |width| Image {
+            blur: 2.0,
+            ..image("quarters.png", width)
+        };
+        let mut view = ImageView::default();
+        view.set(image("quarters.png", 20.0));
+        load(&mut view, &mut loader, &loaded, 1.0);
+        let sharp = view.shown.clone().unwrap();
+        view.set(blurred(20.0));
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);
+        assert_ne!(
+            view.picture().unwrap().pixels.data.data(),
+            sharp.result().unwrap().unwrap().pixels.data.data()
+        );
+        assert!(is_loaded(&mut view, &mut loader, 1.0));
+        view.set(blurred(10.0));
+        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(width(&view), Some(10));
+        view.set(image("quarters.png", 20.0));
+        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(view.shown.unwrap().request, sharp.request);
+    }
+
+    #[test]
+    fn tints_without_loading_again() {
+        let (mut loader, loaded) = loader();
+        let mut view = ImageView::default();
+        view.set(image("quarters.png", 20.0));
+        load(&mut view, &mut loader, &loaded, 1.0);
+        for color in [0xff01_0203, 0xff04_0506] {
+            view.set(Image {
+                is_tinted: true,
+                tint: color,
+                ..image("quarters.png", 20.0)
+            });
+            assert!(is_loaded(&mut view, &mut loader, 1.0));
+            let [_, red, green, blue] = color.to_be_bytes();
+            let pixels = &view.tinted.as_ref().unwrap().pixels;
+            assert_eq!(pixels.data.data()[..4], [red, green, blue, 255]);
+        }
+        view.set(image("quarters.png", 20.0));
+        assert!(is_loaded(&mut view, &mut loader, 1.0));
+        assert!(view.tinted.is_none());
+    }
+
+    #[test]
+    fn shows_the_default_until_the_image_is_there() {
+        let (mut loader, loaded) = loader();
+        let with_default = |name| Image {
+            default_uri: image("quarters.png", 20.0).uri,
+            ..image(name, 20.0)
+        };
+        let default_width = |view: &ImageView| width(view.default.as_ref()?);
+        let mut view = ImageView::default();
+        view.set(with_default("missing.png"));
+        // The app is only told about the image itself.
+        let events = load(&mut view, &mut loader, &loaded, 1.0);
+        assert!(
+            matches!(&events[..], [ImageEvent::Started, ImageEvent::Failed(_)]),
+            "{events:?}"
+        );
+        assert_eq!((width(&view), default_width(&view)), (None, Some(20)));
+
+        view.set(with_default("quarters.jpg"));
+        load(&mut view, &mut loader, &loaded, 1.0);
+        assert_eq!(width(&view), Some(20));
+        assert!(view.default.is_none());
+
+        view.set(Image {
+            uri: String::new(),
+            ..with_default("")
+        });
+        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);
+        assert_eq!((width(&view), default_width(&view)), (None, Some(20)));
     }
 }

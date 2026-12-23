@@ -104,7 +104,12 @@ function Images() {
     <>
       <Image source={sources} style={styles.image} />
       <Image source={sources[0]} resizeMode="contain" style={styles.image} />
-      <Image style={styles.image} />
+      <Image
+        defaultSource={sources[1]}
+        blurRadius={4}
+        tintColor="#12345678"
+        style={styles.image}
+      />
     </>
   );
 }

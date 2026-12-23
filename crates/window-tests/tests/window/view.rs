@@ -64,6 +64,19 @@ fn images() {
 }
 
 #[test]
+fn image_effects() {
+    let middles = (0..8).map(|index| (60 + index % 4 * 100, 60 + index / 4 * 100));
+    assert_screenshot_when("ImageEffects", 420, 220, |picture, scale| {
+        let to_pixel = |position: u32| (f64::from(position) * scale) as u32;
+        let pixel = |(x, y)| picture.pixel(to_pixel(x), to_pixel(y));
+        // The third is animated.
+        !picture.is_blank()
+            && middles.clone().all(|middle| pixel(middle) != [0xdd; 3])
+            && pixel((260, 60)) == [0, 0, 255]
+    });
+}
+
+#[test]
 fn tells_the_app_about_images() {
     // One square for each thing it expects.
     open("ImageEvents", 250, 50)

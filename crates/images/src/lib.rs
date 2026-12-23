@@ -2,6 +2,7 @@
 //! decoders are written in Rust, and what they can use and break is limited.
 
 mod color;
+mod effects;
 
 use std::{
     any::Any,
@@ -15,6 +16,8 @@ use image::{
     DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbaImage, metadata::Orientation,
 };
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+
+pub use effects::{blur, tint};
 
 /// The most memory a decoded image can take, which is 64 megapixels. A small file
 /// can claim to be of any size.

@@ -318,6 +318,14 @@ mod ffi {
         resize_mode: ResizeMode,
         /// Where it goes, relative to the view.
         area: Frame,
+        /// The standard deviation, in logical pixels.
+        blur: f32,
+        is_tinted: bool,
+        /// The color of all its pixels if it's tinted. Their opacity stays.
+        tint: u32,
+        /// What's shown until the image is there. Empty if there's nothing.
+        default_uri: String,
+        default_scale: f32,
     }
 
     /// How large an image is, and where in its area.

@@ -4,7 +4,7 @@
 use std::{fs, path::Path};
 
 use image::{ColorType, ImageEncoder, codecs::png::PngEncoder};
-use images::{Error, Image};
+use images::{Error, Image, blur, tint};
 use moxcms::ColorProfile;
 use peniko::{ImageAlphaType, ImageData, ImageFormat};
 
@@ -111,6 +111,63 @@ fn multiplies_colors_by_their_opacity() {
     let file = read("transparent.png");
     assert_quarters(&decode(&file, 40, 20), expected);
     assert_quarters(&decode(&file, 20, 10), expected);
+}
+
+#[test]
+fn tints_images() {
+    let image = decode(&read("transparent.png"), 40, 20);
+    let opaque = [
+        [10, 20, 30, 255],
+        [5, 10, 15, 128],
+        [0; 4],
+        [10, 20, 30, 255],
+    ];
+    assert_quarters(&tint(&image, 0xff0a_141e), opaque);
+    let half = [
+        [100, 0, 50, 128],
+        [50, 0, 25, 64],
+        [0; 4],
+        [100, 0, 50, 128],
+    ];
+    assert_quarters(&tint(&image, 0x80c8_0064), half);
+}
+
+#[test]
+fn blurs_images() {
+    let image = decode(&read("quarters.png"), 40, 20);
+    assert_quarters(&blur(&image, 1.0), QUARTERS);
+    // The edges don't fade.
+    let blurred = blur(&image, 4.0);
+    assert!(
+        blurred
+            .data
+            .data()
+            .as_chunks()
+            .0
+            .iter()
+            .all(|[_, _, _, alpha]| *alpha == 255)
+    );
+    // The colors of the quarters mix where they meet.
+    let middle = (10 * 40 + 20) * 4;
+    let [red, green, blue, _] = blurred.data.data()[middle..][..4] else {
+        unreachable!()
+    };
+    for color in [red, green, blue] {
+        assert!((100..=155).contains(&color), "{red} {green} {blue}");
+    }
+    // A small deviation changes nothing you can see.
+    let slightly = blur(&image, 0.2);
+    assert!(
+        slightly
+            .data
+            .data()
+            .iter()
+            .zip(image.data.data())
+            .all(|(blurred, sharp)| blurred.abs_diff(*sharp) <= 1)
+    );
+    for deviation in [f32::MIN_POSITIVE / 2.0, f32::INFINITY] {
+        assert_eq!(blur(&image, deviation).data.data().len(), 40 * 20 * 4);
+    }
 }
 
 fn with_profile(color: [u8; 3], profile: Vec<u8>) -> Vec<u8> {

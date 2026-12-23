@@ -6,6 +6,7 @@ import {
   AppRegistry,
   FlatList,
   Image,
+  ImageBackground,
   Pressable,
   ScrollView,
   SectionList,
@@ -572,6 +573,39 @@ function Images() {
   );
 }
 
+// Tinted, tinted with a transparent color, tinted by an animation that ends with
+// blue, and tinted and blurred. Then blurred, blurred and larger than its file, the
+// default of a missing one, and one behind a yellow box.
+function ImageEffects() {
+  const progress = useAnimatedValue(0);
+  useEffect(() => {
+    Animated.timing(progress, {toValue: 1, duration: 100, useNativeDriver: true}).start();
+  }, [progress]);
+  const tintColor = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['#ff0000', '#0000ff'],
+  });
+  return (
+    <View style={[styles.window, styles.grid]}>
+      <Image source={FADED} tintColor="#1f6feb" style={styles.image} />
+      <Image source={FADED} style={[styles.image, {tintColor: '#ff000080'}]} />
+      <Animated.Image source={LARGE} style={[styles.image, {tintColor}]} />
+      <Image source={FADED} tintColor="#1f6feb" blurRadius={4} style={styles.image} />
+      <Image source={LARGE} blurRadius={4} style={styles.image} />
+      <Image source={{uri: TINY}} blurRadius={8} style={styles.image} />
+      <Image
+        source={{uri: 'file:///missing.png'}}
+        defaultSource={SMALL}
+        resizeMode="contain"
+        style={styles.image}
+      />
+      <ImageBackground source={LARGE} style={styles.image} imageStyle={{borderRadius: 20}}>
+        <View style={[styles.tiny, {backgroundColor: '#ffff00'}]} />
+      </ImageBackground>
+    </View>
+  );
+}
+
 const EVENTS = ['onLoadStart', 'onLoad', 'onError', 'onLoadEnd'];
 
 // Green once all it expects has happened in this order, and red after anything
@@ -695,6 +729,7 @@ AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Images', () => Images);
+AppRegistry.registerComponent('ImageEffects', () => ImageEffects);
 AppRegistry.registerComponent('ImageEvents', () => ImageEvents);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);

@@ -421,13 +421,26 @@ fn picks_the_image_that_fits() {
         scale,
         resize_mode,
         area,
+        blur: 0.0,
+        is_tinted: false,
+        tint: 0xff00_0000,
+        default_uri: String::new(),
+        // React Native's, when there's no source.
+        default_scale: 3.0,
     };
     assert_eq!(
         images,
         [
             image("file:///large.png", 2.0, ResizeMode::Cover),
             image("file:///small.png", 1.0, ResizeMode::Contain),
-            image("", 1.0, ResizeMode::Cover),
+            Image {
+                blur: 4.0,
+                is_tinted: true,
+                tint: 0x7812_3456,
+                default_uri: "file:///large.png".to_owned(),
+                default_scale: 2.0,
+                ..image("", 1.0, ResizeMode::Cover)
+            },
         ]
     );
 }

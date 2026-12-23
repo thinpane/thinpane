@@ -424,12 +424,17 @@ Image toImage(const react::ShadowView& view) {
   // screen's.
   const auto source = imageState(view).getImageSource();
   const auto original = std::find(props.sources.begin(), props.sources.end(), source);
-  const auto scale = original != props.sources.end() ? original->scale : 0;
+  const auto toScale = [](react::Float scale) { return scale > 0 ? scale : 1; };
   return Image{
       .uri = rust::String::lossy(source.uri),
-      .scale = scale > 0 ? scale : 1,
+      .scale = toScale(original != props.sources.end() ? original->scale : 0),
       .resize_mode = toResizeMode(props.resizeMode),
       .area = toFrame(view.layoutMetrics.getContentFrame()),
+      .blur = props.blurRadius,
+      .is_tinted = props.tintColor.has_value() && *props.tintColor,
+      .tint = toDefaultBlack(props.tintColor.value_or(react::SharedColor{})),
+      .default_uri = rust::String::lossy(props.defaultSource.uri),
+      .default_scale = toScale(props.defaultSource.scale),
   };
 }
 
