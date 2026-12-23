@@ -27,6 +27,7 @@ struct Instance::State {
   std::unique_ptr<react::ReactInstance> react;
   WindowMetrics metrics;
   std::shared_ptr<Dimensions> dimensions;
+  std::shared_ptr<std::string> scriptUrl;
   std::shared_ptr<AnimationFrames> frames;
   std::unique_ptr<Fabric> fabric;
 };
@@ -86,6 +87,7 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
   state_->thread = std::make_shared<JsThread>();
   state_->metrics = metrics;
   state_->dimensions = std::make_shared<Dimensions>(metrics);
+  state_->scriptUrl = std::make_shared<std::string>();
   const auto& events = state_->events;
   const auto& thread = state_->thread;
 
@@ -110,12 +112,13 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
   state_->react->initializeRuntime({}, [events,
                                         jsInvoker = state_->react->createJSCallInvoker(),
                                         dimensions = state_->dimensions,
+                                        scriptUrl = state_->scriptUrl,
                                         frames = state_->frames](
                                            facebook::jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    installNativeModules(runtime, jsInvoker, dimensions);
+    installNativeModules(runtime, jsInvoker, dimensions, scriptUrl);
     frames->install(runtime);
   });
 }
@@ -132,7 +135,10 @@ Instance::~Instance() {
 void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) const {
   state_->react->loadScript(
       std::make_unique<react::JSBigStdString>(std::string(source.begin(), source.end())),
-      std::string(url));
+      std::string(url),
+      [scriptUrl = state_->scriptUrl, url = std::string(url)](facebook::jsi::Runtime&) {
+        *scriptUrl = url;
+      });
 }
 
 void Instance::start_app(rust::Str name) const {

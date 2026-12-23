@@ -10,7 +10,9 @@ const OVERRIDES = path.join(__dirname, 'overrides');
 
 // React Native's modules we replace, by their path in the package.
 const overrides = {
-  'Libraries/Utilities/Platform.android.js': 'Platform.js',
+  'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
+  // Android's sets properties that native images only have on Android.
+  'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
 };
 
 function getThinpaneConfig(projectRoot) {
@@ -20,7 +22,7 @@ function getThinpaneConfig(projectRoot) {
   const replacements = new Map(
     Object.entries(overrides).map(([original, replacement]) => [
       path.join(reactNative, original),
-      path.join(OVERRIDES, replacement),
+      path.resolve(reactNative, replacement),
     ]),
   );
 

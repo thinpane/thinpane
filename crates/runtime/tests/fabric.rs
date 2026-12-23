@@ -154,9 +154,13 @@ struct App {
 
 impl App {
     fn load() -> Self {
+        Self::load_in(WINDOW)
+    }
+
+    fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(Recorder(sender), WINDOW);
-        runtime.load_script(&BUNDLE, "app.js");
+        let runtime = Runtime::new(Recorder(sender), window);
+        runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
             events,
@@ -372,6 +376,23 @@ fn lays_out_again_when_resized() {
 #[test]
 fn sends_events_to_components() {
     App::start("App").log_until("laid out 400 wide");
+}
+
+#[test]
+fn finds_images_next_to_the_bundle() {
+    for (scale, name) in [(1.0, "square.png"), (2.0, "square@2x.png")] {
+        let mut app = App::load_in(WindowMetrics { scale, ..WINDOW });
+        app.runtime.start_app("Picture");
+        let image = format!("assets/crates/runtime/tests/app/images/{name}");
+        app.log_until(&format!("file:///app/{image} 10x10"));
+
+        let bundled = Path::new(env!("CARGO_TARGET_TMPDIR")).join(image);
+        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app/images");
+        assert_eq!(
+            fs::read(bundled).unwrap(),
+            fs::read(original.join(name)).unwrap()
+        );
+    }
 }
 
 #[test]

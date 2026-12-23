@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <mutex>
+#include <string>
 
 #include <ReactCommon/CallInvoker.h>
 #include <folly/dynamic.h>
@@ -25,10 +26,12 @@ class Dimensions {
   folly::dynamic value_;
 };
 
-// Makes the native modules available to JavaScript.
+// Makes the native modules available to JavaScript. `scriptUrl` is where the app's
+// script is from, and only used on JavaScript's thread.
 void installNativeModules(
     facebook::jsi::Runtime& runtime,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-    std::shared_ptr<const Dimensions> dimensions);
+    std::shared_ptr<const Dimensions> dimensions,
+    std::shared_ptr<const std::string> scriptUrl);
 
 } // namespace host

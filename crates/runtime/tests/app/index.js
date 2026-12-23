@@ -11,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import resolveAssetSource from 'react-native/Libraries/Image/resolveAssetSource';
 
 function App() {
   const [count, setCount] = useState(0);
@@ -93,6 +94,12 @@ function Scrolling() {
   );
 }
 
+function Picture() {
+  const {uri, width, height} = resolveAssetSource(require('./images/square.png'));
+  useEffect(() => console.log(`${uri} ${width}x${height}`), [uri, width, height]);
+  return null;
+}
+
 const styles = StyleSheet.create({
   scrolling: {flexGrow: 0, width: 100, height: 100, borderWidth: 5},
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
@@ -123,6 +130,7 @@ const styles = StyleSheet.create({
 
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
+AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);

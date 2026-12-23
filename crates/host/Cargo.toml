@@ -13,4 +13,5 @@ kurbo = "0.13.1"
 peniko = "0.6"
 runtime = { path = "../runtime" }
 text = { path = "../text" }
+url = "2.5.9"
 winit = "0.30.13"

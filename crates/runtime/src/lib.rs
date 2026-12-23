@@ -589,7 +589,8 @@ impl Runtime {
         ))
     }
 
-    /// Evaluates a script on the JavaScript thread, without waiting for it.
+    /// Evaluates a script on the JavaScript thread, without waiting for it. The
+    /// app's images are looked for next to its URL.
     pub fn load_script(&self, source: &[u8], url: &str) {
         self.0.load_script(source, url);
     }

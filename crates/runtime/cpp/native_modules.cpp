@@ -38,6 +38,23 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
   std::shared_ptr<const Dimensions> dimensions_;
 };
 
+// Images that came with the script are found next to it.
+class SourceCode final : public react::NativeSourceCodeCxxSpec<SourceCode> {
+ public:
+  SourceCode(
+      std::shared_ptr<react::CallInvoker> jsInvoker, std::shared_ptr<const std::string> scriptUrl)
+      : NativeSourceCodeCxxSpec(std::move(jsInvoker)), scriptUrl_(std::move(scriptUrl)) {}
+
+  jsi::Object getConstants(jsi::Runtime& runtime) {
+    jsi::Object constants(runtime);
+    constants.setProperty(runtime, "scriptURL", *scriptUrl_);
+    return constants;
+  }
+
+ private:
+  std::shared_ptr<const std::string> scriptUrl_;
+};
+
 } // namespace
 
 Dimensions::Dimensions(const WindowMetrics& metrics) : value_(toDynamic(metrics)) {}
@@ -55,13 +72,19 @@ folly::dynamic Dimensions::get() const {
 void installNativeModules(
     jsi::Runtime& runtime,
     std::shared_ptr<react::CallInvoker> jsInvoker,
-    std::shared_ptr<const Dimensions> dimensions) {
+    std::shared_ptr<const Dimensions> dimensions,
+    std::shared_ptr<const std::string> scriptUrl) {
   react::TurboModuleBinding::install(
       runtime,
-      [jsInvoker = std::move(jsInvoker), dimensions = std::move(dimensions)](
+      [jsInvoker = std::move(jsInvoker),
+       dimensions = std::move(dimensions),
+       scriptUrl = std::move(scriptUrl)](
           jsi::Runtime&, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
+        }
+        if (name == SourceCode::kModuleName) {
+          return std::make_shared<SourceCode>(jsInvoker, scriptUrl);
         }
         return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
       });
