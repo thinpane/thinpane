@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 
+#include <react/renderer/components/image/ImageShadowNode.h>
 #include <react/renderer/components/view/BaseViewProps.h>
 
 #include "runtime/src/lib.rs.h"
@@ -297,11 +298,36 @@ Filter toFilter(const react::FilterFunction& function) {
   return filter;
 }
 
+ResizeMode toResizeMode(react::ImageResizeMode mode) {
+  switch (mode) {
+    case react::ImageResizeMode::Cover:
+      return ResizeMode::Cover;
+    case react::ImageResizeMode::Contain:
+      return ResizeMode::Contain;
+    case react::ImageResizeMode::Stretch:
+      return ResizeMode::Stretch;
+    case react::ImageResizeMode::Center:
+      return ResizeMode::Center;
+    case react::ImageResizeMode::Repeat:
+      return ResizeMode::Repeat;
+    case react::ImageResizeMode::None:
+      return ResizeMode::None;
+  }
+}
+
+Frame toFrame(const react::Rect& rect) {
+  return {
+      .x = rect.origin.x,
+      .y = rect.origin.y,
+      .width = rect.size.width,
+      .height = rect.size.height,
+  };
+}
+
 } // namespace
 
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
-  const auto& frame = shadowView.layoutMetrics.frame;
   const auto borders = props.resolveBorderMetrics(shadowView.layoutMetrics);
   const auto& radii = borders.borderRadii;
   auto toRadius = [](const react::CornerRadii& radius) {
@@ -330,13 +356,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
   const auto& matrix = transform.matrix;
   return ViewData{
-      .frame =
-          Frame{
-              .x = frame.origin.x,
-              .y = frame.origin.y,
-              .width = frame.size.width,
-              .height = frame.size.height,
-          },
+      .frame = toFrame(shadowView.layoutMetrics.frame),
       .transform =
           Transform{
               .xx = matrix[0],
@@ -395,6 +415,22 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .bottom = props.hitSlop.bottom,
           },
       .scrolling = toScrolling(shadowView),
+  };
+}
+
+Image toImage(const react::ShadowView& view) {
+  const auto& props = static_cast<const react::ImageProps&>(*view.props);
+  // React Native picks the source that fits best, but sets its scale to the
+  // screen's.
+  using State = react::ImageShadowNode::ConcreteState;
+  const auto source = static_cast<const State&>(*view.state).getData().getImageSource();
+  const auto original = std::find(props.sources.begin(), props.sources.end(), source);
+  const auto scale = original != props.sources.end() ? original->scale : 0;
+  return Image{
+      .uri = rust::String::lossy(source.uri),
+      .scale = scale > 0 ? scale : 1,
+      .resize_mode = toResizeMode(props.resizeMode),
+      .area = toFrame(view.layoutMetrics.getContentFrame()),
   };
 }
 

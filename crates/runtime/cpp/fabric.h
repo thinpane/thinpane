@@ -52,6 +52,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void takeMutations(Transaction& transaction);
   void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
+  void setContent(Transaction& transaction, const facebook::react::ShadowView& view) const;
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
 
   void schedulerShouldRenderTransactions(

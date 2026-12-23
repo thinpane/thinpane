@@ -5,6 +5,7 @@ import {
   Animated,
   AppRegistry,
   FlatList,
+  Image,
   Pressable,
   ScrollView,
   SectionList,
@@ -543,10 +544,40 @@ function Blending() {
   );
 }
 
+const SMALL = require('./images/small.png');
+const LARGE = require('./images/large.jpg');
+const FADED = require('./images/faded.png');
+// Two by two pixels.
+const TINY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGN4YGBgsMCAwSDgwYcDCgAjXgVxCAUAPgAAAABJRU5ErkJggg==';
+
+// The first two rows show each way to resize an image that's smaller than its view
+// and one that's larger. In the last, the first has a border and padding, and the
+// last is missing.
+function Images() {
+  const modes = ['cover', 'contain', 'stretch', 'center', 'repeat', 'none'];
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {[SMALL, LARGE].map(source =>
+        modes.map(mode => (
+          <Image key={`${source} ${mode}`} source={source} resizeMode={mode} style={styles.image} />
+        )),
+      )}
+      <Image source={LARGE} style={[styles.image, styles.framed]} />
+      <Image source={LARGE} style={[styles.image, {borderRadius: 40, opacity: 0.5}]} />
+      <Image source={FADED} style={styles.image} />
+      <Image source={{uri: TINY}} style={styles.image} />
+      <Image source={SMALL} style={[styles.image, {transform: [{rotate: '30deg'}]}]} />
+      <Image source={{uri: 'file:///missing.png'}} style={styles.image} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
+  image: {width: 80, height: 80, backgroundColor: '#dddddd'},
+  framed: {borderWidth: 6, borderColor: '#404040', borderRadius: 20, padding: 4},
   // A trick that only works if transparent borders are.
   triangle: {
     borderLeftWidth: 40,
@@ -588,6 +619,7 @@ AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);

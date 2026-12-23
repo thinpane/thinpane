@@ -15,6 +15,7 @@ use winit::{
 
 use crate::{
     delegate::{FrameNeeded, HostDelegate},
+    image_loader::ImageLoader,
     input::Pointer,
     tree::ViewTree,
 };
@@ -50,6 +51,7 @@ struct OpenWindow {
     runtime: Runtime,
     metrics: WindowMetrics,
     tree: ViewTree,
+    images: ImageLoader,
     pointer: Pointer,
     /// The view that fingers on a touchpad are scrolling.
     dragged: Option<i32>,
@@ -76,10 +78,15 @@ impl App<'_> {
         renderer.resume(window.clone(), size.width, size.height, || {});
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
+        let proxy = self.proxy.clone();
         OpenWindow {
             runtime,
             metrics,
             tree: ViewTree::new(),
+            images: ImageLoader::new(move || {
+                // It fails only once the event loop is gone, when nothing is shown.
+                let _ = proxy.send_event(FrameNeeded);
+            }),
             pointer: Pointer::default(),
             dragged: None,
             renderer,
@@ -111,8 +118,9 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
-        self.renderer.set_size(physical.width, physical.height);
         let scale = self.window.scale_factor();
+        self.tree.load_images(&mut self.images, scale);
+        self.renderer.set_size(physical.width, physical.height);
         let size: LogicalSize<f64> = physical.to_logical(scale);
         self.window.pre_present_notify();
         self.renderer.render(|scene| {

@@ -1,6 +1,6 @@
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     mem,
     sync::Arc,
 };
@@ -11,7 +11,7 @@ use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
-use crate::{boxes, filter};
+use crate::{boxes, filter, image::ImageView, image_loader::ImageLoader};
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -21,6 +21,10 @@ pub struct ViewTree {
     scrollable: BTreeSet<i32>,
     /// Which were scrolled since the app was told.
     scrolled: BTreeSet<i32>,
+    /// Those whose image may have to be loaded, or is being loaded.
+    loading: HashSet<i32>,
+    /// How many physical pixels a logical one is, for images.
+    scale: f64,
 }
 
 #[derive(Default)]
@@ -28,6 +32,7 @@ struct View {
     /// Set when it's inserted. The root may not have any, and doesn't need it.
     data: Option<ViewData>,
     text: Option<Text>,
+    image: Option<ImageView>,
     parent: Option<i32>,
     children: Vec<i32>,
     /// One for each child, kept until that child or something in it changes. Those
@@ -73,6 +78,8 @@ impl ViewTree {
             views: HashMap::from([(ROOT_TAG, View::default())]),
             scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
+            loading: HashSet::new(),
+            scale: 1.0,
         }
     }
 
@@ -166,6 +173,7 @@ impl ViewTree {
             MountOperation::Delete { tag } => {
                 self.views.remove(&tag);
                 self.scrollable.remove(&tag);
+                self.loading.remove(&tag);
             }
             MountOperation::Insert {
                 tag,
@@ -194,6 +202,11 @@ impl ViewTree {
                     layout,
                 });
                 self.forget_extent(tag);
+            }
+            MountOperation::SetImage { tag, image } => {
+                let view = self.view_mut(tag);
+                view.image.get_or_insert_default().set(image);
+                self.loading.insert(tag);
             }
             MountOperation::ScrollTo { tag, offset } => {
                 self.scroll_to(tag, Vec2::new(offset.x.into(), offset.y.into()));
@@ -284,6 +297,20 @@ impl ViewTree {
             .into_iter()
             .filter_map(|tag| Some((tag, self.scroll_offset(tag)?)))
             .collect()
+    }
+
+    /// Loads the images that are missing or too small, and shows those that are
+    /// done. It has to be called before drawing.
+    pub fn load_images(&mut self, loader: &mut ImageLoader, scale: f64) {
+        if self.scale != scale {
+            self.scale = scale;
+            let images = self.views.iter().filter(|(_, view)| view.image.is_some());
+            self.loading.extend(images.map(|(tag, _)| *tag));
+        }
+        self.loading.retain(|tag| {
+            let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());
+            image.is_some_and(|image| !image.load(loader, scale))
+        });
     }
 
     fn view_mut(&mut self, tag: i32) -> &mut View {
@@ -381,7 +408,9 @@ impl ViewTree {
             if is_visible(boxes::bounds(data)) {
                 boxes::draw(data, scene, transform);
             }
-            let clips = data.clips && (view.text.is_some() || !view.children.is_empty());
+            let has_content =
+                view.text.is_some() || view.image.is_some() || !view.children.is_empty();
+            let clips = data.clips && has_content;
             let inside = boxes::inside(data);
             if !clips || is_visible(inside.rect) {
                 let visible = if clips {
@@ -390,6 +419,11 @@ impl ViewTree {
                 } else {
                     visible
                 };
+                if let Some(image) = &view.image
+                    && is_visible(image.bounds())
+                {
+                    image.draw(scene, transform, self.scale);
+                }
                 if let Some(text) = &view.text
                     && is_visible(text.bounds())
                 {

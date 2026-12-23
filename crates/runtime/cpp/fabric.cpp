@@ -1,5 +1,6 @@
 #include "fabric.h"
 
+#include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
@@ -58,6 +59,7 @@ void addUnsupported(
 std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents(
     std::shared_ptr<rust::Box<Events>> events) {
   auto components = std::make_unique<react::ComponentDescriptorProviderRegistry>();
+  components->add(react::concreteComponentDescriptorProvider<react::ImageComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>());
   components->add(react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>());
@@ -226,7 +228,7 @@ void Fabric::takeMutations(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
-        setText(transaction, newView);
+        setContent(transaction, newView);
         mount(newView);
         break;
       case react::ShadowViewMutation::Remove:
@@ -234,7 +236,7 @@ void Fabric::takeMutations(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
-        setText(transaction, newView);
+        setContent(transaction, newView);
         mount(newView);
         if (isScrollView(newView)) {
           const auto& offset = scrollViewProps(newView).contentOffset;
@@ -393,10 +395,15 @@ void Fabric::touch(const Touch& touch) {
   }
 }
 
-void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
-  if (view.componentHandle != react::ParagraphShadowNode::Handle()) {
-    return;
+void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
+  if (view.componentHandle == react::ParagraphShadowNode::Handle()) {
+    setText(transaction, view);
+  } else if (view.componentHandle == react::ImageShadowNode::Handle()) {
+    transaction.set_image(view.tag, toImage(view));
   }
+}
+
+void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
   const auto& paragraph =
       static_cast<const react::ParagraphShadowNode::ConcreteState&>(*view.state).getData();
   const auto& origin = view.layoutMetrics.getContentFrame().origin;

@@ -48,9 +48,20 @@ fn open_scaled(name: &str, width: i32, height: i32, scale: f64) -> App {
 /// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
 #[track_caller]
 fn assert_screenshot(name: &str, width: i32, height: i32) {
+    assert_screenshot_when(name, width, height, |picture, _| !picture.is_blank());
+}
+
+/// Does the same once a picture meets a condition, which also gets the scale.
+#[track_caller]
+fn assert_screenshot_when(
+    name: &str,
+    width: i32,
+    height: i32,
+    is_ready: impl Fn(&Picture, f64) -> bool,
+) {
     for (scale, suffix) in [(1.0, ""), (1.5, "@1.5x"), (2.0, "@2x")] {
         let picture =
-            open_scaled(name, width, height, scale).wait_for(|picture| !picture.is_blank());
+            open_scaled(name, width, height, scale).wait_for(|picture| is_ready(picture, scale));
         assert_picture(&format!("{name}{suffix}"), &picture);
     }
 }

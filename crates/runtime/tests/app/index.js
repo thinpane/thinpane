@@ -3,6 +3,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {
   AppRegistry,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -94,6 +95,20 @@ function Scrolling() {
   );
 }
 
+function Images() {
+  const sources = [
+    {uri: 'file:///small.png', width: 10, height: 10},
+    {uri: 'file:///large.png', width: 50, height: 50, scale: 2},
+  ];
+  return (
+    <>
+      <Image source={sources} style={styles.image} />
+      <Image source={sources[0]} resizeMode="contain" style={styles.image} />
+      <Image style={styles.image} />
+    </>
+  );
+}
+
 function Picture() {
   const {uri, width, height} = resolveAssetSource(require('./images/square.png'));
   useEffect(() => console.log(`${uri} ${width}x${height}`), [uri, width, height]);
@@ -101,6 +116,7 @@ function Picture() {
 }
 
 const styles = StyleSheet.create({
+  image: {width: 100, height: 100, borderWidth: 1, padding: 2},
   scrolling: {flexGrow: 0, width: 100, height: 100, borderWidth: 5},
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
   box: {
@@ -130,6 +146,7 @@ const styles = StyleSheet.create({
 
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
+AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);

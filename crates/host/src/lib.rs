@@ -4,6 +4,8 @@ mod boxes;
 mod delegate;
 mod filter;
 mod gradient;
+mod image;
+mod image_loader;
 mod input;
 mod tree;
 mod window;

@@ -11,9 +11,9 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
-    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, JsError, Length,
-    Offset, Outline, PointerEvents, RadialSize, Repeat, Scrolling, StackFrame, Touch, TouchPhase,
-    Transform, ViewData, WindowMetrics,
+    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, Image, JsError,
+    Length, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame,
+    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -308,6 +308,34 @@ mod ffi {
         PlusLighter,
     }
 
+    /// What an `Image` shows.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Image {
+        /// Empty if there's none.
+        uri: String,
+        /// How many of its pixels are a logical pixel at its own size.
+        scale: f32,
+        resize_mode: ResizeMode,
+        /// Where it goes, relative to the view.
+        area: Frame,
+    }
+
+    /// How large an image is, and where in its area.
+    #[derive(Debug, Clone, Copy, Hash)]
+    enum ResizeMode {
+        /// Fills the area, and is cut off where it's too long.
+        Cover,
+        /// As large as fits.
+        Contain,
+        Stretch,
+        /// Its own size, or as large as fits.
+        Center,
+        /// Its own size or as large as fits, repeated from the top left.
+        Repeat,
+        /// Its own size, from the top left.
+        None,
+    }
+
     /// When the user moves the content of a `ScrollView` directly.
     #[derive(Debug, Clone, Copy)]
     enum DragPhase {
@@ -391,6 +419,7 @@ mod ffi {
         fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset);
         fn scroll_to_end(self: &mut Transaction, tag: i32);
         fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
+        fn set_image(self: &mut Transaction, tag: i32, image: Image);
 
         type TextContext;
         fn new_text_context() -> Box<TextContext>;
@@ -477,6 +506,11 @@ pub enum MountOperation {
         y: f32,
         layout: Arc<TextLayout>,
     },
+    /// Follows `Insert` and `Update` for an `Image`.
+    SetImage {
+        tag: i32,
+        image: Image,
+    },
     /// Scrolls a view that the app can have deleted meanwhile. This and the next
     /// come last in a transaction.
     ScrollTo {
@@ -537,6 +571,10 @@ impl Transaction {
             y,
             layout: layout.0.clone(),
         });
+    }
+
+    fn set_image(&mut self, tag: i32, image: Image) {
+        self.0.push(MountOperation::SetImage { tag, image });
     }
 }
 

@@ -3,6 +3,7 @@
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <ReactCommon/TurboModuleBinding.h>
 #include <jsi/JSIDynamic.h>
+#include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
 #include "runtime/src/lib.rs.h"
@@ -36,6 +37,47 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
 
  private:
   std::shared_ptr<const Dimensions> dimensions_;
+};
+
+// What `Image` has besides the component. It can't be loaded without this.
+class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader> {
+ public:
+  explicit ImageLoader(std::shared_ptr<react::CallInvoker> jsInvoker)
+      : NativeImageLoaderIOSCxxSpec(std::move(jsInvoker)) {}
+
+  jsi::Object getConstants(jsi::Runtime& runtime) {
+    return jsi::Object(runtime);
+  }
+
+  react::AsyncPromise<std::vector<double>> getSize(jsi::Runtime& runtime, const std::string&) {
+    return unsupported<std::vector<double>>(runtime, "Image.getSize");
+  }
+
+  react::AsyncPromise<jsi::Object> getSizeWithHeaders(
+      jsi::Runtime& runtime, const std::string&, jsi::Object) {
+    return unsupported<jsi::Object>(runtime, "Image.getSizeWithHeaders");
+  }
+
+  react::AsyncPromise<bool> prefetchImage(jsi::Runtime& runtime, const std::string&) {
+    return unsupported<bool>(runtime, "Image.prefetch");
+  }
+
+  react::AsyncPromise<bool> prefetchImageWithMetadata(
+      jsi::Runtime& runtime, const std::string&, const std::string&, double) {
+    return unsupported<bool>(runtime, "Image.prefetchWithMetadata");
+  }
+
+  react::AsyncPromise<jsi::Object> queryCache(jsi::Runtime& runtime, const jsi::Array&) {
+    return unsupported<jsi::Object>(runtime, "Image.queryCache");
+  }
+
+ private:
+  template <typename T>
+  react::AsyncPromise<T> unsupported(jsi::Runtime& runtime, const std::string& name) {
+    react::AsyncPromise<T> promise(runtime, jsInvoker_);
+    promise.reject(react::Error(name + " isn't supported yet."));
+    return promise;
+  }
 };
 
 // Images that came with the script are found next to it.
@@ -82,6 +124,9 @@ void installNativeModules(
           jsi::Runtime&, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
+        }
+        if (name == ImageLoader::kModuleName) {
+          return std::make_shared<ImageLoader>(jsInvoker);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

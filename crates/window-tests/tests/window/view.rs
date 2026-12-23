@@ -1,6 +1,6 @@
 //! Checks how views are drawn.
 
-use crate::{assert_screenshot, open};
+use crate::{assert_screenshot, assert_screenshot_when, open};
 
 #[test]
 fn stacking() {
@@ -50,6 +50,17 @@ fn filters() {
 #[test]
 fn lists() {
     assert_screenshot("Lists", 740, 240);
+}
+
+#[test]
+fn images() {
+    // All but the last are loaded once their middle isn't the background any more.
+    let middles = (0..17).map(|index| (60 + index % 6 * 100, 60 + index / 6 * 100));
+    assert_screenshot_when("Images", 620, 320, |picture, scale| {
+        let to_pixel = |position: u32| (f64::from(position) * scale) as u32;
+        let is_loaded = |(x, y)| picture.pixel(to_pixel(x), to_pixel(y)) != [0xdd; 3];
+        !picture.is_blank() && middles.clone().all(is_loaded)
+    });
 }
 
 #[test]

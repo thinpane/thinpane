@@ -12,9 +12,9 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, JsError, LogLevel,
-    MountOperation, Offset, PointerEvents, ROOT_TAG, Runtime, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics,
+    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, Image, JsError, LogLevel,
+    MountOperation, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase,
+    Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -67,6 +67,7 @@ struct Text {
 struct Node {
     view: Option<ViewData>,
     text: Option<Text>,
+    image: Option<Image>,
     parent: Option<i32>,
     children: Vec<i32>,
 }
@@ -117,6 +118,9 @@ impl Tree {
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
             MountOperation::ScrollTo { .. } | MountOperation::ScrollToEnd { .. } => {
                 self.scrolls.push(operation.clone());
+            }
+            MountOperation::SetImage { tag, image } => {
+                self.node(*tag).image = Some(image.clone());
             }
             MountOperation::SetText { tag, x, y, layout } => {
                 self.node(*tag).text = Some(Text {
@@ -393,6 +397,35 @@ fn finds_images_next_to_the_bundle() {
             fs::read(original.join(name)).unwrap()
         );
     }
+}
+
+#[test]
+fn picks_the_image_that_fits() {
+    let mut app = App::start("Images");
+    app.update_until(is_mounted);
+    let images: Vec<_> = (0..3)
+        .map(|index| app.tree.nodes[&app.tree.tag(index)].image.clone().unwrap())
+        .collect();
+    let area = Frame {
+        x: 3.0,
+        y: 3.0,
+        width: 94.0,
+        height: 94.0,
+    };
+    let image = |uri: &str, scale, resize_mode| Image {
+        uri: uri.to_owned(),
+        scale,
+        resize_mode,
+        area,
+    };
+    assert_eq!(
+        images,
+        [
+            image("file:///large.png", 2.0, ResizeMode::Cover),
+            image("file:///small.png", 1.0, ResizeMode::Contain),
+            image("", 1.0, ResizeMode::Cover),
+        ]
+    );
 }
 
 #[test]

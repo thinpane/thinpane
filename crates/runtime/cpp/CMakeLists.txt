@@ -57,6 +57,7 @@ set(react_common_directories
   react/renderer/attributedstring
   react/renderer/bridging
   react/renderer/componentregistry
+  react/renderer/components/image
   react/renderer/components/legacyviewmanagerinterop
   react/renderer/components/root
   react/renderer/components/scrollview
@@ -69,6 +70,7 @@ set(react_common_directories
   react/renderer/debug
   react/renderer/dom
   react/renderer/graphics
+  react/renderer/imagemanager
   react/renderer/leakchecker
   react/renderer/mapbuffer
   react/renderer/mounting
@@ -114,6 +116,7 @@ target_link_libraries(host PRIVATE
   hermesvm_a
   react_nativemodule_defaults
   react_renderer_scheduler
+  rrc_image
   rrc_root
   rrc_text
   rrc_unimplementedview
