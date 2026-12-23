@@ -81,6 +81,11 @@ pub fn inside(data: &ViewData) -> NonUniformRoundedRect {
     inset(&frame(data), &data.border_widths)
 }
 
+/// Everywhere a view can be touched, and maybe a bit more at its corners.
+pub fn touchable(data: &ViewData) -> Rect {
+    grow(size(data).to_rect(), &data.hit_slop)
+}
+
 /// Whether a view can be touched at a point: where it's drawn, or in a larger
 /// area if it says so.
 pub fn is_touchable(data: &ViewData, point: Point) -> bool {
@@ -91,10 +96,7 @@ pub fn is_touchable(data: &ViewData, point: Point) -> bool {
         right: -slop.right,
         bottom: -slop.bottom,
     };
-    // Most views aren't anywhere near, which is much faster to tell without the
-    // corners.
-    grow(size(data).to_rect(), slop).contains(point)
-        && inset(&frame(data), &outwards).contains(point)
+    inset(&frame(data), &outwards).contains(point)
 }
 
 fn grow(rect: Rect, edges: &Edges) -> Rect {

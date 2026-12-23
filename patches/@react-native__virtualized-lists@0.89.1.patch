@@ -1,71 +1,102 @@
 diff --git a/Lists/VirtualizedList.js b/Lists/VirtualizedList.js
-index 08727836f11f5622f13a57e0a5d1060b1376a0c3..476943b2925f5640aae7d6887e097f6befbead48 100644
+index 08727836f11f5622f13a57e0a5d1060b1376a0c3..2d96db93df63f5eff0204c5832e583d10431fb20 100644
 --- a/Lists/VirtualizedList.js
 +++ b/Lists/VirtualizedList.js
-@@ -995,7 +995,8 @@ class VirtualizedList extends StateSafePureComponent<
+@@ -995,8 +995,12 @@ class VirtualizedList extends StateSafePureComponent<
        const key = VirtualizedList._keyExtractor(item, ii, this.props);
  
        this._indicesToKeys.set(ii, key);
 -      if (stickyIndicesFromProps?.has(ii + stickyOffset)) {
-+      const isSticky = stickyIndicesFromProps?.has(ii + stickyOffset) === true;
-+      if (isSticky) {
++      const isStickyHeader =
++        stickyIndicesFromProps?.has(ii + stickyOffset) === true;
++      if (isStickyHeader) {
          stickyHeaderIndices.push(cells.length);
++      } else {
++        this._stickyHeaderKeysLaidOutByWrapper.delete(key);
        }
  
-@@ -1021,9 +1022,15 @@ class VirtualizedList extends StateSafePureComponent<
-             this._cellRefs[key] = ref;
-           }}
-           renderItem={renderItem}
--          {...(shouldListenForLayout && {
--            onCellLayout: this._onCellLayout,
--          })}
-+          {...(shouldListenForLayout &&
-+            (isSticky
-+              ? {
-+                  // `ScrollViewStickyHeader` takes this over, because it knows
-+                  // where the cell is in the list.
-+                  onLayout: (e: LayoutChangeEvent) =>
-+                    this._onCellLayout(e, key, ii),
-+                }
-+              : {onCellLayout: this._onCellLayout}))}
+       const shouldListenForLayout =
+@@ -1024,6 +1028,14 @@ class VirtualizedList extends StateSafePureComponent<
+           {...(shouldListenForLayout && {
+             onCellLayout: this._onCellLayout,
+           })}
++          // `ScrollViewStickyHeader` calls this with the layout of its wrapper,
++          // which is relative to the list content.
++          onLayout={
++            shouldListenForLayout && isStickyHeader
++              ? (event: LayoutChangeEvent) =>
++                  this._onStickyHeaderCellLayout(event, key, ii)
++              : undefined
++          }
          />,
        );
        prevCellKey = key;
+@@ -1514,6 +1526,8 @@ class VirtualizedList extends StateSafePureComponent<
+   _scrollRef: ?React.ElementRef<typeof ScrollView> = null;
+   _sentStartForContentLength = 0;
+   _sentEndForContentLength = 0;
++  // Sticky header cells whose position comes from their sticky wrapper.
++  _stickyHeaderKeysLaidOutByWrapper: Set<string> = new Set();
+   _updateCellsToRenderTimeoutID: ?ReturnType<typeof setTimeout> = null;
+   _viewabilityTuples: Array<ViewabilityHelperCallbackTuple> = [];
+ 
+@@ -1576,6 +1590,28 @@ class VirtualizedList extends StateSafePureComponent<
+     cellKey: string,
+     cellIndex: number,
+   ): void => {
++    // A sticky header cell measures itself relative to its sticky wrapper, so
++    // prefer the wrapper's layout once it has been reported.
++    if (this._stickyHeaderKeysLaidOutByWrapper.has(cellKey)) {
++      return;
++    }
++    this._handleCellLayout(e, cellKey, cellIndex);
++  };
++
++  _onStickyHeaderCellLayout = (
++    e: LayoutChangeEvent,
++    cellKey: string,
++    cellIndex: number,
++  ): void => {
++    this._stickyHeaderKeysLaidOutByWrapper.add(cellKey);
++    this._handleCellLayout(e, cellKey, cellIndex);
++  };
++
++  _handleCellLayout(
++    e: LayoutChangeEvent,
++    cellKey: string,
++    cellIndex: number,
++  ): void {
+     const layoutHasChanged = this._listMetrics.notifyCellLayout({
+       cellIndex,
+       cellKey,
+@@ -1591,7 +1627,7 @@ class VirtualizedList extends StateSafePureComponent<
+     this._computeBlankness();
+     this._updateViewableItems(this.props, this.state.cellsAroundViewport);
+     this._notifyCrossOrientationChildren();
+-  };
++  }
+ 
+   _onCellFocusCapture = (cellKey: string) => {
+     this._lastFocusedCellKey = cellKey;
+@@ -1605,6 +1641,7 @@ class VirtualizedList extends StateSafePureComponent<
+ 
+   _onCellUnmount = (cellKey: string) => {
+     delete this._cellRefs[cellKey];
++    this._stickyHeaderKeysLaidOutByWrapper.delete(cellKey);
+     this._listMetrics.notifyCellUnmounted(cellKey);
+   };
+ 
 diff --git a/Lists/VirtualizedListCellRenderer.js b/Lists/VirtualizedListCellRenderer.js
-index 35573a9d703cd3069a91007c16bdd05f8fa89ec5..fd89299fe0b2fe4644f4d6df3f53be8339b9c51b 100644
+index 35573a9d703cd3069a91007c16bdd05f8fa89ec5..25b69201d0f2c9342565712b52d2e99e7e7ee195 100644
 --- a/Lists/VirtualizedListCellRenderer.js
 +++ b/Lists/VirtualizedListCellRenderer.js
-@@ -39,6 +39,7 @@ export type Props<ItemT> = {
-     cellKey: string,
+@@ -40,6 +40,9 @@ export type Props<ItemT> = {
      index: number,
    ) => void,
-+  onLayout?: (event: LayoutChangeEvent) => void,
    onCellFocusCapture?: (cellKey: string) => void,
++  // Not used by CellRenderer. A sticky header wrapper reads it from the cell
++  // element and calls it with the wrapper's layout.
++  onLayout?: (event: LayoutChangeEvent) => void,
    onUnmount: (cellKey: string) => void,
    onUpdateSeparators: (
-@@ -184,6 +185,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
-       index,
-       inversionStyle,
-       onCellLayout,
-+      onLayout = onCellLayout && this._onLayout,
-       renderItem,
-     } = this.props;
-     const element = this._renderElement(
-@@ -215,7 +217,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
-       <View
-         style={cellStyle}
-         onFocusCapture={this._onCellFocusCapture}
--        {...(onCellLayout && {onLayout: this._onLayout})}>
-+        {...(onLayout && {onLayout})}>
-         {element}
-         {itemSeparator}
-       </View>
-@@ -226,7 +228,7 @@ export default class CellRenderer<ItemT> extends React.PureComponent<
-         item={item}
-         style={cellStyle}
-         onFocusCapture={this._onCellFocusCapture}
--        {...(onCellLayout && {onLayout: this._onLayout})}>
-+        {...(onLayout && {onLayout})}>
-         {element}
-         {itemSeparator}
-       </CellRendererComponent>
+     cellKeys: Array<?string>,

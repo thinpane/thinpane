@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::{BTreeSet, HashMap},
     mem,
     sync::Arc,
@@ -29,8 +30,20 @@ struct View {
     text: Option<Text>,
     parent: Option<i32>,
     children: Vec<i32>,
+    /// One for each child, kept until that child or something in it changes. Those
+    /// out of view are skipped by looking at nothing else.
+    extents: Vec<Cell<Option<Extent>>>,
     /// How far its content moved up and to the left.
     scroll: Vec2,
+}
+
+/// What a view and its children cover.
+#[derive(Clone, Copy)]
+struct Extent {
+    /// Everything that drawing them can touch.
+    drawn: Rect,
+    /// Where they can be touched.
+    touchable: Rect,
 }
 
 struct Text {
@@ -93,9 +106,12 @@ impl ViewTree {
             }
         };
         let content = self.views.get(view.children.first()?)?;
-        let items: Vec<_> = self
-            .mounted(content.children.get(from..)?)
-            .map(|(tag, _, data)| {
+        let items: Vec<_> = content
+            .children
+            .get(from..)?
+            .iter()
+            .map(|&tag| {
+                let (_, data) = self.mounted(tag);
                 let start = Vec2::new(data.frame.x.into(), data.frame.y.into());
                 (tag, start, along(start + size(data).to_vec2()))
             })
@@ -157,13 +173,19 @@ impl ViewTree {
                 index,
                 view,
             } => {
-                self.view_mut(parent).children.insert(index, tag);
+                let around = self.view_mut(parent);
+                around.children.insert(index, tag);
+                around.extents.insert(index, Cell::default());
                 self.view_mut(tag).parent = Some(parent);
+                self.forget_extent(parent);
                 self.update(tag, view);
             }
             MountOperation::Remove { parent, index, .. } => {
-                let tag = self.view_mut(parent).children.remove(index);
+                let around = self.view_mut(parent);
+                let tag = around.children.remove(index);
+                around.extents.remove(index);
                 self.view_mut(tag).parent = None;
+                self.forget_extent(parent);
             }
             MountOperation::Update { tag, view } => self.update(tag, view),
             MountOperation::SetText { tag, x, y, layout } => {
@@ -171,6 +193,7 @@ impl ViewTree {
                     origin: Vec2::new(x.into(), y.into()),
                     layout,
                 });
+                self.forget_extent(tag);
             }
             MountOperation::ScrollTo { tag, offset } => {
                 self.scroll_to(tag, Vec2::new(offset.x.into(), offset.y.into()));
@@ -198,6 +221,7 @@ impl ViewTree {
         // that can't any more may have to scroll back.
         let scrolls = x > 0.0 || y > 0.0 || data.scrolling.keeps_from >= 0;
         self.view_mut(tag).data = Some(data);
+        self.forget_extent(tag);
         if scrolls {
             self.scrollable.insert(tag);
         }
@@ -216,6 +240,7 @@ impl ViewTree {
         let to = Vec2::new(offset.x.clamp(0.0, range.x), offset.y.clamp(0.0, range.y));
         let moved = mem::replace(&mut self.view_mut(tag).scroll, to) != to;
         if moved {
+            self.forget_extent(tag);
             self.scrolled.insert(tag);
         }
         moved
@@ -267,32 +292,51 @@ impl ViewTree {
             .expect("Fabric creates views before it uses them")
     }
 
-    /// Views in the tree, with their data.
-    fn mounted(&self, tags: &[i32]) -> impl DoubleEndedIterator<Item = (i32, &View, &ViewData)> {
-        tags.iter().map(|tag| {
-            let view = &self.views[tag];
-            let data = view.data.as_ref().expect("views have data once inserted");
-            (*tag, view, data)
-        })
+    /// Has to be called when a view changes. Those around it depend on it.
+    fn forget_extent(&mut self, mut tag: i32) {
+        while let Some(parent) = self.views[&tag].parent {
+            let view = &self.views[&parent];
+            let index = view.children.iter().position(|child| *child == tag);
+            let index = index.expect("parents have their children");
+            // Without one, none of those around it used it.
+            if view.extents[index].take().is_none() {
+                return;
+            }
+            tag = parent;
+        }
+    }
+
+    /// A view in the tree, with its data.
+    fn mounted(&self, tag: i32) -> (&View, &ViewData) {
+        let view = &self.views[&tag];
+        let data = view.data.as_ref();
+        (view, data.expect("views have data once inserted"))
     }
 
     /// Draws the views, from back to front. `size` is the window's in logical
     /// pixels, and `transform` turns those into physical pixels.
     pub fn draw(&self, scene: &mut impl PaintScene, size: Size, transform: Affine) {
         let window = transform.transform_rect_bbox(size.to_rect());
-        self.draw_all(&self.views[&ROOT_TAG].children, scene, window, transform);
+        self.draw_children(&self.views[&ROOT_TAG], scene, window, transform);
     }
 
     /// `visible` is the part of the window that isn't cut off, in physical
     /// pixels.
-    fn draw_all(
+    fn draw_children(
         &self,
-        tags: &[i32],
+        parent: &View,
         scene: &mut impl PaintScene,
         visible: Rect,
         transform: Affine,
     ) {
-        for (_, view, data) in self.mounted(tags) {
+        let transform = scrolled(transform, parent.scroll);
+        // With room for the smooth edges of shapes.
+        let is_visible = |extent: &Extent| {
+            let drawn = extent.drawn.inflate(1.0, 1.0);
+            transform.transform_rect_bbox(drawn).overlaps(visible)
+        };
+        for (tag, _) in self.children(parent, is_visible) {
+            let (view, data) = self.mounted(tag);
             if data.hidden || data.opacity <= 0.0 {
                 continue;
             }
@@ -305,8 +349,7 @@ impl ViewTree {
                 || !data.filters.is_empty();
             let mut visible = visible;
             if is_group {
-                // Room for the smooth edges of shapes.
-                let bounds = self.bounds(view, data).inflate(1.0, 1.0);
+                let bounds = self.extent(view, data).drawn.inflate(1.0, 1.0);
                 let reach = filter::reach(data);
                 let bounds_after = grow(bounds, reach);
                 let area = transform.transform_rect_bbox(bounds_after);
@@ -353,12 +396,7 @@ impl ViewTree {
                     text.layout
                         .draw(scene, transform * Affine::translate(text.origin));
                 }
-                self.draw_all(
-                    &view.children,
-                    scene,
-                    visible,
-                    scrolled(transform, view.scroll),
-                );
+                self.draw_children(view, scene, visible, transform);
                 if clips {
                     scene.pop_layer();
                 }
@@ -369,32 +407,69 @@ impl ViewTree {
         }
     }
 
-    /// Everything that drawing a view and its children can touch before its own
-    /// filters, in its coordinates.
-    fn bounds(&self, view: &View, data: &ViewData) -> Rect {
-        let mut bounds = boxes::bounds(data);
-        if data.clips {
-            return bounds;
+    /// What a view and its children cover in its coordinates, before its own
+    /// filters.
+    fn extent(&self, view: &View, data: &ViewData) -> Extent {
+        // Children can be touched where the view itself can't.
+        let mut extent = Extent {
+            drawn: boxes::bounds(data),
+            touchable: boxes::touchable(data).union(size(data).to_rect()),
+        };
+        if !data.clips {
+            if let Some(text) = &view.text {
+                extent.drawn = extent.drawn.union(text.bounds());
+            }
+            for (_, child) in self.children(view, |_| true) {
+                extent.drawn = extent.drawn.union(child.drawn - view.scroll);
+                extent.touchable = extent.touchable.union(child.touchable - view.scroll);
+            }
         }
-        if let Some(text) = &view.text {
-            bounds = bounds.union(text.bounds());
-        }
-        for (_, child, data) in self.mounted(&view.children) {
-            let child = grow(self.bounds(child, data), filter::reach(data));
-            bounds = bounds.union(placement(data).transform_rect_bbox(child));
-        }
-        bounds
+        extent
+    }
+
+    /// A view's children that pass a check, and what they cover in the coordinates
+    /// of its content.
+    fn children(
+        &self,
+        view: &View,
+        check: impl Fn(&Extent) -> bool,
+    ) -> impl DoubleEndedIterator<Item = (i32, Extent)> {
+        let children = view.children.iter().zip(&view.extents);
+        children.filter_map(move |(tag, extent)| {
+            let extent = extent.get().unwrap_or_else(|| {
+                let (view, data) = self.mounted(*tag);
+                let inside = self.extent(view, data);
+                let placement = placement(data);
+                let drawn = grow(inside.drawn, filter::reach(data));
+                let new = Extent {
+                    drawn: placement.transform_rect_bbox(drawn),
+                    touchable: placement.transform_rect_bbox(inside.touchable),
+                };
+                extent.set(Some(new));
+                new
+            });
+            check(&extent).then_some((*tag, extent))
+        })
     }
 
     /// The frontmost view that can be touched at a point in the window.
     pub fn hit_test(&self, point: Point) -> Option<Target> {
-        self.hit_test_all(&self.views[&ROOT_TAG].children, point, Affine::IDENTITY)
+        self.hit_test_children(&self.views[&ROOT_TAG], point, Affine::IDENTITY)
     }
 
-    /// `from_window` is from the window's coordinates to those of the views'
-    /// parent.
-    fn hit_test_all(&self, tags: &[i32], point: Point, from_window: Affine) -> Option<Target> {
-        self.mounted(tags).rev().find_map(|(tag, view, data)| {
+    /// `from_window` is from the window's coordinates to the parent's.
+    fn hit_test_children(
+        &self,
+        parent: &View,
+        point: Point,
+        from_window: Affine,
+    ) -> Option<Target> {
+        let from_window = Affine::translate(parent.scroll) * from_window;
+        let in_content = from_window * point;
+        // With room for rounding errors.
+        let is_near = |extent: &Extent| extent.touchable.inflate(1.0, 1.0).contains(in_content);
+        self.children(parent, is_near).rev().find_map(|(tag, _)| {
+            let (view, data) = self.mounted(tag);
             let placement = placement(data);
             // A view scaled down to nothing can't be touched, or converted to.
             if data.hidden || placement.determinant() == 0.0 {
@@ -411,10 +486,7 @@ impl ViewTree {
             // Children can be outside of their parent, unless it cuts them off.
             let is_visible = !data.clips || boxes::inside(data).contains(local);
             let child = (children && is_visible)
-                .then(|| {
-                    let from_window = Affine::translate(view.scroll) * from_window;
-                    self.hit_test_all(&view.children, point, from_window)
-                })
+                .then(|| self.hit_test_children(view, point, from_window))
                 .flatten();
             child.or_else(|| {
                 (itself && boxes::is_touchable(data, local)).then_some(Target { tag, from_window })
@@ -602,6 +674,7 @@ mod tests {
     }
 
     fn data(tree: &mut ViewTree, tag: i32) -> &mut ViewData {
+        tree.forget_extent(tag);
         tree.view_mut(tag).data.as_mut().unwrap()
     }
 
@@ -646,6 +719,39 @@ mod tests {
         data(&mut tree, 2).hit_slop.left = 6.0;
         assert_eq!(hit(&tree, 5.0, 45.0), Some(2));
         assert_eq!(hit(&tree, 3.0, 45.0), None);
+    }
+
+    #[test]
+    fn notices_what_changed_inside() {
+        let mut tree = family();
+        insert(&mut tree, 8, 6, 0, view(0.0, 0.0, 10.0, 10.0));
+        let far = |tree: &ViewTree| (hit(tree, 190.0, 95.0), drawn(tree).len());
+        let before = far(&tree);
+        assert_eq!(before.0, None);
+
+        // Far outside of all those around it.
+        let moved = MountOperation::Update {
+            tag: 8,
+            view: view(155.0, 80.0, 10.0, 10.0),
+        };
+        tree.apply(vec![moved]);
+        assert_eq!(far(&tree), (Some(8), before.1));
+        // One further in, scrolled to just above its parent.
+        insert(&mut tree, 10, 8, 0, view(0.0, 285.0, 10.0, 10.0));
+        assert_eq!(far(&tree), (Some(8), before.1));
+        data(&mut tree, 8).scrolling.range = Offset { x: 0.0, y: 300.0 };
+        assert_eq!(far(&tree), (Some(8), before.1));
+        tree.scroll_to(8, Vec2::new(0.0, 300.0));
+        assert_eq!(hit(&tree, 190.0, 80.0), Some(10));
+        assert_eq!(drawn(&tree).len(), before.1 + 1);
+
+        let removed = MountOperation::Remove {
+            tag: 8,
+            parent: 6,
+            index: 0,
+        };
+        tree.apply(vec![removed]);
+        assert_eq!(far(&tree).0, None);
     }
 
     #[test]
