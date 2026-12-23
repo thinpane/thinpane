@@ -1,5 +1,5 @@
 //! Measures how fast a chat is drawn while it scrolls, in an invisible window,
-//! and how well a list keeps up.
+//! how well lists keep up, and how much memory photos take.
 //! Run it with `cargo bench`.
 
 #[cfg(target_os = "linux")]
@@ -18,11 +18,13 @@ mod linux {
         time::{Duration, Instant},
     };
 
+    use image::{Rgb, RgbImage};
     use test_compositor::{App, Picture};
 
     pub fn main() {
         let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames.js");
         test_bundle::bundle("crates/window-tests/benches/app/index.js", &bundle);
+        save_photo(&bundle.with_file_name("photo.jpg"));
         let open = |app: &str, (width, height)| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
             command.arg(&bundle).arg(app);
@@ -61,6 +63,9 @@ mod linux {
             ("List", small, SLOW),
             ("List", small, FAST),
             ("List", small, FASTEST),
+            ("Photos", small, SLOW),
+            ("Photos", small, FAST),
+            ("Photos", small, FASTEST),
             ("Turning", small, 0.0),
         ] {
             let mut window = open(app, size);
@@ -82,13 +87,16 @@ mod linux {
         }
 
         // Down it waits for rows that haven't been measured, and up it has to
-        // show again those that were removed.
+        // show again those that were removed. Photos also have to be decoded.
         println!(
             "\n{:32}{:>8}{:>8}{:>8}",
-            "How a list keeps up", "blank", "worst", "stopped"
+            "How lists keep up", "blank", "worst", "stopped"
         );
-        for speed in [SLOW, FAST, FASTEST] {
-            let mut window = open("List", small);
+        for (app, speed) in ["List", "Photos"]
+            .into_iter()
+            .flat_map(|app| [SLOW, FAST, FASTEST].map(|speed| (app, speed)))
+        {
+            let mut window = open(app, small);
             window.move_mouse(100, 100);
             for (direction, speed) in [("down", speed), ("up", -speed)] {
                 let mut blank = Vec::new();
@@ -107,13 +115,49 @@ mod linux {
                 let frames = blank.len() as f64;
                 println!(
                     "{:32}{:>7.1}%{:>7.1}%{:>7.1}%",
-                    format!("{} px {direction}", speed.abs()),
+                    format!("{app}, {} px {direction}", speed.abs()),
                     blank.iter().sum::<f64>() / frames * 100.0,
                     blank.iter().copied().fold(0.0, f64::max) * 100.0,
                     f64::from(stopped) / frames * 100.0,
                 );
             }
         }
+
+        println!("\n{:32}{:>8}{:>8}", "Memory of photos", "MB", "GPU MB");
+        let mut window = open("PhotosOnPress", small);
+        let report = |moment: &str, window: &mut App| {
+            let measured = window.measure(Duration::from_secs(1), 60, |_| {});
+            println!(
+                "{moment:32}{:>8}{:>8}",
+                measured.memory_mb, measured.gpu_memory_mb
+            );
+        };
+        report("Before", &mut window);
+        for _ in 0..3 {
+            window.click(100, 100);
+            window.measure(Duration::from_secs(4), 60, |window| {
+                window.swipe(0.0, FAST);
+            });
+            report("Scrolled", &mut window);
+            window.click(100, 100);
+            report("Removed", &mut window);
+        }
+    }
+
+    /// Saves one as large as a phone takes, with 12 megapixels and some noise.
+    fn save_photo(path: &Path) {
+        let mut noise = 1_u32;
+        let photo = RgbImage::from_fn(4000, 3000, |x, y| {
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            let wave = |length: f32, start: f32| {
+                let wave = (x as f32 / length + start).sin() * (y as f32 / length).cos();
+                (128.0 + wave * 100.0) as u8 + (noise % 24) as u8
+            };
+            Rgb([wave(300.0, 0.0), wave(170.0, 1.0), wave(90.0, 2.0)])
+        });
+        photo.save(path).unwrap();
     }
 
     /// How much of the window is empty, other than the space between messages.

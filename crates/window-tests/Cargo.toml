@@ -20,5 +20,6 @@ harness = false
 host = { path = "../host" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 test-bundle = { path = "../test-bundle" }
 test-compositor = { path = "../test-compositor" }

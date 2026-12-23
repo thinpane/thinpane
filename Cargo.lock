@@ -3214,6 +3214,7 @@ name = "window-tests"
 version = "0.0.0"
 dependencies = [
  "host",
+ "image",
  "test-bundle",
  "test-compositor",
 ]

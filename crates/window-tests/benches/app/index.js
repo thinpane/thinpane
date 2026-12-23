@@ -1,11 +1,14 @@
-import {useEffect} from 'react';
+import {useEffect, useState} from 'react';
 import {
   Animated,
   AppRegistry,
   FlatList,
+  Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TurboModuleRegistry,
   View,
   useAnimatedValue,
 } from 'react-native';
@@ -77,6 +80,31 @@ function List() {
   );
 }
 
+// The benchmark puts one next to the bundle. Each address is loaded on its own.
+const {scriptURL} = TurboModuleRegistry.getEnforcing('SourceCode').getConstants();
+const PHOTO = scriptURL.replace(/[^/]*$/, 'photo.jpg');
+
+function Photos() {
+  return (
+    <FlatList
+      contentContainerStyle={styles.chat}
+      data={MANY_MESSAGES}
+      keyExtractor={String}
+      renderItem={({item}) => <Image source={{uri: `${PHOTO}?${item}`}} style={styles.photo} />}
+    />
+  );
+}
+
+// Shows the photos when it's pressed, and removes them when it's pressed again.
+function PhotosOnPress() {
+  const [isShown, setIsShown] = useState(false);
+  return (
+    <Pressable onPress={() => setIsShown(!isShown)} style={styles.button}>
+      {isShown && <Photos />}
+    </Pressable>
+  );
+}
+
 // 200 boxes that turn and fade.
 function Turning() {
   const progress = useAnimatedValue(0);
@@ -134,6 +162,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundImage: 'linear-gradient(30deg, #f6d365, #fda085 40%, #5b86e5)',
   },
+  photo: {width: 640, height: 480},
+  button: {flex: 1, margin: 20, backgroundColor: '#eeeeee'},
   text: {fontSize: 14, lineHeight: 20, color: '#000000'},
   time: {fontSize: 11, color: '#00000080', alignSelf: 'flex-end'},
 });
@@ -141,4 +171,6 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
 AppRegistry.registerComponent('List', () => List);
+AppRegistry.registerComponent('Photos', () => Photos);
+AppRegistry.registerComponent('PhotosOnPress', () => PhotosOnPress);
 AppRegistry.registerComponent('Turning', () => Turning);
