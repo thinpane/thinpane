@@ -1,0 +1,360 @@
+//! Sends requests to servers on this computer.
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, RecvTimeoutError, channel},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use network::{Client, Error, Event, Request, Response, Sending};
+use rustls::{
+    ServerConfig, ServerConnection, StreamOwned,
+    crypto::aws_lc_rs::default_provider,
+    pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+};
+
+/// Longer than anything here takes.
+const LONG: Duration = Duration::from_secs(20);
+
+/// Answers each request on a connection of its own. Returns its address.
+fn serve(answer: impl Fn(&str, TcpStream) + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let answer = Arc::new(answer);
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let connection = connection.unwrap();
+            let answer = answer.clone();
+            thread::spawn(move || answer(&read_request(&connection), connection));
+        }
+    });
+    format!("http://{address}")
+}
+
+/// The headers, in lowercase, and the body after an empty line.
+fn read_request(connection: &TcpStream) -> String {
+    let mut reader = BufReader::new(connection);
+    let mut request = String::new();
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() == 0 {
+            return request;
+        }
+        let (name, value) = line.split_once(": ").unwrap_or((&line, ""));
+        let name = name.to_lowercase();
+        if name == "content-length" {
+            length = value.trim().parse().unwrap();
+        }
+        let is_last = line.trim().is_empty();
+        request += &if value.is_empty() {
+            line
+        } else {
+            format!("{name}: {value}")
+        };
+        if is_last {
+            break;
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    request + &String::from_utf8(body).unwrap()
+}
+
+fn write(mut connection: impl Write, headers: &str, body: &[u8]) {
+    let length = body.len();
+    let start =
+        format!("HTTP/1.1 {headers}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n");
+    connection.write_all(start.as_bytes()).unwrap();
+    connection.write_all(body).unwrap();
+}
+
+fn send(client: &Client, request: Request) -> (Sending, Receiver<Event>) {
+    let (sender, events) = channel();
+    let sending = client.send(request, move |event| {
+        let _ = sender.send(event);
+    });
+    (sending, events)
+}
+
+/// Waits for the whole response.
+fn fetch(client: &Client, request: Request) -> Result<(Response, Vec<u8>), Error> {
+    let (_sending, events) = send(client, request);
+    let mut response = None;
+    let mut body = Vec::new();
+    loop {
+        match events.recv_timeout(LONG).unwrap() {
+            Event::Response(start) => assert!(response.replace(start).is_none()),
+            Event::Data(data) => body.extend_from_slice(&data),
+            Event::Done => return Ok((response.unwrap(), body)),
+            Event::Failed(error) => return Err(error),
+        }
+    }
+}
+
+fn text(client: &Client, request: Request) -> String {
+    String::from_utf8(fetch(client, request).unwrap().1).unwrap()
+}
+
+#[test]
+fn sends_requests() {
+    let server = serve(|request, connection| {
+        write(
+            connection,
+            "404 Not Found\r\nX-Twice: 1\r\nX-Twice: 2",
+            request.as_bytes(),
+        );
+    });
+    let request = Request {
+        method: "PUT".to_owned(),
+        headers: vec![("X-Name".to_owned(), "Zoë".to_owned())],
+        body: "a body".into(),
+        ..Request::get(format!("{server}/path?a=b#part"))
+    };
+    let (response, body) = fetch(&Client::default(), request).unwrap();
+    let body = String::from_utf8(body).unwrap();
+    assert!(body.starts_with("PUT /path?a=b HTTP/1.1\r\n"), "{body}");
+    assert!(body.contains("x-name: Zoë\r\n"), "{body}");
+    assert!(body.contains("user-agent: Thinpane/"), "{body}");
+    assert!(body.ends_with("\r\n\r\na body"), "{body}");
+    assert_eq!(response.status, 404);
+    assert_eq!(response.length, Some(body.len() as u64));
+    let twice: Vec<_> = response
+        .headers
+        .iter()
+        .filter(|(name, _)| name == "x-twice")
+        .collect();
+    assert_eq!(twice.len(), 2);
+}
+
+#[test]
+fn decompresses() {
+    let server = serve(|request, connection| {
+        assert!(request.contains("gzip"), "{request}");
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&[b'a'; 10_000]).unwrap();
+        write(
+            connection,
+            "200 OK\r\nContent-Encoding: gzip",
+            &encoder.finish().unwrap(),
+        );
+    });
+    let (response, body) = fetch(&Client::default(), Request::get(server)).unwrap();
+    assert_eq!(body, [b'a'; 10_000]);
+    // The server only says how long it is compressed.
+    assert_eq!(response.length, None);
+}
+
+#[test]
+fn follows_redirects() {
+    let server = serve(|request, connection| {
+        if request.starts_with("GET /end ") {
+            write(connection, "200 OK", request.as_bytes());
+        } else if request.starts_with("GET /start ") {
+            write(connection, "302 Found\r\nLocation: /end", b"");
+        } else {
+            write(connection, "302 Found\r\nLocation: /loop", b"");
+        }
+    });
+    let client = Client::default();
+    let (response, body) = fetch(&client, Request::get(format!("{server}/start"))).unwrap();
+    assert_eq!(response.url, format!("{server}/end"));
+    assert!(!String::from_utf8(body).unwrap().contains("referer"));
+    let error = fetch(&client, Request::get(format!("{server}/loop"))).unwrap_err();
+    assert!(error.to_string().contains("too many redirects"), "{error}");
+}
+
+#[test]
+fn keeps_passwords_from_other_servers() {
+    let other = serve(|request, connection| write(connection, "200 OK", request.as_bytes()));
+    let server = serve(move |_, connection| {
+        write(connection, &format!("302 Found\r\nLocation: {other}"), b"");
+    });
+    let request = Request {
+        headers: vec![("Authorization".to_owned(), "secret".to_owned())],
+        ..Request::get(server)
+    };
+    let received = text(&Client::default(), request);
+    assert!(!received.contains("secret"), "{received}");
+}
+
+#[test]
+fn keeps_cookies() {
+    let server = serve(|request, connection| {
+        write(
+            connection,
+            "200 OK\r\nSet-Cookie: name=value",
+            request.as_bytes(),
+        );
+    });
+    let client = Client::default();
+    let with = || text(&client, Request::get(&*server)).contains("cookie: name=value");
+    let without = || {
+        let request = Request {
+            uses_cookies: false,
+            ..Request::get(&*server)
+        };
+        text(&client, request).contains("cookie:")
+    };
+    assert!(!client.clear_cookies());
+    assert!(!without());
+    assert!(!with());
+    assert!(with());
+    assert!(!without());
+    assert!(client.clear_cookies());
+    assert!(!with());
+}
+
+#[test]
+fn reports_data_as_it_comes() {
+    let (next, waiting) = channel();
+    let waiting = Mutex::new(waiting);
+    let server = serve(move |_, mut connection| {
+        connection
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+            .unwrap();
+        for part in [b"ab", b"cd"] {
+            waiting.lock().unwrap().recv().unwrap();
+            connection.write_all(part).unwrap();
+        }
+    });
+    let client = Client::default();
+    let (_sending, events) = send(&client, Request::get(server));
+    let receive = || events.recv_timeout(LONG).unwrap();
+    assert!(matches!(
+        receive(),
+        Event::Response(Response {
+            length: Some(4),
+            ..
+        })
+    ));
+    for part in ["ab", "cd"] {
+        next.send(()).unwrap();
+        assert_eq!(receive(), Event::Data(part.into()));
+    }
+    assert_eq!(receive(), Event::Done);
+}
+
+#[test]
+fn stops_when_cancelled() {
+    let (stopped, has_stopped) = channel();
+    let server = serve(move |_, mut connection| {
+        connection.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        while connection.write_all(&[0; 1000]).is_ok() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        stopped.send(()).unwrap();
+    });
+    let client = Client::default();
+    let (sending, events) = send(&client, Request::get(server));
+    assert!(matches!(
+        events.recv_timeout(LONG).unwrap(),
+        Event::Response(_)
+    ));
+    assert!(matches!(events.recv_timeout(LONG).unwrap(), Event::Data(_)));
+    drop(sending);
+    // The connection is closed, and `on_event` is gone.
+    has_stopped.recv_timeout(LONG).unwrap();
+    loop {
+        match events.recv_timeout(LONG) {
+            Ok(event) => assert!(matches!(event, Event::Data(_)), "{event:?}"),
+            Err(error) => {
+                assert_eq!(error, RecvTimeoutError::Disconnected);
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn times_out() {
+    // One never answers, and the other never ends.
+    let silent = serve(|_, _connection| thread::sleep(LONG));
+    let endless = serve(|_, mut connection| {
+        connection.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        while connection.write_all(b"a").is_ok() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    });
+    for server in [silent, endless] {
+        let request = Request {
+            timeout: Some(Duration::from_millis(200)),
+            ..Request::get(server)
+        };
+        let start = Instant::now();
+        assert_eq!(
+            fetch(&Client::default(), request).unwrap_err(),
+            Error::TimedOut
+        );
+        assert!(start.elapsed() < LONG / 2);
+    }
+}
+
+#[test]
+fn says_what_went_wrong() {
+    let garbage = serve(|_, mut connection| connection.write_all(b"hello\r\n\r\n").unwrap());
+    let cut_off = serve(|_, mut connection| {
+        connection
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc")
+            .unwrap();
+    });
+    // Nobody listens there any more.
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let client = Client::default();
+    for (url, reason) in [
+        (garbage, "HTTP version"),
+        (cut_off, "end of file"),
+        (format!("http://{closed}/?token=secret"), "refused"),
+        ("no address".to_owned(), "relative URL"),
+        ("file:///etc/passwd".to_owned(), "scheme"),
+    ] {
+        let error = fetch(&client, Request::get(&*url)).unwrap_err().to_string();
+        assert!(error.contains(reason), "{url}: {error}");
+        assert!(!error.contains("secret"), "{error}");
+    }
+    let request = Request {
+        headers: vec![("X-Token".to_owned(), "secret\n".to_owned())],
+        ..Request::get("http://127.0.0.1")
+    };
+    let error = fetch(&client, request).unwrap_err().to_string();
+    assert!(
+        error.contains("`X-Token`") && !error.contains("secret"),
+        "{error}"
+    );
+}
+
+#[test]
+fn refuses_certificates_nobody_trusts() {
+    let certificate = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![certificate.cert.der().clone()],
+            PrivateKeyDer::Pkcs8(key),
+        )
+        .unwrap();
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        let session = ServerConnection::new(config).unwrap();
+        // Fails, because the client leaves before it asks for anything.
+        StreamOwned::new(session, connection).read(&mut [0; 100])
+    });
+    let request = Request::get(format!("https://localhost:{port}"));
+    let error = fetch(&Client::default(), request).unwrap_err().to_string();
+    assert!(error.contains("certificate"), "{error}");
+    assert!(!matches!(server.join().unwrap(), Ok(1..)));
+}

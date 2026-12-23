@@ -1,0 +1,255 @@
+//! Sends HTTP requests, on a thread of its own.
+
+mod cookies;
+
+use std::{
+    error::Error as _,
+    fmt,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+
+use bytes::Bytes;
+use reqwest::{
+    Method,
+    header::{HeaderMap, HeaderName, HeaderValue},
+    redirect::Policy,
+};
+use tokio::{
+    runtime::{Builder, Runtime},
+    task::AbortHandle,
+};
+
+use crate::cookies::Cookies;
+
+/// As many as browsers follow.
+const MAX_REDIRECTS: usize = 20;
+
+/// Some servers refuse requests without one.
+const USER_AGENT: &str = concat!("Thinpane/", env!("CARGO_PKG_VERSION"));
+
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Bytes,
+    /// For all of it, until the last byte of the response.
+    pub timeout: Option<Duration>,
+    /// Whether it sends the cookies that were set before, and keeps new ones.
+    pub uses_cookies: bool,
+}
+
+impl Request {
+    pub fn get(url: impl Into<String>) -> Self {
+        Self {
+            method: "GET".to_owned(),
+            url: url.into(),
+            headers: Vec::new(),
+            body: Bytes::new(),
+            timeout: None,
+            uses_cookies: true,
+        }
+    }
+}
+
+/// What happens to a request. First comes `Response`, then the `Data`, and `Done`
+/// is last. `Failed` can come at any point, and nothing follows it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Response(Response),
+    /// The next part of the body, decompressed.
+    Data(Bytes),
+    Done,
+    Failed(Error),
+}
+
+/// The start of a response. It can also say that something went wrong, like 404.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Response {
+    pub status: u16,
+    /// Where the redirects led.
+    pub url: String,
+    /// The names are in lowercase, and can repeat.
+    pub headers: Vec<(String, String)>,
+    /// How many bytes of data there will be, if that's known.
+    pub length: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    TimedOut,
+    Other(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::TimedOut => f.write_str("the request timed out"),
+            Self::Other(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            return Self::TimedOut;
+        }
+        // The address can have secrets in it, and errors end up in logs.
+        let error = error.without_url();
+        // Only the last ones say what really happened.
+        let mut reason = error.to_string();
+        let mut source = error.source();
+        while let Some(error) = source {
+            reason = format!("{reason}: {error}");
+            source = error.source();
+        }
+        Self::Other(reason)
+    }
+}
+
+/// Sends requests. They share connections and cookies.
+#[derive(Default)]
+pub struct Client {
+    /// Starts with the first request.
+    running: OnceLock<Running>,
+    cookies: Arc<Cookies>,
+}
+
+struct Running {
+    /// Only empty while it's dropped.
+    runtime: Option<Runtime>,
+    with_cookies: reqwest::Client,
+    without_cookies: reqwest::Client,
+}
+
+impl Client {
+    /// `on_event` is called on another thread, and has to be quick: all other
+    /// requests wait for it.
+    pub fn send(
+        &self,
+        request: Request,
+        mut on_event: impl FnMut(Event) + Send + 'static,
+    ) -> Sending {
+        let running = self.running.get_or_init(|| Running::start(&self.cookies));
+        let client = if request.uses_cookies {
+            &running.with_cookies
+        } else {
+            &running.without_cookies
+        };
+        let client = client.clone();
+        let task = running.runtime().spawn(async move {
+            let last = match send(&client, request, &mut on_event).await {
+                Ok(()) => Event::Done,
+                Err(error) => Event::Failed(error),
+            };
+            on_event(last);
+        });
+        Sending(task.abort_handle())
+    }
+
+    /// Forgets all cookies. Returns whether there were any.
+    pub fn clear_cookies(&self) -> bool {
+        self.cookies.clear()
+    }
+}
+
+impl Running {
+    fn start(cookies: &Arc<Cookies>) -> Self {
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("network")
+            .enable_all()
+            .build()
+            .expect("failed to start a thread");
+        let build = |builder: reqwest::ClientBuilder| {
+            builder
+                .user_agent(USER_AGENT)
+                .redirect(Policy::limited(MAX_REDIRECTS))
+                // Servers don't have to know where a redirect came from.
+                .referer(false)
+                .build()
+                .expect("the options are always the same")
+        };
+        Self {
+            runtime: Some(runtime),
+            with_cookies: build(reqwest::Client::builder().cookie_provider(cookies.clone())),
+            without_cookies: build(reqwest::Client::builder()),
+        }
+    }
+
+    fn runtime(&self) -> &Runtime {
+        self.runtime.as_ref().expect("it's only taken by `drop`")
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Looking up an address can take long and can't be stopped.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// A request on its way. Dropping this cancels it, but an event that's already being
+/// handled on the other thread still is.
+#[must_use]
+pub struct Sending(AbortHandle);
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn send(
+    client: &reqwest::Client,
+    request: Request,
+    on_event: &mut impl FnMut(Event),
+) -> Result<(), Error> {
+    let method = Method::from_bytes(request.method.as_bytes())
+        .map_err(|_| Error::Other(format!("`{}` isn't a method", request.method)))?;
+    let mut builder = client
+        .request(method, &request.url)
+        .headers(to_headers(&request.headers)?);
+    if !request.body.is_empty() {
+        builder = builder.body(request.body);
+    }
+    if let Some(timeout) = request.timeout {
+        builder = builder.timeout(timeout);
+    }
+    let mut response = builder.send().await?;
+    on_event(Event::Response(Response {
+        status: response.status().as_u16(),
+        url: response.url().to_string(),
+        headers: response
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+                (name.to_string(), value)
+            })
+            .collect(),
+        length: response.content_length(),
+    }));
+    while let Some(data) = response.chunk().await? {
+        on_event(Event::Data(data));
+    }
+    Ok(())
+}
+
+fn to_headers(headers: &[(String, String)]) -> Result<HeaderMap, Error> {
+    let mut map = HeaderMap::new();
+    for (name, value) in headers {
+        // The value isn't in the errors, because it can be a password.
+        let wrong = || Error::Other(format!("the header `{name}` has characters it can't have"));
+        let key = HeaderName::from_bytes(name.as_bytes()).map_err(|_| wrong())?;
+        let value = HeaderValue::from_bytes(value.as_bytes()).map_err(|_| wrong())?;
+        map.append(key, value);
+    }
+    Ok(map)
+}

@@ -1,0 +1,25 @@
+[package]
+name = "network"
+description = "Sends HTTP requests"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "brotli",
+    "cookies",
+    "deflate",
+    "gzip",
+    "http2",
+    "rustls",
+    "system-proxy",
+] }
+tokio = { version = "1.55", features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+flate2 = "1"
+rcgen = "0.14"
+rustls = "0.23"
