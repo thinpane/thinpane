@@ -308,7 +308,11 @@ fn says_why_web_sockets_fail() {
         app.next(),
         "close 1006 the server didn't open a WebSocket, but answered 404 Not Found 3"
     );
-    app.then("open(server).close();");
+    // This one never answers.
+    let silent = serve(|_, mut connection| {
+        let _ = connection.read(&mut [0]);
+    });
+    app.then(&format!("open('{silent}').close();"));
     assert_eq!(app.next(), "error");
     assert_eq!(app.next(), "close 1006 closed before it was connected 3");
     app.then(&format!(

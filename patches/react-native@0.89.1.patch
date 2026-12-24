@@ -104,6 +104,48 @@ index ea2d91867635ced0d1a3376f4dd17ca0aaaded8d..5113be1d223a26a3a6c1653048c8b21e
 +    return facebook::react::hash_combine(color.value, color.isDefined);
 +  }
 +};
+diff --git a/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.cpp b/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.cpp
+index 2e57e23b0ce2a8f2fa59ec1d0c7dbf2878c8e394..4f6a3b1a19bd43c34bb061e1bc46fcf90327af86 100644
+--- a/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.cpp
++++ b/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.cpp
+@@ -498,24 +498,9 @@ void RuntimeScheduler_Modern::reportLongTasks(
+ void RuntimeScheduler_Modern::handleTaskError(
+     jsi::Runtime& runtime,
+     jsi::JSError& error) {
+-  clearQueues();
+-
+   onTaskError_(runtime, error);
+ }
+ 
+-void RuntimeScheduler_Modern::clearQueues() {
+-  // Destroyed after the lock is released: task destructors may schedule work.
+-  decltype(taskQueue_) drainedTasks;
+-  {
+-    std::unique_lock lock(schedulingMutex_);
+-    drainedTasks.swap(taskQueue_);
+-    isEventLoopScheduled_ = false;
+-  }
+-
+-  pendingRenderingUpdates_ = {};
+-  surfaceIdsWithPendingRenderingUpdates_.clear();
+-}
+-
+ void RuntimeScheduler_Modern::markYieldingOpportunity(
+     HighResTimeStamp currentTime) {
+   auto currentPeriod = currentTime - lastYieldingOpportunity_;
+diff --git a/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.h b/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.h
+index 9054157d3b9c27d8881fe0687fd5a1880ed78e9c..8298539c5ef8085a7ecb418322f671acbbd7e9d8 100644
+--- a/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.h
++++ b/ReactCommon/react/renderer/runtimescheduler/RuntimeScheduler_Modern.h
+@@ -200,8 +200,6 @@ class RuntimeScheduler_Modern final : public RuntimeSchedulerBase {
+ 
+   void handleTaskError(jsi::Runtime &runtime, jsi::JSError &error);
+ 
+-  void clearQueues();
+-
+   bool performingMicrotaskCheckpoint_{false};
+   void performMicrotaskCheckpoint(jsi::Runtime &runtime);
+ 
 diff --git a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp b/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp
 index e84624567aadff3659695a9e85deb37fb0894567..a3fcfa76cf81ee3addebbdf21bf4b34176821d2a 100644
 --- a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp

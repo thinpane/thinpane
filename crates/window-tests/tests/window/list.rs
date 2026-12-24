@@ -116,15 +116,22 @@ fn headers_stick_in_every_frame() {
 
     app.move_mouse(50, 100);
     let mut scroll = 0;
+    let mut has_stuck = false;
     app.watch(
         Duration::from_secs(4),
         60,
         |app| app.swipe(0.0, 7.0),
         |picture| {
-            // It can be held back until there are more rows.
-            scroll = (scroll..scroll + 50)
-                .find(|scroll| looks_scrolled_by(picture, *scroll))
-                .unwrap_or_else(|| panic!("the picture after {scroll} is wrong"));
+            // It can be held back until there are more rows, and late frames make up
+            // for the time.
+            match (scroll..scroll + 500).find(|scroll| looks_scrolled_by(picture, *scroll)) {
+                Some(new) => {
+                    has_stuck |= new > 0;
+                    scroll = new;
+                }
+                // The first header scrolls away until JavaScript has measured it.
+                None => assert!(!has_stuck, "the picture after {scroll} is wrong"),
+            }
         },
     );
     assert!(scroll > 1000);

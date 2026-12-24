@@ -189,6 +189,19 @@ fn reports_errors_after_the_first() {
 }
 
 #[test]
+fn keeps_waiting_work_after_an_error() {
+    let (runtime, events) = run("
+        const end = Date.now() + 100;
+        while (Date.now() < end) {}
+        throw new Error('broken');
+    ");
+    // It waits for the one above.
+    runtime.load_script(b"nativeLoggingHook('next', 1)", "next.js");
+    assert!(matches!(next(&events), Event::Error(_)));
+    assert_eq!(next_log(&events), "next");
+}
+
+#[test]
 fn stops_with_work_pending() {
     let (runtime, events) = run("
         setInterval(() => {}, 1);
