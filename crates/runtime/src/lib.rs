@@ -446,6 +446,22 @@ mod ffi {
     }
 
     #[derive(Debug, Clone, Copy)]
+    struct TextParagraph {
+        alignment: TextAlignment,
+        /// Zero for no limit.
+        max_lines: usize,
+        ellipsize_mode: EllipsizeMode,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum EllipsizeMode {
+        Tail,
+        Head,
+        Middle,
+        Clip,
+    }
+
+    #[derive(Debug, Clone, Copy)]
     enum TextAlignment {
         Start,
         End,
@@ -605,7 +621,7 @@ mod ffi {
         fn layout(
             self: &TextContext,
             runs: &[TextRun],
-            alignment: TextAlignment,
+            paragraph: TextParagraph,
             min_width: f32,
             max_width: f32,
             scale: f32,

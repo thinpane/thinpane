@@ -14,6 +14,7 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
+  Text,
   View,
   useAnimatedValue,
   useColorScheme,
@@ -165,6 +166,32 @@ function Clipping() {
         borderWidth: 5,
         borderColor: '#0000ff',
       })}
+    </View>
+  );
+}
+
+// Text with too many lines, cut in each way. The background shows its width.
+function CutText() {
+  const long = 'The quick brown fox jumps over the lazy dog and runs away';
+  const cut = numberOfLines => (
+    <View style={styles.texts}>
+      {['tail', 'head', 'middle', 'clip'].map(mode => (
+        <Text key={mode} numberOfLines={numberOfLines} ellipsizeMode={mode} style={styles.text}>
+          {long}
+        </Text>
+      ))}
+      <Text numberOfLines={numberOfLines} style={styles.text}>
+        The quick <Text style={styles.large}>brown fox jumps over the lazy</Text> dog
+      </Text>
+      <Text numberOfLines={numberOfLines} style={styles.text}>
+        {'Two\nshort lines'}
+      </Text>
+    </View>
+  );
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {cut(1)}
+      {cut(2)}
     </View>
   );
 }
@@ -901,6 +928,9 @@ function ShortImage({report}) {
 const styles = StyleSheet.create({
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
+  texts: {width: 180, alignItems: 'flex-start', gap: 8},
+  text: {fontSize: 16, color: '#000000', backgroundColor: '#ffff00'},
+  large: {fontSize: 22, color: '#ff0000'},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
   square: {width: 50, height: 50},
   tiny: {width: 10, height: 10},
@@ -940,6 +970,7 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
+AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);

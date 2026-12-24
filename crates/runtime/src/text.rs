@@ -1,11 +1,14 @@
 //! Text layout, as React Native's C++ sees it.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    num::NonZeroUsize,
+    sync::{Arc, Mutex},
+};
 
-use ::text::{Alignment, Bounds, Run, Style, TextLayout};
+use ::text::{Alignment, Bounds, Ellipsize, Paragraph, Run, Style, TextLayout};
 use peniko::Color;
 
-use crate::ffi::{TextAlignment, TextRun};
+use crate::ffi::{EllipsizeMode, TextAlignment, TextParagraph, TextRun};
 
 /// React Native measures text on any thread.
 #[derive(Default)]
@@ -21,13 +24,13 @@ impl TextContext {
     pub fn layout(
         &self,
         runs: &[TextRun],
-        alignment: TextAlignment,
+        paragraph: TextParagraph,
         min_width: f32,
         max_width: f32,
         scale: f32,
     ) -> Box<LayoutHandle> {
         let runs: Vec<_> = runs.iter().map(to_run).collect();
-        let alignment = match alignment {
+        let alignment = match paragraph.alignment {
             TextAlignment::End => Alignment::End,
             TextAlignment::Left => Alignment::Left,
             TextAlignment::Center => Alignment::Center,
@@ -35,12 +38,23 @@ impl TextContext {
             TextAlignment::Justified => Alignment::Justify,
             _ => Alignment::Start,
         };
+        let ellipsize = match paragraph.ellipsize_mode {
+            EllipsizeMode::Head => Ellipsize::Head,
+            EllipsizeMode::Middle => Ellipsize::Middle,
+            EllipsizeMode::Clip => Ellipsize::Clip,
+            _ => Ellipsize::Tail,
+        };
+        let paragraph = Paragraph {
+            alignment,
+            max_lines: NonZeroUsize::new(paragraph.max_lines),
+            ellipsize,
+        };
         let bounds = Bounds {
             min_width,
             max_width,
             scale,
         };
-        let layout = self.0.lock().unwrap().layout(&runs, alignment, bounds);
+        let layout = self.0.lock().unwrap().layout(&runs, paragraph, bounds);
         Box::new(LayoutHandle(Arc::new(layout)))
     }
 }

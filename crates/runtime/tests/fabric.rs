@@ -385,6 +385,25 @@ fn updates_only_what_changed() {
 }
 
 #[test]
+fn cuts_text_with_too_many_lines() {
+    let mut app = App::start("CutText");
+    app.update_until(|tree| tree.views().len() == 5);
+    let shown: Vec<_> = (0..5)
+        .map(|index| app.tree.text(index).layout.text().to_owned())
+        .collect();
+    assert_eq!(shown, ["one…", "…three", "one…three", "one", "one\ntwo…"]);
+
+    let heights: Vec<_> = app
+        .tree
+        .views()
+        .iter()
+        .map(|view| view.frame.height)
+        .collect();
+    assert_eq!(heights[..4], [20.0; 4]);
+    assert_eq!(heights[4], 40.0);
+}
+
+#[test]
 fn lays_out_again_when_resized() {
     let mut app = App::start("App");
     app.update_until(is_mounted);

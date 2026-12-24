@@ -8,6 +8,7 @@ mod list;
 mod network;
 mod scroll;
 mod system;
+mod text;
 mod view;
 
 use std::{
@@ -41,12 +42,16 @@ fn open(name: &str, width: i32, height: i32) -> App {
 /// Opens it on a screen with more pixels.
 fn open_scaled(name: &str, width: i32, height: i32, scale: f64) -> App {
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-    command.arg(&*BUNDLE).arg(name);
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/fonts.conf");
+    command
+        .arg(&*BUNDLE)
+        .arg(name)
+        .env("FONTCONFIG_FILE", fonts);
     App::launch(command, width, height, scale)
 }
 
 /// Checks that an app looks like its pictures in `tests/screenshots`, on
-/// screens with different scales. The apps have no text, which depends on the installed fonts.
+/// screens with different scales.
 ///
 /// With `UPDATE_SCREENSHOTS` set, it replaces the pictures that don't match.
 #[track_caller]

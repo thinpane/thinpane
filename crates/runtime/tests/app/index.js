@@ -38,6 +38,23 @@ function App() {
   );
 }
 
+function CutText() {
+  const cut = (numberOfLines, ellipsizeMode) => (
+    <Text numberOfLines={numberOfLines} ellipsizeMode={ellipsizeMode} style={{lineHeight: 20}}>
+      {'one\ntwo\nthree'}
+    </Text>
+  );
+  return (
+    <>
+      {cut(1)}
+      {cut(1, 'head')}
+      {cut(1, 'middle')}
+      {cut(1, 'clip')}
+      {cut(2)}
+    </>
+  );
+}
+
 function Button({onPressIn}) {
   return (
     <Pressable
@@ -240,6 +257,7 @@ const styles = StyleSheet.create({
 
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
+AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('Everything', () => Everything);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Picture', () => Picture);

@@ -1,5 +1,6 @@
 #include "text_layouts.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -55,6 +56,19 @@ TextAlignment toAlignment(const react::AttributedString& text) {
       return TextAlignment::Right;
     case react::TextAlignment::Justified:
       return TextAlignment::Justified;
+  }
+}
+
+EllipsizeMode toEllipsizeMode(react::EllipsizeMode mode) {
+  switch (mode) {
+    case react::EllipsizeMode::Tail:
+      return EllipsizeMode::Tail;
+    case react::EllipsizeMode::Head:
+      return EllipsizeMode::Head;
+    case react::EllipsizeMode::Middle:
+      return EllipsizeMode::Middle;
+    case react::EllipsizeMode::Clip:
+      return EllipsizeMode::Clip;
   }
 }
 
@@ -114,6 +128,7 @@ TextLayouts::Layout TextLayouts::get(
 TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) const {
   return layouts_.get(key, [&] {
     const auto& text = key.attributedString;
+    const auto& paragraph = key.paragraphAttributes;
     std::vector<TextRun> runs;
     for (const auto& fragment : text.getFragments()) {
       if (!fragment.isAttachment()) {
@@ -122,7 +137,11 @@ TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) 
     }
     return std::make_shared<const rust::Box<TextLayout>>(context_->layout(
         rust::Slice<const TextRun>(runs),
-        text.isEmpty() ? TextAlignment::Start : toAlignment(text),
+        TextParagraph{
+            .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
+            .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
+            .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
+        },
         key.layoutConstraints.minimumSize.width,
         key.layoutConstraints.maximumSize.width,
         key.pointScaleFactor));
