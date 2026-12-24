@@ -8,6 +8,7 @@
 #include <folly/dynamic.h>
 #include <jsi/jsi.h>
 
+#include "blobs.h"
 #include "rust/cxx.h"
 
 namespace host {
@@ -37,6 +38,7 @@ void installNativeModules(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const rust::Box<Requests>> requests,
+    SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<const std::string> scriptUrl);
 

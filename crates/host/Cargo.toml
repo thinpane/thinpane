@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 anyrender = "0.16.0"
 anyrender_skia = "0.14.0"
+bytes = "1"
 data-url = "0.3.2"
 images = { path = "../images" }
 kurbo = "0.13.1"

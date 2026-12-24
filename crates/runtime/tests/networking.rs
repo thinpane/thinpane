@@ -782,6 +782,28 @@ fn makes_and_reads_blobs() {
 }
 
 #[test]
+fn opens_the_addresses_of_blobs() {
+    let app = App::run(
+        "",
+        "const blob = new Blob(['<ciào>']);
+        console.log(URL.createObjectURL(blob));
+        console.log(URL.createObjectURL(blob.slice(1, 3)));",
+    );
+    let blobs = app.runtime.blobs();
+    assert_eq!(blobs.open(&app.next()).unwrap(), "<ciào>");
+    assert_eq!(blobs.open(&app.next()).unwrap(), "ci");
+
+    app.then(
+        "const closed = new Blob(['a']);
+        const address = URL.createObjectURL(closed);
+        closed.close();
+        console.log(address);",
+    );
+    let error = blobs.open(&app.next()).unwrap_err();
+    assert!(error.contains("closed"), "{error}");
+}
+
+#[test]
 fn frees_blobs_nobody_has() {
     let app = App::run(
         &serve_files(),

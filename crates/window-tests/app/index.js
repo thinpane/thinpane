@@ -727,12 +727,40 @@ function WebImages() {
       <Expect events={['0.5 of 1000', '1 of 1000']}>
         {report => <ProgressingImage report={report} />}
       </Expect>
+      <Expect events={['onLoadStart', 'onLoad 64x48', 'onLoadEnd', '64x48']}>
+        {report => <BlobImage report={report} />}
+      </Expect>
       <Image
         source={{uri: `${slow}/last`}}
         defaultSource={{uri: `${global.server}/picture`}}
         style={styles.square}
       />
     </View>
+  );
+}
+
+// Shows and then measures an image that it downloaded itself.
+function BlobImage({report}) {
+  const [blob, setBlob] = useState(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+  useEffect(() => {
+    fetch(`${global.server}/picture`)
+      .then(response => response.blob())
+      .then(setBlob);
+  }, []);
+  if (!blob) {
+    return null;
+  }
+  const uri = URL.createObjectURL(blob);
+  const watch = event => {
+    report(event);
+    setIsLoaded(event === 'onLoadEnd');
+  };
+  return (
+    <>
+      <WatchedImage report={watch} source={{uri}} />
+      {isLoaded && <MeasuredImage report={report} uri={uri} />}
+    </>
   );
 }
 

@@ -89,11 +89,12 @@ impl App<'_> {
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
         let proxy = self.proxy.clone();
+        let blobs = runtime.blobs().clone();
         OpenWindow {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(client, move |change| {
+            images: ImageLoader::new(client, blobs, move |change| {
                 let wake = match change {
                     Change::Progress => Wake::ImageProgress,
                     Change::Done => Wake::Frame,

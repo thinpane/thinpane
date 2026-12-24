@@ -1,4 +1,4 @@
-//! Downloads images.
+//! Gets images that aren't in files: from the web, and from blobs.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -7,8 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use bytes::Bytes;
 use network::{Client, Event, Request, Sending};
-use runtime::ImageSource;
+use runtime::{Blobs, ImageSource};
 use url::Url;
 
 use crate::image_loader::{Failure, MAX_FILE_BYTES};
@@ -24,15 +25,16 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Shares downloads between those who need the same file.
 pub struct Downloads {
     files: HashMap<Arc<ImageSource>, Weak<Download>>,
+    blobs: Blobs,
     queues: Arc<Queues>,
 }
 
-/// A file from the web. It stays in memory as long as this does, and isn't
-/// downloaded any further once it's gone.
+/// A file from the web or a blob. It stays in memory as long as this does, and
+/// isn't downloaded any further once it's gone.
 pub struct Download {
     source: Arc<ImageSource>,
     progress: Mutex<Option<Progress>>,
-    result: OnceLock<Result<Vec<u8>, Failure>>,
+    result: OnceLock<Result<Bytes, Failure>>,
     /// Empty once there's a result.
     unfinished: Mutex<Unfinished>,
 }
@@ -73,9 +75,14 @@ struct Turn {
 impl Downloads {
     /// `on_progress` is called on another thread, now and then while a file is
     /// downloaded, and once all of it is there.
-    pub fn new(client: Arc<Client>, on_progress: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(
+        client: Arc<Client>,
+        blobs: Blobs,
+        on_progress: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         Self {
             files: HashMap::new(),
+            blobs,
             queues: Arc::new(Queues {
                 client,
                 on_progress: Box::new(on_progress),
@@ -84,9 +91,14 @@ impl Downloads {
         }
     }
 
-    /// Starts to download an image. Returns nothing if it isn't from the web.
+    /// Starts to download an image. A blob is there at once. Returns nothing if it's
+    /// neither.
     pub fn get(&mut self, source: &Arc<ImageSource>) -> Option<Arc<Download>> {
-        let server = server(&source.uri)?;
+        let is_blob = source.uri.starts_with("blob:");
+        let server = server(&source.uri);
+        if server.is_none() && !is_blob {
+            return None;
+        }
         let running = self.files.get(source).and_then(Weak::upgrade);
         // One that failed can work the next time.
         if let Some(download) = running.filter(|download| !download.has_failed()) {
@@ -100,7 +112,11 @@ impl Downloads {
             unfinished: Mutex::default(),
         });
         self.files.insert(source.clone(), Arc::downgrade(&download));
-        self.queues.add(server, &download);
+        match server {
+            Some(server) => self.queues.add(server, &download),
+            // The app can let go of the blob from here on.
+            None => download.finish(self.blobs.open(&source.uri).map_err(Failure::from)),
+        }
         Some(download)
     }
 }
@@ -166,7 +182,7 @@ impl Drop for Turn {
 
 impl Download {
     /// Nothing until it's done.
-    pub fn result(&self) -> Option<&Result<Vec<u8>, Failure>> {
+    pub fn result(&self) -> Option<&Result<Bytes, Failure>> {
         self.result.get()
     }
 
@@ -228,7 +244,7 @@ impl Download {
         request
     }
 
-    fn finish(&self, result: Result<Vec<u8>, Failure>) {
+    fn finish(&self, result: Result<Bytes, Failure>) {
         let mut unfinished = self.unfinished.lock().unwrap();
         // What still arrives of a file that failed doesn't matter.
         if self.result.set(result).is_err() {
@@ -256,7 +272,7 @@ enum Received {
     /// It's time to tell the app.
     Part(Progress),
     /// The file, or why there's none.
-    All(Result<Vec<u8>, Failure>),
+    All(Result<Bytes, Failure>),
 }
 
 impl Receiver {
@@ -297,7 +313,7 @@ impl Receiver {
             }
             Event::Done => {
                 self.file.shrink_to_fit();
-                Received::All(Ok(mem::take(&mut self.file)))
+                Received::All(Ok(mem::take(&mut self.file).into()))
             }
             Event::Failed(error) => Received::All(Err(error.to_string().into())),
         }
@@ -383,10 +399,10 @@ mod tests {
     }
 
     fn downloads() -> Downloads {
-        Downloads::new(Arc::default(), || {})
+        Downloads::new(Arc::default(), Blobs::default(), || {})
     }
 
-    fn wait(download: &Arc<Download>) -> Result<Vec<u8>, Failure> {
+    fn wait(download: &Arc<Download>) -> Result<Bytes, Failure> {
         let (sender, done) = channel();
         download.then(move || sender.send(()).unwrap());
         done.recv_timeout(LONG).unwrap();
@@ -401,10 +417,10 @@ mod tests {
         let same = downloads.get(&source(format!("{server}/a"))).unwrap();
         assert!(Arc::ptr_eq(&first, &same));
         asked.recv_timeout(LONG).unwrap().answer("200 OK", "file");
-        assert_eq!(wait(&first), Ok(b"file".to_vec()));
+        assert_eq!(wait(&first), Ok("file".into()));
         // Also once it's there.
         let later = downloads.get(&source(format!("{server}/a"))).unwrap();
-        assert_eq!(wait(&later), Ok(b"file".to_vec()));
+        assert_eq!(wait(&later), Ok("file".into()));
         assert!(asked.recv_timeout(SHORT).is_err());
 
         let gone = Arc::downgrade(&first);
@@ -421,7 +437,9 @@ mod tests {
     fn reports_progress() {
         let (server, asked) = serve();
         let (sender, progressed) = channel();
-        let mut downloads = Downloads::new(Arc::default(), move || sender.send(()).unwrap());
+        let mut downloads = Downloads::new(Arc::default(), Blobs::default(), move || {
+            sender.send(()).unwrap()
+        });
         let download = downloads.get(&source(server.clone())).unwrap();
         let mut answer = asked.recv_timeout(LONG).unwrap().connection;
         let start = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\n";
@@ -449,7 +467,7 @@ mod tests {
         let mut answer = asked.recv_timeout(LONG).unwrap().connection;
         answer.write_all(b"HTTP/1.1 200 OK\r\n\r\nfile").unwrap();
         drop(answer);
-        assert_eq!(wait(&unknown), Ok(b"file".to_vec()));
+        assert_eq!(wait(&unknown), Ok("file".into()));
         assert!(progressed.try_recv().is_err());
         assert_eq!(unknown.progress(), None);
     }
@@ -553,6 +571,25 @@ mod tests {
         let failure = wait(&closed.unwrap()).unwrap_err();
         assert!(failure.reason.contains("refused"), "{failure:?}");
         assert_eq!(failure.status, 0);
+    }
+
+    #[test]
+    fn opens_blobs() {
+        let blobs = Blobs::default();
+        let id = blobs.add(b"<file>".to_vec());
+        let mut downloads = Downloads::new(Arc::default(), blobs.clone(), || {});
+        let slice = source(format!("blob:{id}?offset=1&size=4"));
+        let download = downloads.get(&slice).unwrap();
+        // It stays while something shows it, also at other sizes.
+        blobs.remove(&id);
+        let same = downloads.get(&slice).unwrap();
+        assert_eq!(wait(&same), Ok("file".into()));
+        drop((download, same));
+        let gone = downloads.get(&slice).unwrap();
+        let failure = wait(&gone).unwrap_err();
+        assert!(failure.reason.contains("closed"), "{failure:?}");
+        let wrong = downloads.get(&source("blob:a".to_owned())).unwrap();
+        assert_eq!(wait(&wrong).unwrap_err(), "its address is wrong".into());
     }
 
     #[test]

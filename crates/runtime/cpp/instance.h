@@ -8,6 +8,7 @@
 namespace host {
 
 enum class DragPhase : uint8_t;
+struct Blobs;
 struct Events;
 struct Offset;
 struct Requests;
@@ -20,7 +21,10 @@ struct WindowMetrics;
 class Instance {
  public:
   Instance(
-      rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics);
+      rust::Box<Events> events,
+      rust::Box<Requests> requests,
+      rust::Box<Blobs> blobs,
+      const WindowMetrics& metrics);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
@@ -43,6 +47,9 @@ class Instance {
 };
 
 std::unique_ptr<Instance> new_instance(
-    rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics);
+    rust::Box<Events> events,
+    rust::Box<Requests> requests,
+    rust::Box<Blobs> blobs,
+    const WindowMetrics& metrics);
 
 } // namespace host

@@ -8,7 +8,7 @@ use std::{
 use data_url::DataUrl;
 use network::Client;
 use peniko::ImageData;
-use runtime::ImageSource;
+use runtime::{Blobs, ImageSource};
 use url::Url;
 
 use crate::{
@@ -33,7 +33,7 @@ pub struct Request {
 /// it, and gone with the last of them.
 pub struct Loading {
     pub request: Request,
-    /// If it's from the web. It's needed again when the view grows.
+    /// If it's from the web or a blob. It's needed again when the view grows.
     download: Option<Arc<Download>>,
     result: OnceLock<Result<Picture, Failure>>,
 }
@@ -95,12 +95,16 @@ pub enum Change {
 
 impl ImageLoader {
     /// `on_change` is called on another thread.
-    pub fn new(client: Arc<Client>, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
+    pub fn new(
+        client: Arc<Client>,
+        blobs: Blobs,
+        on_change: impl Fn(Change) + Send + Sync + 'static,
+    ) -> Self {
         let on_change = Arc::new(on_change);
         let on_progress = on_change.clone();
         Self {
             images: HashMap::new(),
-            downloads: Downloads::new(client, move || on_progress(Change::Progress)),
+            downloads: Downloads::new(client, blobs, move || on_progress(Change::Progress)),
             workers: Arc::default(),
             on_change,
         }
@@ -171,7 +175,7 @@ fn load(image: &Loading) -> Result<Picture, Failure> {
     })
 }
 
-/// Uses a file that's on this computer or was downloaded.
+/// Uses a file that was downloaded, or reads it.
 fn with_file<T>(
     uri: &str,
     download: Option<&Download>,
@@ -290,7 +294,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), move |change| {
+        let loader = ImageLoader::new(Arc::default(), Blobs::default(), move |change| {
             if change == Change::Done {
                 let _ = sender.send(());
             }

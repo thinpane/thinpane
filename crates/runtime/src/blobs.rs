@@ -1,24 +1,25 @@
 //! The bytes of JavaScript's blobs. JavaScript only knows their ids.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use bytes::Bytes;
 use encoding_rs::{Encoding, UTF_8};
+use url::form_urlencoded;
 
 use crate::ffi::{BlobPart, BlobSlice};
 
-#[derive(Default)]
-pub struct Blobs(Mutex<Stored>);
+/// The blobs of a runtime. Clones share them.
+#[derive(Clone, Default)]
+pub struct Blobs(Arc<Mutex<Stored>>);
 
 #[derive(Default)]
 struct Stored {
     by_id: HashMap<String, Bytes>,
     added: u64,
-}
-
-pub fn new_blobs() -> Box<Blobs> {
-    Box::default()
 }
 
 impl Blobs {
@@ -44,6 +45,13 @@ impl Blobs {
                 (end <= data.len()).then(|| data.slice(start..end))
             })
             .ok_or_else(|| "The blob is closed or invalid.".to_owned())
+    }
+
+    /// Finds the data of an address from JavaScript's `URL.createObjectURL`, which
+    /// looks like `blob:id?offset=0&size=1`.
+    pub fn open(&self, address: &str) -> Result<Bytes, String> {
+        let blob = parse(address).ok_or("its address is wrong")?;
+        self.get(&blob)
     }
 
     /// Makes a blob of copies of other blobs and texts.
@@ -90,4 +98,20 @@ impl Blobs {
         BASE64_STANDARD.encode_string(data, &mut url);
         Ok(url)
     }
+}
+
+fn parse(address: &str) -> Option<BlobSlice> {
+    let (id, parameters) = address.strip_prefix("blob:")?.split_once('?')?;
+    let number = |name| {
+        form_urlencoded::parse(parameters.as_bytes())
+            .find(|(other, _)| other == name)?
+            .1
+            .parse()
+            .ok()
+    };
+    Some(BlobSlice {
+        id: id.to_owned(),
+        offset: number("offset")?,
+        size: number("size")?,
+    })
 }

@@ -11,10 +11,10 @@ use ::text::TextLayout;
 use cxx::UniquePtr;
 use network::Client;
 
-use blobs::{Blobs, new_blobs};
 use requests::Requests;
 use text::{LayoutHandle, TextContext, new_text_context};
 
+pub use blobs::Blobs;
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
     EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image,
@@ -507,7 +507,6 @@ mod ffi {
         );
 
         type Blobs;
-        fn new_blobs() -> Box<Blobs>;
         fn add(self: &Blobs, data: Vec<u8>) -> String;
         fn join(self: &Blobs, id: String, parts: Vec<BlobPart>) -> Result<()>;
         fn size(self: &Blobs, id: &str) -> usize;
@@ -560,6 +559,7 @@ mod ffi {
         fn new_instance(
             events: Box<Events>,
             requests: Box<Requests>,
+            blobs: Box<Blobs>,
             metrics: &WindowMetrics,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
@@ -790,7 +790,10 @@ impl Events {
 }
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread.
-pub struct Runtime(UniquePtr<ffi::Instance>);
+pub struct Runtime {
+    instance: UniquePtr<ffi::Instance>,
+    blobs: Blobs,
+}
 
 impl Runtime {
     /// Its requests share the client's connections and cookies.
@@ -799,86 +802,94 @@ impl Runtime {
         client: Arc<Client>,
         metrics: WindowMetrics,
     ) -> Self {
-        Self(ffi::new_instance(
+        let blobs = Blobs::default();
+        let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
             Box::new(Requests::new(client)),
+            Box::new(blobs.clone()),
             &metrics,
-        ))
+        );
+        Self { instance, blobs }
+    }
+
+    /// The data of the app's blobs.
+    pub fn blobs(&self) -> &Blobs {
+        &self.blobs
     }
 
     /// Evaluates a script on the JavaScript thread, without waiting for it. The
     /// app's images are looked for next to its URL.
     pub fn load_script(&self, source: &[u8], url: &str) {
-        self.0.load_script(source, url);
+        self.instance.load_script(source, url);
     }
 
     /// Shows the app registered under this name with `AppRegistry`, once the
     /// script has run.
     pub fn start_app(&self, name: &str) {
-        self.0.start_app(name);
+        self.instance.start_app(name);
     }
 
     pub fn resize(&self, metrics: WindowMetrics) {
-        self.0.resize(&metrics);
+        self.instance.resize(&metrics);
     }
 
     /// Takes what changed in the tree of views since the last call, to apply all
     /// at once and in order.
     pub fn take_transaction(&self) -> Vec<MountOperation> {
         let mut transaction = Transaction::default();
-        self.0.take_transaction(&mut transaction);
+        self.instance.take_transaction(&mut transaction);
         transaction.0
     }
 
     /// Tells the app about a touch. There can be one at a time, and only views
     /// from transactions already taken can be touched.
     pub fn touch(&self, touch: Touch) {
-        self.0.touch(&touch);
+        self.instance.touch(&touch);
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where
     /// views are.
     pub fn scrolled(&self, tag: i32, offset: Offset) {
-        self.0.scrolled(tag, offset);
+        self.instance.scrolled(tag, offset);
     }
 
     /// Tells the app that the user starts or stops dragging the content of a
     /// `ScrollView`.
     pub fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset) {
-        self.0.dragged(tag, phase, offset);
+        self.instance.dragged(tag, phase, offset);
     }
 
     /// Tells the app that an `Image` starts to load.
     pub fn image_loading(&self, tag: i32) {
-        self.0.image_loading(tag);
+        self.instance.image_loading(tag);
     }
 
     /// Tells the app how many bytes of an `Image` were downloaded.
     pub fn image_progressed(&self, tag: i32, loaded: u64, total: u64) {
-        self.0.image_progressed(tag, loaded, total);
+        self.instance.image_progressed(tag, loaded, total);
     }
 
     /// Tells the app that an `Image` was loaded, and the size of its file in pixels.
     pub fn image_loaded(&self, tag: i32, (width, height): (u32, u32)) {
-        self.0.image_loaded(tag, width, height);
+        self.instance.image_loaded(tag, width, height);
     }
 
     /// Tells the app why an `Image` can't be shown. `status` is what the server
     /// answered with, or zero if that isn't why.
     pub fn image_failed(&self, tag: i32, reason: &str, status: u16) {
-        self.0.image_failed(tag, reason, status);
+        self.instance.image_failed(tag, reason, status);
     }
 
     /// Moves animations on to the current time, if there are any. What that
     /// changes, and what follows scrolling, is in the next transaction. It has to
     /// be called whenever a frame is drawn, on the thread that reports scrolling.
     pub fn run_animations(&self) {
-        self.0.run_animations();
+        self.instance.run_animations();
     }
 
     /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It
     /// has to be called whenever a frame is drawn.
     pub fn start_frame(&self) {
-        self.0.start_frame();
+        self.instance.start_frame();
     }
 }

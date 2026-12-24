@@ -81,7 +81,10 @@ JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
 } // namespace
 
 Instance::Instance(
-    rust::Box<Events> boxedEvents, rust::Box<Requests> requests, const WindowMetrics& metrics)
+    rust::Box<Events> boxedEvents,
+    rust::Box<Requests> requests,
+    rust::Box<Blobs> blobs,
+    const WindowMetrics& metrics)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
@@ -114,6 +117,8 @@ Instance::Instance(
                                         jsInvoker = state_->react->createJSCallInvoker(),
                                         requests = std::make_shared<const rust::Box<Requests>>(
                                             std::move(requests)),
+                                        blobs = std::make_shared<const rust::Box<Blobs>>(
+                                            std::move(blobs)),
                                         dimensions = state_->dimensions,
                                         scriptUrl = state_->scriptUrl,
                                         frames = state_->frames](
@@ -121,7 +126,7 @@ Instance::Instance(
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    installNativeModules(runtime, jsInvoker, events, requests, dimensions, scriptUrl);
+    installNativeModules(runtime, jsInvoker, events, requests, blobs, dimensions, scriptUrl);
     frames->install(runtime);
   });
 }
@@ -199,8 +204,12 @@ void Instance::start_frame() const {
 }
 
 std::unique_ptr<Instance> new_instance(
-    rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics) {
-  return std::make_unique<Instance>(std::move(events), std::move(requests), metrics);
+    rust::Box<Events> events,
+    rust::Box<Requests> requests,
+    rust::Box<Blobs> blobs,
+    const WindowMetrics& metrics) {
+  return std::make_unique<Instance>(
+      std::move(events), std::move(requests), std::move(blobs), metrics);
 }
 
 } // namespace host

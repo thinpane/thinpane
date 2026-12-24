@@ -352,6 +352,8 @@ impl Placing {
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
 
+    use runtime::Blobs;
+
     use super::*;
 
     #[test]
@@ -484,7 +486,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), move |_| {
+        let loader = ImageLoader::new(Arc::default(), Blobs::default(), move |_| {
             let _ = sender.send(());
         });
         (loader, loaded)

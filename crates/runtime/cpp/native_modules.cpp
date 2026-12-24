@@ -9,7 +9,6 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
-#include "blobs.h"
 #include "image_size_promise.h"
 #include "js_strings.h"
 #include "networking.h"
@@ -184,6 +183,7 @@ void installNativeModules(
     std::shared_ptr<react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const rust::Box<Requests>> requests,
+    SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<const std::string> scriptUrl) {
   react::TurboModuleBinding::install(
@@ -191,9 +191,9 @@ void installNativeModules(
       [jsInvoker = std::move(jsInvoker),
        events = std::move(events),
        requests = std::move(requests),
+       blobs = std::move(blobs),
        dimensions = std::move(dimensions),
-       scriptUrl = std::move(scriptUrl),
-       blobs = std::make_shared<const rust::Box<Blobs>>(new_blobs())](
+       scriptUrl = std::move(scriptUrl)](
           jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);

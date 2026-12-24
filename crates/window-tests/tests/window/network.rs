@@ -74,7 +74,7 @@ fn shows_what_it_fetches() {
 fn shows_images_from_the_web() {
     let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("app/images/small.png");
     let image = fs::read(image).unwrap();
-    let mut app = open("WebImages", 600, 50, move |request, mut connection| {
+    let mut app = open("WebImages", 650, 50, move |request, mut connection| {
         let has = |header| request.lines().any(|line| line == header);
         let path = request.split(' ').nth(1).unwrap();
         let (headers, body) = match path {
@@ -104,7 +104,7 @@ fn shows_images_from_the_web() {
     });
     app.wait_for(|picture| {
         // One square for each thing the app expects, and one with an image.
-        (1..11).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
-            && picture.pixel(565, 15) != [255; 3]
+        (1..12).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
+            && picture.pixel(615, 15) != [255; 3]
     });
 }
