@@ -9,7 +9,7 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
-#include "image_size_promise.h"
+#include "image_promises.h"
 #include "js_strings.h"
 #include "networking.h"
 #include "runtime/src/lib.rs.h"
@@ -45,29 +45,20 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
   std::shared_ptr<const Dimensions> dimensions_;
 };
 
-// `getSize` and `getSizeWithHeaders` return it in different ways.
-using SizeArray = std::vector<double>;
-using SizeObject = std::map<std::string, double>;
-
-template <typename Size>
-class SizePromise final : public ImageSizePromise {
+// Settles a promise of JavaScript's from any thread.
+template <typename Value>
+class Settler {
  public:
-  using Promise = react::AsyncPromise<Size>;
+  using Promise = react::AsyncPromise<Value>;
 
-  SizePromise(std::shared_ptr<react::CallInvoker> jsInvoker, Promise promise)
+  Settler(std::shared_ptr<react::CallInvoker> jsInvoker, Promise promise)
       : jsInvoker_(std::move(jsInvoker)), promise_(std::move(promise)) {}
 
-  void resolve(uint32_t width, uint32_t height) override {
-    settle([width, height](Promise& promise) {
-      if constexpr (std::is_same_v<Size, SizeArray>) {
-        promise.resolve({static_cast<double>(width), static_cast<double>(height)});
-      } else {
-        promise.resolve({{"width", width}, {"height", height}});
-      }
-    });
+  void resolve(Value value) {
+    settle([value = std::move(value)](Promise& promise) { promise.resolve(value); });
   }
 
-  void reject(rust::Str reason) override {
+  void reject(rust::Str reason) {
     settle([reason = std::string(reason)](Promise& promise) {
       promise.reject(react::Error(reason));
     });
@@ -82,6 +73,68 @@ class SizePromise final : public ImageSizePromise {
 
   std::shared_ptr<react::CallInvoker> jsInvoker_;
   Promise promise_;
+};
+
+// `getSize` and `getSizeWithHeaders` return it in different ways.
+using SizeArray = std::vector<double>;
+using SizeObject = std::map<std::string, double>;
+
+template <typename Size>
+class SizePromise final : public ImageSizePromise {
+ public:
+  explicit SizePromise(Settler<Size> settler) : settler_(std::move(settler)) {}
+
+  void resolve(uint32_t width, uint32_t height) override {
+    if constexpr (std::is_same_v<Size, SizeArray>) {
+      settler_.resolve({static_cast<double>(width), static_cast<double>(height)});
+    } else {
+      settler_.resolve({{"width", width}, {"height", height}});
+    }
+  }
+
+  void reject(rust::Str reason) override {
+    settler_.reject(reason);
+  }
+
+ private:
+  Settler<Size> settler_;
+};
+
+class PrefetchPromise final : public ImagePrefetchPromise {
+ public:
+  explicit PrefetchPromise(Settler<bool> settler) : settler_(std::move(settler)) {}
+
+  void resolve(bool isKept) override {
+    settler_.resolve(isKept);
+  }
+
+  void reject(rust::Str reason) override {
+    settler_.reject(reason);
+  }
+
+ private:
+  Settler<bool> settler_;
+};
+
+// Where each image is.
+using CachedImages = std::map<std::string, std::string>;
+
+class QueryPromise final : public ImageQueryPromise {
+ public:
+  explicit QueryPromise(Settler<CachedImages> settler) : settler_(std::move(settler)) {}
+
+  void resolve(rust::Vec<CachedImage> images) override {
+    CachedImages result;
+    for (const auto& image : images) {
+      result[std::string(image.uri)] = !image.is_in_memory ? "disk"
+          : image.is_on_disk                                 ? "disk/memory"
+                                                             : "memory";
+    }
+    settler_.resolve(std::move(result));
+  }
+
+ private:
+  Settler<CachedImages> settler_;
 };
 
 // What `Image` has besides the component. It can't be loaded without this.
@@ -107,40 +160,55 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
     return measure<SizeObject>(runtime, uri, headers);
   }
 
-  react::AsyncPromise<bool> prefetchImage(jsi::Runtime& runtime, const std::string&) {
-    return unsupported<bool>(runtime, "Image.prefetch");
+  react::AsyncPromise<bool> prefetchImage(jsi::Runtime& runtime, const std::string& uri) {
+    react::AsyncPromise<bool> promise(runtime, jsInvoker_);
+    (*events_)->image_prefetch_requested(
+        toSource(uri), std::make_unique<PrefetchPromise>(Settler(jsInvoker_, promise)));
+    return promise;
   }
 
+  // The rest is for apps that say who downloads what.
   react::AsyncPromise<bool> prefetchImageWithMetadata(
-      jsi::Runtime& runtime, const std::string&, const std::string&, double) {
-    return unsupported<bool>(runtime, "Image.prefetchWithMetadata");
+      jsi::Runtime& runtime, const std::string& uri, const std::string&, double) {
+    return prefetchImage(runtime, uri);
   }
 
-  react::AsyncPromise<jsi::Object> queryCache(jsi::Runtime& runtime, const jsi::Array&) {
-    return unsupported<jsi::Object>(runtime, "Image.queryCache");
+  react::AsyncPromise<CachedImages> queryCache(
+      jsi::Runtime& runtime, const std::vector<std::string>& uris) {
+    rust::Vec<rust::String> converted;
+    for (const auto& uri : uris) {
+      converted.push_back(toRust(uri));
+    }
+    react::AsyncPromise<CachedImages> promise(runtime, jsInvoker_);
+    (*events_)->image_query_requested(
+        std::move(converted), std::make_unique<QueryPromise>(Settler(jsInvoker_, promise)));
+    return promise;
   }
 
  private:
+  static ImageSource toSource(const std::string& uri) {
+    return {
+        .uri = toRust(uri),
+        .method = {},
+        .headers = {},
+        .body = {},
+        .cache = CacheMode::Default,
+    };
+  }
+
   template <typename Size>
   react::AsyncPromise<Size> measure(
       jsi::Runtime& runtime,
       const std::string& uri,
       const std::map<std::string, std::string>& headers) {
-    ImageSource source{.uri = toRust(uri), .method = {}, .headers = {}, .body = {}};
+    auto source = toSource(uri);
     // They're in alphabetical order already.
     for (const auto& [name, value] : headers) {
       source.headers.push_back(HttpHeader{.name = toRust(name), .value = toRust(value)});
     }
     react::AsyncPromise<Size> promise(runtime, jsInvoker_);
     (*events_)->image_size_requested(
-        std::move(source), std::make_unique<SizePromise<Size>>(jsInvoker_, promise));
-    return promise;
-  }
-
-  template <typename T>
-  react::AsyncPromise<T> unsupported(jsi::Runtime& runtime, const std::string& name) {
-    react::AsyncPromise<T> promise(runtime, jsInvoker_);
-    promise.reject(react::Error(name + " isn't supported yet."));
+        std::move(source), std::make_unique<SizePromise<Size>>(Settler(jsInvoker_, promise)));
     return promise;
   }
 

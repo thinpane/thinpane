@@ -12,9 +12,9 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, HttpHeader, Image,
-    ImageSizePromise, ImageSource, JsError, LogLevel, MountOperation, Offset, PointerEvents,
-    ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    BorderStyle, CacheMode, CornerRadius, Delegate, DragPhase, Edges, Frame, HttpHeader, Image,
+    ImageRequest, ImageSource, JsError, LogLevel, MountOperation, Offset, PointerEvents, ROOT_TAG,
+    ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -55,8 +55,8 @@ impl Delegate for Recorder {
 
     fn frame_requested(&self) {}
 
-    fn image_size_requested(&self, _: ImageSource, _: ImageSizePromise) {
-        unreachable!("nothing asks for one");
+    fn image_requested(&self, _: ImageRequest) {
+        unreachable!("no app here asks for one");
     }
 }
 
@@ -441,6 +441,7 @@ fn picks_the_image_that_fits() {
             })
             .into(),
         body: "body".to_owned(),
+        cache: CacheMode::ForceCache,
         ..source("file:///small.png")
     };
     assert_eq!(

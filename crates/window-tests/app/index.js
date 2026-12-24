@@ -684,6 +684,53 @@ function WebImage() {
   return <Image source={{uri: `${global.server}/image`}} style={{flex: 1}} />;
 }
 
+// Downloads images before it shows them.
+function CachedImages() {
+  const [isReady, setIsReady] = useState(false);
+  const uri = path => global.server + path;
+  const loaded = ['onLoadStart', 'onLoad 64x48', 'onLoadEnd'];
+  const image = (events, path, cache, after) => (
+    <Expect events={events}>
+      {report => {
+        const watch = event => {
+          report(event);
+          if (event === 'onLoadEnd') {
+            after?.(report);
+          }
+        };
+        return <WatchedImage report={watch} source={{uri: uri(path), cache}} />;
+      }}
+    </Expect>
+  );
+  const query = async (paths, report) => {
+    const found = await Image.queryCache(paths.map(uri));
+    report(paths.map(path => found[uri(path)] ?? 'nowhere').join());
+  };
+  const queryKept = report => query(['/kept', '/old'], report);
+  return (
+    <View style={styles.window}>
+      <Expect events={['true,true,false,failed', 'disk,disk,nowhere']}>
+        {report => <PrefetchedImages report={report} query={query} onDone={setIsReady} />}
+      </Expect>
+      {isReady && image([...loaded, 'disk/memory,disk'], '/kept', 'only-if-cached', queryKept)}
+      {isReady && image(['onLoadStart', 'onError reason', 'onLoadEnd'], '/private', 'only-if-cached')}
+      {isReady && image(loaded, '/private', 'reload')}
+    </View>
+  );
+}
+
+function PrefetchedImages({report, query, onDone}) {
+  const latest = useRef(report);
+  useEffect(() => {
+    const prefetch = path => Image.prefetch(global.server + path).catch(() => 'failed');
+    Promise.all(['/kept', '/old', '/private', '/missing'].map(prefetch))
+      .then(results => latest.current(results.join()))
+      .then(() => query(['/kept', '/old', '/private'], latest.current))
+      .then(() => onDone(true));
+  }, []);
+  return null;
+}
+
 function WebImages() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   useEffect(() => {
@@ -859,6 +906,7 @@ AppRegistry.registerComponent('ImageEffects', () => ImageEffects);
 AppRegistry.registerComponent('ImageEvents', () => ImageEvents);
 AppRegistry.registerComponent('WebImage', () => WebImage);
 AppRegistry.registerComponent('WebImages', () => WebImages);
+AppRegistry.registerComponent('CachedImages', () => CachedImages);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);

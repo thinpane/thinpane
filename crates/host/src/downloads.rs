@@ -10,7 +10,7 @@ use std::{
 use bytes::Bytes;
 use cache::{Cache, Found, Key};
 use network::{Client, Event, Request, Sending};
-use runtime::{Blobs, ImageSource};
+use runtime::{Blobs, CacheMode, ImageSource};
 use url::Url;
 
 use crate::{
@@ -66,6 +66,13 @@ struct Unfinished {
     /// On disk, but the server has to say whether it's still the same.
     expired: Option<Found>,
     waiting: Vec<Job>,
+}
+
+/// Where a file came from.
+enum Origin {
+    Disk,
+    /// With what it takes to put it on disk.
+    Elsewhere(Option<Answer>),
 }
 
 struct Shared {
@@ -145,6 +152,28 @@ impl Downloads {
             download.look_up(false);
         }
         Some(download)
+    }
+
+    /// Finds out which addresses are on disk. The job runs on another thread.
+    pub fn find_on_disk(
+        &self,
+        uris: Vec<String>,
+        job: impl FnOnce(Vec<(String, bool)>) + Send + 'static,
+    ) {
+        let cache = self.shared.cache.clone();
+        self.shared.disk.run(move || {
+            let is_on_disk = |uri: &str| {
+                let (Some(cache), Some(_)) = (&cache, server(uri)) else {
+                    return false;
+                };
+                Key::new(uri, &[]).is_some_and(|key| cache.contains(&key))
+            };
+            let find = |uri: String| {
+                let is_on_disk = is_on_disk(&uri);
+                (uri, is_on_disk)
+            };
+            job(uris.into_iter().map(find).collect());
+        });
     }
 }
 
@@ -256,11 +285,38 @@ impl Download {
         }
     }
 
-    /// Looks for the file on disk before it's downloaded.
-    fn look_up(self: &Arc<Self>, accepts_expired: bool) {
-        let (Some(cache), Some(key)) = (&self.shared.cache, &self.key) else {
+    /// Runs a job once the file is on disk, or can't be. It's told which.
+    pub fn then_on_disk(
+        self: &Arc<Self>,
+        job: impl FnOnce(Result<bool, Failure>) + Send + 'static,
+    ) {
+        let download = self.clone();
+        self.then(move |file| {
+            if let Err(failure) = file {
+                return job(Err(failure));
+            }
+            // It's stored before this runs.
+            let shared = download.shared.clone();
+            shared.disk.run(move || {
+                let is_on_disk = matches!(*download.state.lock().unwrap(), State::OnDisk);
+                drop(download);
+                job(Ok(is_on_disk));
+            });
+        });
+    }
+
+    /// Looks for the file on disk before it's downloaded, unless the app doesn't want
+    /// that. One that was used already is still good enough.
+    fn look_up(self: &Arc<Self>, was_used: bool) {
+        let mode = self.source.cache;
+        if mode == CacheMode::Reload && !was_used {
             return self.shared.add(self);
+        }
+        let (Some(cache), Some(key)) = (&self.shared.cache, &self.key) else {
+            return self.miss();
         };
+        let accepts_expired =
+            was_used || matches!(mode, CacheMode::ForceCache | CacheMode::OnlyIfCached);
         let (cache, key) = (cache.clone(), key.clone());
         let download = Arc::downgrade(self);
         self.shared.disk.run(move || {
@@ -270,16 +326,25 @@ impl Download {
             };
             match cache.find(&key, SystemTime::now()) {
                 Some(found) if found.is_fresh || accepts_expired => {
-                    download.finish(Ok(found.file), true);
+                    download.finish(Ok(found.file), Origin::Disk);
                 }
                 found => {
                     if let State::Unfinished(state) = &mut *download.state.lock().unwrap() {
                         state.expired = found.filter(|found| !found.validators.is_empty());
                     }
-                    download.shared.add(&download);
+                    download.miss();
                 }
             }
         });
+    }
+
+    /// Downloads what isn't on disk.
+    fn miss(self: &Arc<Self>) {
+        if self.source.cache == CacheMode::OnlyIfCached {
+            let failure = "it isn't on disk, and may not be downloaded".into();
+            return self.finish(Err(failure), Origin::Elsewhere(None));
+        }
+        self.shared.add(self);
     }
 
     fn start(self: &Arc<Self>, turn: Turn) {
@@ -303,12 +368,11 @@ impl Download {
                     *download.progress.lock().unwrap() = Some(progress);
                     (download.shared.on_progress)();
                 }
-                Received::Failed(failure) => download.finish(Err(failure), false),
+                Received::Failed(failure) => {
+                    download.finish(Err(failure), Origin::Elsewhere(None));
+                }
                 Received::All(file, answer) => {
-                    download.finish(Ok(file.clone()), false);
-                    if let Some(answer) = answer {
-                        download.store(file, answer);
-                    }
+                    download.finish(Ok(file), Origin::Elsewhere(answer));
                 }
             }
         });
@@ -329,16 +393,15 @@ impl Download {
         request
     }
 
-    fn finish(&self, result: Result<Bytes, Failure>, is_on_disk: bool) {
+    fn finish(self: &Arc<Self>, result: Result<Bytes, Failure>, origin: Origin) {
         let mut state = self.state.lock().unwrap();
         // What still arrives of a file that failed doesn't matter.
         if !matches!(*state, State::Unfinished(_)) {
             return;
         }
-        let finished = if is_on_disk {
-            State::OnDisk
-        } else {
-            State::InMemory(result.clone())
+        let finished = match &origin {
+            Origin::Disk => State::OnDisk,
+            Origin::Elsewhere(_) => State::InMemory(result.clone()),
         };
         let State::Unfinished(Unfinished {
             running, waiting, ..
@@ -349,6 +412,9 @@ impl Download {
         drop(state);
         // The next one can start while this one is decoded.
         drop(running);
+        if let (Ok(file), Origin::Elsewhere(Some(answer))) = (&result, origin) {
+            self.store(file.clone(), answer);
+        }
         for job in waiting {
             job(result.clone());
         }
@@ -494,7 +560,7 @@ mod tests {
         fs,
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
-        path::Path,
+        path::{Path, PathBuf},
         sync::mpsc::{self, Sender, channel},
         thread,
         time::Duration,
@@ -735,14 +801,25 @@ mod tests {
         assert_eq!(failure.status, 0);
     }
 
+    /// An empty folder.
+    fn folder(name: &str) -> PathBuf {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/downloads")
+            .join(name);
+        let _ = fs::remove_dir_all(&folder);
+        folder
+    }
+
+    /// Like an app that starts with these files on disk.
+    fn downloads_in(folder: &Path) -> Downloads {
+        let cache = Cache::new(folder.to_owned(), 1_000_000);
+        Downloads::new(Arc::default(), Blobs::default(), Some(cache), || {})
+    }
+
     #[test]
     fn keeps_files_on_disk() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/downloads");
-        let _ = fs::remove_dir_all(&folder);
-        let new = || {
-            let cache = Cache::new(folder.clone(), 1_000_000);
-            Downloads::new(Arc::default(), Blobs::default(), Some(cache), || {})
-        };
+        let folder = folder("kept");
+        let new = || downloads_in(&folder);
         // Once it's on disk, it isn't in memory any more.
         let wait_for_disk = |download: &Arc<Download>| {
             let start = Instant::now();
@@ -806,6 +883,71 @@ mod tests {
         let mut downloads = new();
         let _moved = get(&mut downloads, "moved");
         next();
+    }
+
+    #[test]
+    fn uses_the_disk_as_the_app_says() {
+        let folder = folder("modes");
+        let (server, asked) = serve();
+        // Each time like in an app that just started.
+        let get = |path: &str, cache| {
+            let plain = source(format!("{server}/{path}"));
+            let source = ImageSource {
+                cache,
+                ..(*plain).clone()
+            };
+            downloads_in(&folder).get(&Arc::new(source)).unwrap()
+        };
+        let wait_for_disk = |download: Arc<Download>| {
+            let (sender, done) = channel();
+            download.then_on_disk(move |is_on_disk| sender.send(is_on_disk).unwrap());
+            done.recv_timeout(LONG).unwrap()
+        };
+        let answer = |headers: &str, body: &str| {
+            let request = asked.recv_timeout(LONG).unwrap();
+            assert!(!request.request.to_lowercase().contains("if-none-match"));
+            request.answer(&format!("200 OK\r\n{headers}"), body);
+        };
+
+        let missing = wait(&get("a", CacheMode::OnlyIfCached)).unwrap_err();
+        assert!(missing.reason.contains("isn't on disk"), "{missing:?}");
+        // It's too old at once.
+        let old = "Cache-Control: max-age=0\r\nETag: \"1\"";
+        let first = get("a", CacheMode::ForceCache);
+        answer(old, "first");
+        assert_eq!(wait_for_disk(first), Ok(true));
+        for mode in [CacheMode::ForceCache, CacheMode::OnlyIfCached] {
+            assert_eq!(wait(&get("a", mode)), Ok("first".into()));
+        }
+        assert!(asked.try_recv().is_err());
+
+        let reloaded = get("a", CacheMode::Reload);
+        answer("Cache-Control: max-age=1000", "second");
+        assert_eq!(wait_for_disk(reloaded), Ok(true));
+        assert_eq!(wait(&get("a", CacheMode::Default)), Ok("second".into()));
+        let again = get("a", CacheMode::Reload);
+        answer("Cache-Control: no-store", "third");
+        assert_eq!(wait(&again), Ok("third".into()));
+
+        // This one may not be kept.
+        let private = get("b", CacheMode::Default);
+        answer("Cache-Control: no-store", "private");
+        assert_eq!(wait_for_disk(private), Ok(false));
+        let failed = get("c", CacheMode::Default);
+        asked
+            .recv_timeout(LONG)
+            .unwrap()
+            .answer("404 Not Found", "");
+        assert_eq!(wait_for_disk(failed).unwrap_err().status, 404);
+
+        let uris = ["/a", "/b", "/c"].map(|path| format!("{server}{path}"));
+        let (sender, found) = channel();
+        downloads_in(&folder).find_on_disk(uris.to_vec(), move |uris| sender.send(uris).unwrap());
+        let [a, b, c] = uris;
+        assert_eq!(
+            found.recv_timeout(LONG).unwrap(),
+            [(a, true), (b, false), (c, false)]
+        );
     }
 
     #[test]

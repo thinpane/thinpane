@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use runtime::{Delegate, ImageSizePromise, ImageSource, JsError, LogLevel, Runtime, WindowMetrics};
+use runtime::{Delegate, ImageRequest, JsError, LogLevel, Runtime, WindowMetrics};
 
 enum Event {
     Log(LogLevel, String),
@@ -31,8 +31,8 @@ impl Delegate for Recorder {
         let _ = self.0.send(Event::FrameRequested);
     }
 
-    fn image_size_requested(&self, _: ImageSource, _: ImageSizePromise) {
-        unreachable!("nothing asks for one");
+    fn image_requested(&self, _: ImageRequest) {
+        unreachable!("no app here asks for one");
     }
 }
 

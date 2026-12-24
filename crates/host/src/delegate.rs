@@ -1,4 +1,4 @@
-use runtime::{Delegate, ImageSizePromise, ImageSource, JsError, LogLevel};
+use runtime::{Delegate, ImageRequest, JsError, LogLevel};
 use winit::event_loop::EventLoopProxy;
 
 /// What other threads ask of the main one.
@@ -7,8 +7,7 @@ pub enum Wake {
     Frame,
     /// More of an image was downloaded.
     ImageProgress,
-    /// JavaScript wants to know how large an image is.
-    ImageSize(ImageSource, ImageSizePromise),
+    Image(ImageRequest),
 }
 
 pub struct HostDelegate {
@@ -43,7 +42,7 @@ impl Delegate for HostDelegate {
         let _ = self.proxy.send_event(Wake::Frame);
     }
 
-    fn image_size_requested(&self, source: ImageSource, promise: ImageSizePromise) {
-        let _ = self.proxy.send_event(Wake::ImageSize(source, promise));
+    fn image_requested(&self, request: ImageRequest) {
+        let _ = self.proxy.send_event(Wake::Image(request));
     }
 }

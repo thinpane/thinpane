@@ -118,6 +118,11 @@ impl Cache {
         })
     }
 
+    /// Whether there's a file, even if it's too old.
+    pub fn contains(&self, key: &Key) -> bool {
+        self.folder.join(&key.name).is_file()
+    }
+
     /// Stores what a server answered with status 200. Returns whether that's
     /// allowed, useful and done.
     pub fn store(&self, key: &Key, headers: &Headers, file: &[u8], now: SystemTime) -> bool {

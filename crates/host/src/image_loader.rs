@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock, Weak},
@@ -10,7 +10,7 @@ use cache::Cache;
 use data_url::DataUrl;
 use network::Client;
 use peniko::ImageData;
-use runtime::{Blobs, ImageSource};
+use runtime::{Blobs, CachedImage, ImageSource};
 use url::Url;
 
 use crate::{
@@ -162,6 +162,57 @@ impl ImageLoader {
                 Ok((image.width(), image.height()))
             });
             on_size(size.map_err(|failure| failure.reason));
+        });
+    }
+
+    /// Downloads an image to the disk, so that it's there when it's shown. `on_done`
+    /// is called on another thread, and told whether it's kept: not all servers
+    /// allow that. Those that aren't from the web are there anyway.
+    pub fn prefetch(
+        &mut self,
+        source: ImageSource,
+        on_done: impl FnOnce(Result<bool, String>) + Send + 'static,
+    ) {
+        let source = Arc::new(source);
+        let download = self.downloads.get(&source);
+        if let Some(download) = download.filter(|_| !source.uri.starts_with("blob:")) {
+            download.then_on_disk(move |is_kept| {
+                on_done(is_kept.map_err(|failure| describe(&source.uri, &failure.reason)));
+            });
+        } else {
+            self.measure((*source).clone(), move |size| on_done(size.map(|_| true)));
+        }
+    }
+
+    /// Finds out which addresses are in memory, because a view shows them, or on
+    /// disk. The others are left out. `on_done` is called on another thread.
+    pub fn query(
+        &self,
+        uris: Vec<String>,
+        on_done: impl FnOnce(Vec<CachedImage>) + Send + 'static,
+    ) {
+        let asked: HashSet<_> = uris.iter().collect();
+        let in_memory: HashSet<_> = self
+            .images
+            .values()
+            .filter_map(Weak::upgrade)
+            .filter(|image| matches!(image.result(), Some(Ok(_))))
+            // With headers it can be another image.
+            .filter(|image| image.request.source.headers.is_empty())
+            .filter(|image| asked.contains(&image.request.source.uri))
+            .map(|image| image.request.source.uri.clone())
+            .collect();
+        self.downloads.find_on_disk(uris, move |uris| {
+            let images = uris.into_iter().map(|(uri, is_on_disk)| CachedImage {
+                is_in_memory: in_memory.contains(&uri),
+                is_on_disk,
+                uri,
+            });
+            on_done(
+                images
+                    .filter(|image| image.is_in_memory || image.is_on_disk)
+                    .collect(),
+            );
         });
     }
 
@@ -358,6 +409,41 @@ mod tests {
         let error = size(&long).unwrap_err();
         assert!(error.contains("é…: it isn't"), "{error}");
         assert!(error.chars().count() < 300, "{error}");
+    }
+
+    #[test]
+    fn prefetches_and_finds_images() {
+        let (mut loader, loaded) = loader();
+        let uri = format!("{FILES}/quarters.png");
+        let mut prefetch = |uri: &str| {
+            let (sender, done) = channel();
+            loader.prefetch(source(uri), move |is_kept| sender.send(is_kept).unwrap());
+            done.recv().unwrap()
+        };
+        assert_eq!(prefetch(&uri), Ok(true));
+        let error = prefetch("http://127.0.0.1:1/a.png?token=secret").unwrap_err();
+        assert!(
+            error.contains("http://127.0.0.1:1/a.png: ") && error.contains("refused"),
+            "{error}"
+        );
+
+        let query = |loader: &ImageLoader| {
+            let (sender, found) = channel();
+            let uris = vec![uri.clone(), "http://127.0.0.1:1/a.png".to_owned()];
+            loader.query(uris, move |images| sender.send(images).unwrap());
+            found.recv().unwrap()
+        };
+        assert_eq!(query(&loader), []);
+        let shown = loader.load(request(&uri, 20));
+        loaded.recv().unwrap();
+        let expected = CachedImage {
+            uri: uri.clone(),
+            is_in_memory: true,
+            is_on_disk: false,
+        };
+        assert_eq!(query(&loader), [expected]);
+        drop(shown);
+        assert_eq!(query(&loader), []);
     }
 
     #[test]

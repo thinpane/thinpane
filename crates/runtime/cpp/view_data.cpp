@@ -324,12 +324,26 @@ Frame toFrame(const react::Rect& rect) {
   };
 }
 
+CacheMode toCacheMode(react::ImageSource::CacheStategy mode) {
+  switch (mode) {
+    case react::ImageSource::CacheStategy::Default:
+      return CacheMode::Default;
+    case react::ImageSource::CacheStategy::Reload:
+      return CacheMode::Reload;
+    case react::ImageSource::CacheStategy::ForceCache:
+      return CacheMode::ForceCache;
+    case react::ImageSource::CacheStategy::OnlyIfCached:
+      return CacheMode::OnlyIfCached;
+  }
+}
+
 ImageSource toImageSource(const react::ImageSource& source) {
   ImageSource result{
       .uri = rust::String::lossy(source.uri),
       .method = rust::String::lossy(source.method),
       .headers = {},
       .body = rust::String::lossy(source.body),
+      .cache = toCacheMode(source.cache),
   };
   // React Native has them in any order, and it can differ for the same ones.
   auto headers = source.headers;

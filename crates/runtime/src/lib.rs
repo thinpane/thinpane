@@ -16,10 +16,11 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use blobs::Blobs;
 pub use ffi::{
-    Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
-    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image,
-    ImageSource, JsError, Length, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode,
-    Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorStop, CornerRadii,
+    CornerRadius, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame, Gradient,
+    GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Offset, Outline,
+    PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame, Touch, TouchPhase,
+    Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -343,6 +344,29 @@ mod ffi {
         /// In alphabetical order.
         headers: Vec<HttpHeader>,
         body: String,
+        cache: CacheMode,
+    }
+
+    /// Whether an image from the web can come from the disk.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    enum CacheMode {
+        /// As long as its server allows.
+        #[default]
+        Default,
+        /// Never.
+        Reload,
+        /// Even if it's too old.
+        ForceCache,
+        /// Even if it's too old, and it isn't downloaded.
+        OnlyIfCached,
+    }
+
+    /// An image that's in memory, on disk or both.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct CachedImage {
+        uri: String,
+        is_in_memory: bool,
+        is_on_disk: bool,
     }
 
     /// How large an image is, and where in its area.
@@ -505,6 +529,16 @@ mod ffi {
             source: ImageSource,
             promise: UniquePtr<ImageSizePromise>,
         );
+        fn image_prefetch_requested(
+            self: &Events,
+            source: ImageSource,
+            promise: UniquePtr<ImagePrefetchPromise>,
+        );
+        fn image_query_requested(
+            self: &Events,
+            uris: Vec<String>,
+            promise: UniquePtr<ImageQueryPromise>,
+        );
 
         type Blobs;
         fn add(self: &Blobs, data: Vec<u8>) -> String;
@@ -578,10 +612,17 @@ mod ffi {
     }
 
     unsafe extern "C++" {
-        include!("image_size_promise.h");
+        include!("image_promises.h");
         type ImageSizePromise;
         fn resolve(self: Pin<&mut ImageSizePromise>, width: u32, height: u32);
         fn reject(self: Pin<&mut ImageSizePromise>, reason: &str);
+
+        type ImagePrefetchPromise;
+        fn resolve(self: Pin<&mut ImagePrefetchPromise>, is_kept: bool);
+        fn reject(self: Pin<&mut ImagePrefetchPromise>, reason: &str);
+
+        type ImageQueryPromise;
+        fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
     }
 
     unsafe extern "C++" {
@@ -613,8 +654,17 @@ pub trait Delegate: Send + Sync {
     /// JavaScript or an animation waits for a frame: [`Runtime::start_frame`] and
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
-    /// JavaScript wants to know how large an image is.
-    fn image_size_requested(&self, source: ImageSource, promise: ImageSizePromise);
+    fn image_requested(&self, request: ImageRequest);
+}
+
+/// What JavaScript wants of an image besides showing it.
+pub enum ImageRequest {
+    /// How large it is.
+    Size(ImageSource, ImageSizePromise),
+    /// To have it on disk already when it's shown.
+    Prefetch(ImageSource, ImagePrefetchPromise),
+    /// Which of these are in memory or on disk.
+    Query(Vec<String>, ImageQueryPromise),
 }
 
 /// JavaScript waits for the size of an image.
@@ -631,6 +681,36 @@ impl ImageSizePromise {
             Ok((width, height)) => self.0.pin_mut().resolve(width, height),
             Err(reason) => self.0.pin_mut().reject(&reason),
         }
+    }
+}
+
+/// JavaScript waits for an image to be on disk.
+pub struct ImagePrefetchPromise(UniquePtr<ffi::ImagePrefetchPromise>);
+
+// SAFETY: it passes the result on to JavaScript's thread.
+unsafe impl Send for ImagePrefetchPromise {}
+
+impl ImagePrefetchPromise {
+    /// Tells JavaScript whether the image is kept, or why there's none. It can be
+    /// called on any thread.
+    pub fn settle(mut self, is_kept: Result<bool, String>) {
+        match is_kept {
+            Ok(is_kept) => self.0.pin_mut().resolve(is_kept),
+            Err(reason) => self.0.pin_mut().reject(&reason),
+        }
+    }
+}
+
+/// JavaScript waits to know where images are.
+pub struct ImageQueryPromise(UniquePtr<ffi::ImageQueryPromise>);
+
+// SAFETY: it passes the images on to JavaScript's thread.
+unsafe impl Send for ImageQueryPromise {}
+
+impl ImageQueryPromise {
+    /// It can be called on any thread.
+    pub fn resolve(mut self, images: Vec<CachedImage>) {
+        self.0.pin_mut().resolve(images);
     }
 }
 
@@ -784,8 +864,22 @@ impl Events {
     }
 
     fn image_size_requested(&self, source: ImageSource, promise: UniquePtr<ffi::ImageSizePromise>) {
-        self.0
-            .image_size_requested(source, ImageSizePromise(promise));
+        let request = ImageRequest::Size(source, ImageSizePromise(promise));
+        self.0.image_requested(request);
+    }
+
+    fn image_prefetch_requested(
+        &self,
+        source: ImageSource,
+        promise: UniquePtr<ffi::ImagePrefetchPromise>,
+    ) {
+        let request = ImageRequest::Prefetch(source, ImagePrefetchPromise(promise));
+        self.0.image_requested(request);
+    }
+
+    fn image_query_requested(&self, uris: Vec<String>, promise: UniquePtr<ffi::ImageQueryPromise>) {
+        let request = ImageRequest::Query(uris, ImageQueryPromise(promise));
+        self.0.image_requested(request);
     }
 }
 

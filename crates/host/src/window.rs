@@ -5,7 +5,7 @@ use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
-use runtime::{DragPhase, Offset, Runtime, Touch, WindowMetrics};
+use runtime::{DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -252,9 +252,17 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.report_image(tag, &event);
                 }
             }
-            Wake::ImageSize(source, promise) => {
+            Wake::Image(ImageRequest::Size(source, promise)) => {
                 open.images
                     .measure(source, move |size| promise.settle(size));
+            }
+            Wake::Image(ImageRequest::Prefetch(source, promise)) => {
+                open.images
+                    .prefetch(source, move |is_kept| promise.settle(is_kept));
+            }
+            Wake::Image(ImageRequest::Query(uris, promise)) => {
+                open.images
+                    .query(uris, move |images| promise.resolve(images));
             }
         }
     }

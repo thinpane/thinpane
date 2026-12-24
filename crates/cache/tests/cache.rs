@@ -45,8 +45,10 @@ fn keeps_files_until_they_expire() {
     let cache = cache("expire");
     let now = SystemTime::now();
     assert!(cache.find(&key(URL), now).is_none());
+    assert!(!cache.contains(&key(URL)));
     let fresh = headers(&[("cache-control", "max-age=60"), ("etag", "\"1\"")]);
     assert!(cache.store(&key(URL), &fresh, b"file", now));
+    assert!(cache.contains(&key(URL)));
 
     let found = cache.find(&key(URL), now + MINUTE / 2).unwrap();
     assert!(found.is_fresh);

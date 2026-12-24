@@ -115,6 +115,24 @@ fn shows_images_from_the_web() {
 }
 
 #[test]
+fn controls_which_images_are_on_disk() {
+    let server = serve(move |request, connection| {
+        let headers = match request.split(' ').nth(1).unwrap() {
+            "/kept" => "200 OK\r\nCache-Control: max-age=1000",
+            "/old" => "200 OK\r\nCache-Control: max-age=0\r\nETag: \"1\"",
+            "/private" => "200 OK\r\nCache-Control: no-store",
+            _ => return write(connection, "404 Not Found", b""),
+        };
+        write(connection, headers, &small_image());
+    });
+    let _ = fs::remove_dir_all(output("CachedImages-cache"));
+    open("CachedImages", 200, 50, &server).wait_for(|picture| {
+        // One square for each thing the app expects.
+        (0..4).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
+    });
+}
+
+#[test]
 fn shows_images_again_without_the_server() {
     let (sender, requests) = channel();
     let server = serve(move |request, connection| {

@@ -104,6 +104,7 @@ function Images() {
       method: 'POST',
       headers: {b: '2', c: '3', a: '1'},
       body: 'body',
+      cache: 'force-cache',
     },
     {uri: 'file:///large.png', width: 50, height: 50, scale: 2},
   ];
