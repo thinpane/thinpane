@@ -6,16 +6,16 @@ mod requests;
 mod sockets;
 mod text;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use ::text::TextLayout;
+use ::text::{FontFile, TextLayout};
 use cxx::UniquePtr;
 use network::Client;
 use url::Url;
 
 use requests::Requests;
 use sockets::{Sockets, encode_base64};
-use text::{LayoutHandle, TextContext, new_text_context};
+use text::{LayoutHandle, TextContext};
 
 pub use blobs::Blobs;
 pub use ffi::{
@@ -715,7 +715,6 @@ mod ffi {
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
 
         type TextContext;
-        fn new_text_context() -> Box<TextContext>;
         fn layout(
             self: &TextContext,
             runs: &[TextRun],
@@ -742,6 +741,7 @@ mod ffi {
             requests: Box<Requests>,
             sockets: Box<Sockets>,
             blobs: Box<Blobs>,
+            text_context: Box<TextContext>,
             metrics: &WindowMetrics,
             color_scheme: ColorScheme,
         ) -> UniquePtr<Instance>;
@@ -1085,10 +1085,12 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// Its requests share the client's connections and cookies.
+    /// Its requests share the client's connections and cookies. Text can use the
+    /// fonts, besides the system's.
     pub fn new(
         delegate: impl Delegate + 'static,
         client: Arc<Client>,
+        fonts: &[FontFile],
         metrics: WindowMetrics,
         color_scheme: ColorScheme,
     ) -> Self {
@@ -1098,6 +1100,7 @@ impl Runtime {
             Box::new(Requests::new(client.clone())),
             Box::new(Sockets::new(client)),
             Box::new(blobs.clone()),
+            Box::new(TextContext(Mutex::new(::text::TextContext::new(fonts)))),
             &metrics,
             color_scheme,
         );

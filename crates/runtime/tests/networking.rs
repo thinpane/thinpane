@@ -95,6 +95,7 @@ impl App {
         let runtime = Runtime::new(
             Recorder(sender),
             Arc::default(),
+            &[],
             metrics,
             ColorScheme::Light,
         );

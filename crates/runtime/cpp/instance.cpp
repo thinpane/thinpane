@@ -129,6 +129,7 @@ Instance::Instance(
     rust::Box<Requests> requests,
     rust::Box<Sockets> sockets,
     rust::Box<Blobs> blobs,
+    rust::Box<TextContext> textContext,
     const WindowMetrics& metrics,
     ColorScheme colorScheme)
     : state_(std::make_unique<State>()) {
@@ -155,7 +156,7 @@ Instance::Instance(
       });
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
-  state_->fabric = std::make_unique<Fabric>(*state_->react, events);
+  state_->fabric = std::make_unique<Fabric>(*state_->react, events, std::move(textContext));
   state_->frames = std::make_shared<AnimationFrames>(
       state_->react->getBufferedRuntimeExecutor(), [events] { (*events)->frame_requested(); });
 
@@ -290,6 +291,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Requests> requests,
     rust::Box<Sockets> sockets,
     rust::Box<Blobs> blobs,
+    rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
     ColorScheme color_scheme) {
   return std::make_unique<Instance>(
@@ -297,6 +299,7 @@ std::unique_ptr<Instance> new_instance(
       std::move(requests),
       std::move(sockets),
       std::move(blobs),
+      std::move(text_context),
       metrics,
       color_scheme);
 }

@@ -159,10 +159,13 @@ const react::ParagraphState& getParagraph(const react::ShadowView& view) {
 
 } // namespace
 
-Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events)
+Fabric::Fabric(
+    react::ReactInstance& react,
+    std::shared_ptr<rust::Box<Events>> events,
+    rust::Box<TextContext> textContext)
     : events_(std::move(events)),
       components_(makeComponents(events_)),
-      textLayouts_(std::make_shared<const TextLayouts>()),
+      textLayouts_(std::make_shared<const TextLayouts>(std::move(textContext))),
       choreographer_(
           std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
       animatedCommits_(std::make_shared<AnimatedCommits>()),

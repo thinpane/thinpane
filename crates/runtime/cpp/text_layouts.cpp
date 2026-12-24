@@ -243,7 +243,8 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
 
 } // namespace
 
-TextLayouts::TextLayouts() : TextLayoutManager(nullptr), context_(new_text_context()) {}
+TextLayouts::TextLayouts(rust::Box<TextContext> context)
+    : TextLayoutManager(nullptr), context_(std::move(context)) {}
 
 react::TextMeasurement TextLayouts::measure(
     const react::AttributedStringBox& text,

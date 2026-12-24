@@ -3,6 +3,11 @@
 use crate::{assert_screenshot, assert_screenshot_when};
 
 #[test]
+fn app_fonts() {
+    assert_screenshot("AppFonts", 220, 160);
+}
+
+#[test]
 fn cut_text() {
     assert_screenshot("CutText", 420, 320);
 }

@@ -6,6 +6,7 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{ColorScheme, DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
+use text::FontFile;
 use url::Url;
 use winit::{
     application::ApplicationHandler,
@@ -34,7 +35,12 @@ const WHEEL_STEP: f64 = 50.0;
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Without a script, it comes from Metro at the URL.
-pub fn run(app: &App, url: &Url, script: Option<Vec<u8>>) -> Result<(), EventLoopError> {
+pub fn run(
+    app: &App,
+    fonts: &[FontFile],
+    url: &Url,
+    script: Option<Vec<u8>>,
+) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
@@ -47,6 +53,7 @@ pub fn run(app: &App, url: &Url, script: Option<Vec<u8>>) -> Result<(), EventLoo
     });
     event_loop.run_app(&mut Host {
         app,
+        fonts,
         script,
         url,
         server,
@@ -58,6 +65,7 @@ pub fn run(app: &App, url: &Url, script: Option<Vec<u8>>) -> Result<(), EventLoo
 
 struct Host<'a> {
     app: &'a App<'a>,
+    fonts: &'a [FontFile],
     /// In development mode it's sent by Metro instead, and then the window opens.
     script: Option<Vec<u8>>,
     url: &'a Url,
@@ -158,7 +166,13 @@ impl Host<'_> {
             proxy: self.proxy.clone(),
             sources: self.server.as_ref().map(DevServer::sources),
         };
-        let runtime = Runtime::new(delegate, client.clone(), metrics, self.color_scheme);
+        let runtime = Runtime::new(
+            delegate,
+            client.clone(),
+            self.fonts,
+            metrics,
+            self.color_scheme,
+        );
         runtime.load_script(script, self.url.as_str());
         if self.server.is_some() {
             runtime.start_fast_refresh(self.url);

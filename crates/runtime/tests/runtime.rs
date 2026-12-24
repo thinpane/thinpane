@@ -56,6 +56,7 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
     let runtime = Runtime::new(
         Recorder(sender),
         Arc::default(),
+        &[],
         metrics,
         ColorScheme::Light,
     );

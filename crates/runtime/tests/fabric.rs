@@ -189,7 +189,13 @@ impl App {
 
     fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(Recorder(sender), Arc::default(), window, ColorScheme::Light);
+        let runtime = Runtime::new(
+            Recorder(sender),
+            Arc::default(),
+            &[],
+            window,
+            ColorScheme::Light,
+        );
         runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
@@ -874,7 +880,13 @@ fn passes_on_links() {
 #[test]
 fn starts_in_dark_mode() {
     let (sender, events) = channel();
-    let runtime = Runtime::new(Recorder(sender), Arc::default(), WINDOW, ColorScheme::Dark);
+    let runtime = Runtime::new(
+        Recorder(sender),
+        Arc::default(),
+        &[],
+        WINDOW,
+        ColorScheme::Dark,
+    );
     runtime.load_script(&BUNDLE, "file:///app/index.js");
     runtime.start_app("System");
     let mut app = App {

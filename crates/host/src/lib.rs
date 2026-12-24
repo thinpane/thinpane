@@ -21,6 +21,7 @@ use std::{
     path::{self, Path},
 };
 
+use text::FontFile;
 use url::Url;
 
 /// An app from a bundle made by Metro.
@@ -33,6 +34,9 @@ pub struct App<'a> {
     /// The name the bundle registers with `AppRegistry`.
     pub component: &'a str,
     pub bundle: &'a Path,
+    /// Files of fonts that come with the app, in TrueType or OpenType. `fontFamily`
+    /// takes the name of a font's family, or of its file without the extension.
+    pub fonts: &'a [&'a Path],
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -41,17 +45,22 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     if !is_valid_id(app.id) {
         return Err(format!("`{}` isn't an identifier like `org.example.app`", app.id).into());
     }
+    let load = |path: &&Path| {
+        FontFile::load(path)
+            .map_err(|error| format!("failed to load the font {}: {error}", path.display()))
+    };
+    let fonts = app.fonts.iter().map(load).collect::<Result<Vec<_>, _>>()?;
     if cfg!(debug_assertions)
         && let Some(url) = development::url()
     {
-        window::run(app, &url, None)?;
+        window::run(app, &fonts, &url, None)?;
         return Ok(());
     }
     let bundle = app.bundle;
     let script = fs::read(bundle)
         .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
     let url = Url::from_file_path(path::absolute(bundle)?).expect("absolute paths have URLs");
-    window::run(app, &url, Some(script))?;
+    window::run(app, &fonts, &url, Some(script))?;
     Ok(())
 }
 
@@ -81,5 +90,21 @@ mod tests {
         ] {
             assert!(!is_valid_id(id), "{id}");
         }
+    }
+
+    #[test]
+    fn says_which_font_is_missing() {
+        let app = App {
+            id: "org.example.app",
+            title: "",
+            component: "",
+            bundle: Path::new("app.js"),
+            fonts: &[Path::new("fonts/Missing.ttf")],
+        };
+        let error = run(&app).unwrap_err().to_string();
+        assert!(
+            error.starts_with("failed to load the font fonts/Missing.ttf: "),
+            "{error}"
+        );
     }
 }

@@ -28,6 +28,7 @@ namespace host {
 enum class DragPhase : uint8_t;
 struct Events;
 struct Offset;
+struct TextContext;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -35,7 +36,10 @@ struct WindowMetrics;
 // React Native's renderer, showing one app in one window.
 class Fabric final : facebook::react::SchedulerDelegate {
  public:
-  Fabric(facebook::react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events);
+  Fabric(
+      facebook::react::ReactInstance& react,
+      std::shared_ptr<rust::Box<Events>> events,
+      rust::Box<TextContext> textContext);
 
   // Whether we have a component, by its name in JavaScript.
   static bool hasComponent(const std::string& name);

@@ -1,11 +1,11 @@
-use std::num::NonZeroUsize;
+use std::{io::ErrorKind, num::NonZeroUsize, path::Path};
 
 use anyrender::{Paint, Scene, recording::GlyphRunCommand, recording::RenderCommand};
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
 use text::{
-    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, LineBreak, LineStyle, Paragraph, Run,
-    Shadow, Style, TextContext, TextLayout, Transform, VerticalAlignment,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, LineBreak, LineStyle,
+    Paragraph, Run, Shadow, Style, TextContext, TextLayout, Transform, VerticalAlignment,
 };
 
 const UNBOUNDED: Bounds = Bounds {
@@ -1019,4 +1019,28 @@ fn line_breaks_can_be_strict() {
     assert_eq!(first_line(LineBreak::Strict), "あ");
     assert_eq!(first_line(LineBreak::Normal), "ああ");
     assert_eq!(first_line(LineBreak::Loose), "ああ");
+}
+
+#[test]
+fn finds_app_fonts_by_family_and_by_file() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../window-tests");
+    let path = folder.join("app/fonts/Cantarell-Bold.otf");
+    let font = FontFile::load(&path).unwrap();
+    let mut context = TextContext::new(&[font]);
+    let mut is_bold = |font_family| {
+        let style = Style {
+            font_family: Some(font_family),
+            ..Style::default()
+        };
+        let runs = [Run::text("one", style)];
+        let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
+        let glyphs = drawn(&layout);
+        glyphs[0].font_data.data.as_ref() == std::fs::read(&path).unwrap()
+    };
+    assert!(is_bold("Cantarell"));
+    assert!(is_bold("Cantarell-Bold"));
+    assert!(!is_bold("sans-serif"));
+
+    let error = FontFile::load(&folder.join("Cargo.toml")).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }

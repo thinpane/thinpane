@@ -18,6 +18,7 @@ use peniko::Color;
 
 pub use decoration::{Decoration, LineStyle};
 pub use draw::{LineInfo, to_whole_pixels};
+pub use fonts::FontFile;
 pub use parley::{Alignment, BaseDirection, LineBreak};
 pub use transform::Transform;
 
@@ -314,6 +315,15 @@ struct Part {
 }
 
 impl TextContext {
+    /// Has an app's fonts too, besides the system's.
+    pub fn new(fonts: &[FontFile]) -> Self {
+        let mut context = Self::default();
+        for font in fonts {
+            context.fonts.add(font);
+        }
+        context
+    }
+
     pub fn layout(&mut self, runs: &[Run], paragraph: Paragraph, bounds: Bounds) -> TextLayout {
         let parts = self.break_text(runs, &paragraph, bounds);
         if paragraph.min_scale >= 1.0 || fits(&parts, &paragraph, bounds) {

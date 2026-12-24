@@ -20,14 +20,9 @@ use crate::ffi::{
 };
 
 /// React Native measures text on any thread.
-#[derive(Default)]
-pub struct TextContext(Mutex<::text::TextContext>);
+pub struct TextContext(pub Mutex<::text::TextContext>);
 
 pub struct LayoutHandle(pub Arc<TextLayout>);
-
-pub fn new_text_context() -> Box<TextContext> {
-    Box::default()
-}
 
 impl TextContext {
     pub fn layout(

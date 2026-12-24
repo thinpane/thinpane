@@ -20,7 +20,7 @@ class TextLayouts final : public facebook::react::TextLayoutManager {
  public:
   using Layout = std::shared_ptr<const rust::Box<TextLayout>>;
 
-  TextLayouts();
+  explicit TextLayouts(rust::Box<TextContext> context);
 
   // Can be called from any thread.
   facebook::react::TextMeasurement measure(

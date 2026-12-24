@@ -252,6 +252,19 @@ function ViewsInText() {
   );
 }
 
+// A font that comes with the app, found in both ways, and the system's.
+function AppFonts() {
+  return (
+    <View style={[styles.window, styles.grid]}>
+      <View style={styles.texts}>
+        <Text style={[styles.heading, {fontFamily: 'Cantarell-Bold'}]}>By its file</Text>
+        <Text style={[styles.heading, {fontFamily: 'Cantarell'}]}>By its family</Text>
+        <Text style={styles.heading}>The system's</Text>
+      </View>
+    </View>
+  );
+}
+
 // Where text goes in its space, and how it fits.
 function TextLayouts() {
   const box = {width: 180, height: 60};
@@ -1110,6 +1123,7 @@ const styles = StyleSheet.create({
   blue: {left: 60, top: 60, backgroundColor: '#0000ff'},
 });
 
+AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);

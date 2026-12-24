@@ -1,7 +1,45 @@
+use std::{fs, io, path::Path, sync::Arc};
+
 use parley::{
     FontContext, FontFamilyName, GenericFamily,
-    fontique::{FamilyId, QueryStatus},
+    fontique::{Collection, CollectionOptions, FamilyId, FontInfoOverride, QueryStatus},
 };
+use peniko::Blob;
+
+/// A font that comes with an app.
+#[derive(Debug, Clone)]
+pub struct FontFile {
+    /// The file's, without its extension.
+    name: String,
+    data: Blob<u8>,
+}
+
+impl FontFile {
+    pub fn load(path: &Path) -> io::Result<Self> {
+        let font = Self {
+            name: path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            data: Blob::new(Arc::new(fs::read(path)?)),
+        };
+        let mut collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        });
+        if collection
+            .register_fonts(font.data.clone(), None)
+            .is_empty()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "it isn't a TrueType or OpenType font",
+            ));
+        }
+        Ok(font)
+    }
+}
 
 #[derive(Default)]
 pub struct Fonts {
@@ -10,6 +48,19 @@ pub struct Fonts {
 }
 
 impl Fonts {
+    /// Fonts have two names: their family's, and their file's. On phones, apps
+    /// use the second to pick one font of a family, like `Inter-Bold`. A family
+    /// takes the place of the system's with the same name.
+    pub fn add(&mut self, font: &FontFile) {
+        let collection = &mut self.context.collection;
+        collection.register_fonts(font.data.clone(), None);
+        let by_file = FontInfoOverride {
+            family_name: Some(&font.name),
+            ..FontInfoOverride::default()
+        };
+        collection.register_fonts(font.data.clone(), Some(by_file));
+    }
+
     /// Puts the emoji font before the first other font in the family with emoji.
     ///
     /// Parley looks for emoji in a style's own fonts first. On Linux, the system

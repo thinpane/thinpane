@@ -14,5 +14,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         title: &app,
         component: &app,
         bundle: Path::new(&bundle),
+        fonts: &[Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/app/fonts/Cantarell-Bold.otf"
+        ))],
     })
 }

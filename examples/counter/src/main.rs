@@ -13,5 +13,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         title: "Counter",
         component: "Counter",
         bundle: Path::new(&bundle),
+        fonts: &[],
     })
 }
