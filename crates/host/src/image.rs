@@ -3,9 +3,9 @@ use std::sync::Arc;
 use anyrender::{AntiAliasing, Paint, PaintScene};
 use kurbo::{Affine, Rect};
 use peniko::{Extend, Fill, ImageBrushRef, ImageData, ImageSampler};
-use runtime::{Frame, Image, ResizeMode};
+use runtime::{Frame, Image, ImageSource, ResizeMode};
 
-use crate::image_loader::{ImageLoader, Loading, Picture, Request};
+use crate::image_loader::{Failure, ImageLoader, Loading, Picture, Request};
 
 /// What the app is told about an image.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,7 +13,7 @@ pub enum ImageEvent {
     Started,
     /// With the file's size in pixels.
     Loaded((u32, u32)),
-    Failed(String),
+    Failed(Failure),
 }
 
 /// The last thing the app was told about the current image.
@@ -28,7 +28,7 @@ enum Told {
 /// What an `Image` shows.
 #[derive(Default)]
 pub struct ImageView {
-    uri: Arc<str>,
+    source: Arc<ImageSource>,
     /// Nothing before it's first set.
     image: Option<Image>,
     /// Stays until the next one is done, so that nothing flickers.
@@ -49,11 +49,11 @@ struct Tinted {
 
 impl ImageView {
     pub fn set(&mut self, image: Image) {
-        if *self.uri != *image.uri {
-            self.uri = image.uri.as_str().into();
+        if *self.source != image.source {
+            self.source = Arc::new(image.source.clone());
             self.next = None;
             self.told = Told::Nothing;
-            if self.uri.is_empty() {
+            if self.source.uri.is_empty() {
                 self.shown = None;
             }
         }
@@ -68,7 +68,7 @@ impl ImageView {
         scale: f64,
         mut tell: impl FnMut(ImageEvent),
     ) -> bool {
-        if self.told == Told::Nothing && !self.uri.is_empty() {
+        if self.told == Told::Nothing && !self.source.uri.is_empty() {
             self.told = Told::Started;
             tell(ImageEvent::Started);
         }
@@ -83,7 +83,7 @@ impl ImageView {
         {
             let event = match result {
                 Ok(picture) => ImageEvent::Loaded(picture.size),
-                Err(reason) => ImageEvent::Failed(reason.to_owned()),
+                Err(failure) => ImageEvent::Failed(failure.clone()),
             };
             self.told = Told::Done;
             tell(event);
@@ -96,15 +96,15 @@ impl ImageView {
         let needed = self
             .image
             .as_ref()
-            .filter(|image| !image.default_uri.is_empty());
+            .filter(|image| !image.default_source.uri.is_empty());
         let Some(image) = needed.filter(|_| !self.is_shown()) else {
             self.default = None;
             return true;
         };
         let image = Image {
-            uri: image.default_uri.clone(),
+            source: image.default_source.clone(),
             scale: image.default_scale,
-            default_uri: String::new(),
+            default_source: ImageSource::default(),
             ..image.clone()
         };
         let default = self.default.get_or_insert_default();
@@ -149,7 +149,7 @@ impl ImageView {
     /// What's shown, unless it's still the image before.
     fn current(&self) -> Option<&Loading> {
         let shown = self.shown.as_deref();
-        shown.filter(|shown| shown.request.uri == self.uri)
+        shown.filter(|shown| shown.request.source == self.source)
     }
 
     fn load_needed(&mut self, loader: &mut ImageLoader, scale: f64) -> bool {
@@ -172,7 +172,7 @@ impl ImageView {
     }
 
     fn needs_load(&self, request: &Request) -> bool {
-        if self.uri.is_empty() {
+        if self.source.uri.is_empty() {
             return false;
         }
         let Some(shown) = self.current() else {
@@ -195,7 +195,7 @@ impl ImageView {
     fn request(&self, scale: f64) -> Option<Request> {
         let blur = self.image.as_ref()?.blur * scale as f32;
         Some(Request {
-            uri: self.uri.clone(),
+            source: self.source.clone(),
             placing: self.placing(scale)?,
             blur: if blur > 0.0 { blur.to_bits() } else { 0 },
         })
@@ -361,10 +361,17 @@ mod tests {
         }
     }
 
+    fn source(uri: String) -> ImageSource {
+        ImageSource {
+            uri,
+            ..ImageSource::default()
+        }
+    }
+
     fn image(name: &str, width: f32) -> Image {
         let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../images/tests/files");
         Image {
-            uri: format!("{files}/{name}"),
+            source: source(format!("{files}/{name}")),
             scale: 1.0,
             resize_mode: ResizeMode::Cover,
             area: Frame {
@@ -376,7 +383,7 @@ mod tests {
             blur: 0.0,
             is_tinted: false,
             tint: 0,
-            default_uri: String::new(),
+            default_source: ImageSource::default(),
             default_scale: 1.0,
         }
     }
@@ -445,7 +452,7 @@ mod tests {
         );
         assert_eq!(width(&view), None);
         view.set(Image {
-            uri: String::new(),
+            source: ImageSource::default(),
             ..image("", 20.0)
         });
         assert!(is_loaded(&mut view, &mut loader, 1.0));
@@ -454,7 +461,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), move || {
+        let loader = ImageLoader::new(Arc::default(), Arc::default(), move || {
             let _ = sender.send(());
         });
         (loader, loaded)
@@ -512,7 +519,7 @@ mod tests {
     fn shows_the_default_until_the_image_is_there() {
         let (mut loader, loaded) = loader();
         let with_default = |name| Image {
-            default_uri: image("quarters.png", 20.0).uri,
+            default_source: image("quarters.png", 20.0).source,
             ..image(name, 20.0)
         };
         let default_width = |view: &ImageView| width(view.default.as_ref()?);
@@ -532,7 +539,7 @@ mod tests {
         assert!(view.default.is_none());
 
         view.set(Image {
-            uri: String::new(),
+            source: ImageSource::default(),
             ..with_default("")
         });
         assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);

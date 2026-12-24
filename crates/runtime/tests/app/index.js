@@ -97,7 +97,14 @@ function Scrolling() {
 
 function Images() {
   const sources = [
-    {uri: 'file:///small.png', width: 10, height: 10},
+    {
+      uri: 'file:///small.png',
+      width: 10,
+      height: 10,
+      method: 'POST',
+      headers: {b: '2', c: '3', a: '1'},
+      body: 'body',
+    },
     {uri: 'file:///large.png', width: 50, height: 50, scale: 2},
   ];
   return (

@@ -1,5 +1,8 @@
 use std::{
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     time::Duration,
 };
 
@@ -40,7 +43,7 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
         height: 300.0,
         scale: 1.0,
     };
-    let runtime = Runtime::new(Recorder(sender), metrics);
+    let runtime = Runtime::new(Recorder(sender), Arc::default(), metrics);
     runtime.load_script(source.as_bytes(), "test.js");
     (runtime, events)
 }

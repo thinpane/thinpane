@@ -9,16 +9,17 @@ use std::sync::Arc;
 
 use ::text::TextLayout;
 use cxx::UniquePtr;
+use network::Client;
 
 use blobs::{Blobs, new_blobs};
-use requests::{Requests, new_requests};
+use requests::Requests;
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, ColorStop, CornerRadii, CornerRadius, DragPhase,
-    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, Image, JsError,
-    Length, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame,
-    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    EdgeColors, Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image,
+    ImageSource, JsError, Length, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode,
+    Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -316,8 +317,7 @@ mod ffi {
     /// What an `Image` shows.
     #[derive(Debug, Clone, PartialEq)]
     struct Image {
-        /// Empty if there's none.
-        uri: String,
+        source: ImageSource,
         /// How many of its pixels are a logical pixel at its own size.
         scale: f32,
         resize_mode: ResizeMode,
@@ -328,9 +328,21 @@ mod ffi {
         is_tinted: bool,
         /// The color of all its pixels if it's tinted. Their opacity stays.
         tint: u32,
-        /// What's shown until the image is there. Empty if there's nothing.
-        default_uri: String,
+        /// What's shown until the image is there.
+        default_source: ImageSource,
         default_scale: f32,
+    }
+
+    /// Where an image is, and how to ask a server for it.
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+    struct ImageSource {
+        /// Empty if there's no image.
+        uri: String,
+        /// Empty for `GET`.
+        method: String,
+        /// In alphabetical order.
+        headers: Vec<HttpHeader>,
+        body: String,
     }
 
     /// How large an image is, and where in its area.
@@ -430,6 +442,7 @@ mod ffi {
         reports_progress: bool,
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     struct HttpHeader {
         name: String,
         value: String,
@@ -499,7 +512,6 @@ mod ffi {
         fn read_data_url(self: &Blobs, blob: &BlobSlice, kind: &str) -> Result<String>;
 
         type Requests;
-        fn new_requests() -> Box<Requests>;
         fn send(
             self: &Requests,
             id: i32,
@@ -541,7 +553,11 @@ mod ffi {
     unsafe extern "C++" {
         include!("instance.h");
         type Instance;
-        fn new_instance(events: Box<Events>, metrics: &WindowMetrics) -> UniquePtr<Instance>;
+        fn new_instance(
+            events: Box<Events>,
+            requests: Box<Requests>,
+            metrics: &WindowMetrics,
+        ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);
         fn resize(&self, metrics: &WindowMetrics);
@@ -551,7 +567,7 @@ mod ffi {
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
         fn image_loaded(&self, tag: i32, width: u32, height: u32);
-        fn image_failed(&self, tag: i32, reason: &str);
+        fn image_failed(&self, tag: i32, reason: &str, status: u16);
         fn start_frame(&self);
         fn run_animations(&self);
     }
@@ -771,9 +787,15 @@ impl Events {
 pub struct Runtime(UniquePtr<ffi::Instance>);
 
 impl Runtime {
-    pub fn new(delegate: impl Delegate + 'static, metrics: WindowMetrics) -> Self {
+    /// Its requests share the client's connections and cookies.
+    pub fn new(
+        delegate: impl Delegate + 'static,
+        client: Arc<Client>,
+        metrics: WindowMetrics,
+    ) -> Self {
         Self(ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
+            Box::new(Requests::new(client)),
             &metrics,
         ))
     }
@@ -830,9 +852,10 @@ impl Runtime {
         self.0.image_loaded(tag, width, height);
     }
 
-    /// Tells the app why an `Image` can't be shown.
-    pub fn image_failed(&self, tag: i32, reason: &str) {
-        self.0.image_failed(tag, reason);
+    /// Tells the app why an `Image` can't be shown. `status` is what the server
+    /// answered with, or zero if that isn't why.
+    pub fn image_failed(&self, tag: i32, reason: &str, status: u16) {
+        self.0.image_failed(tag, reason, status);
     }
 
     /// Moves animations on to the current time, if there are any. What that

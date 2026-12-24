@@ -10,6 +10,7 @@ namespace host {
 enum class DragPhase : uint8_t;
 struct Events;
 struct Offset;
+struct Requests;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -18,7 +19,8 @@ struct WindowMetrics;
 // types Rust understands appear here; React Native's stay in the .cpp files.
 class Instance {
  public:
-  Instance(rust::Box<Events> events, const WindowMetrics& metrics);
+  Instance(
+      rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
@@ -30,7 +32,7 @@ class Instance {
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;
   void image_loaded(int32_t tag, uint32_t width, uint32_t height) const;
-  void image_failed(int32_t tag, rust::Str reason) const;
+  void image_failed(int32_t tag, rust::Str reason, uint16_t status) const;
   void start_frame() const;
   void run_animations() const;
 
@@ -39,6 +41,7 @@ class Instance {
   std::unique_ptr<State> state_;
 };
 
-std::unique_ptr<Instance> new_instance(rust::Box<Events> events, const WindowMetrics& metrics);
+std::unique_ptr<Instance> new_instance(
+    rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics);
 
 } // namespace host

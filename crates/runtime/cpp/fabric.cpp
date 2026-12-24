@@ -381,9 +381,9 @@ void Fabric::imageLoaded(react::Tag tag, uint32_t width, uint32_t height) {
   }
 }
 
-void Fabric::imageFailed(react::Tag tag, const std::string& reason) {
+void Fabric::imageFailed(react::Tag tag, const std::string& reason, uint16_t status) {
   if (const auto* view = findImage(tag)) {
-    imageEmitter(*view).onError({.error = reason});
+    imageEmitter(*view).onError({.error = reason, .responseCode = status});
     imageEmitter(*view).onLoadEnd();
   }
 }

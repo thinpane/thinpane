@@ -155,12 +155,14 @@ void installNativeModules(
     jsi::Runtime& runtime,
     std::shared_ptr<react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,
+    std::shared_ptr<const rust::Box<Requests>> requests,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<const std::string> scriptUrl) {
   react::TurboModuleBinding::install(
       runtime,
       [jsInvoker = std::move(jsInvoker),
        events = std::move(events),
+       requests = std::move(requests),
        dimensions = std::move(dimensions),
        scriptUrl = std::move(scriptUrl),
        blobs = std::make_shared<const rust::Box<Blobs>>(new_blobs())](
@@ -178,7 +180,7 @@ void installNativeModules(
           return makeFileReader(jsInvoker, blobs);
         }
         if (name == "Networking") {
-          return makeNetworking(jsInvoker, blobs);
+          return makeNetworking(jsInvoker, requests, blobs);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

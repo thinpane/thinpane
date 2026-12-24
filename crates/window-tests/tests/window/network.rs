@@ -3,7 +3,8 @@
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
+    path::Path,
     process::Command,
     thread,
 };
@@ -12,28 +13,33 @@ use test_compositor::App;
 
 use crate::{BUNDLE, output};
 
-#[test]
-fn shows_what_it_fetches() {
+/// Opens an app that finds the server's address in `global.server`. Each request
+/// is answered on a thread of its own, and is its first line and headers in lowercase.
+fn open(
+    name: &str,
+    width: i32,
+    height: i32,
+    answer: impl Fn(&str, TcpStream) + Clone + Send + 'static,
+) -> App {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     thread::spawn(move || {
-        let (mut connection, _) = listener.accept().unwrap();
-        let request = BufReader::new(&connection).lines();
-        // An empty line ends it.
-        let _ = request
-            .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
-            .count();
-        let body = r##"{"color": "#00ff00"}"##;
-        let length = body.len();
-        write!(
-            connection,
-            "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
-        )
-        .unwrap();
+        for connection in listener.incoming() {
+            let connection = connection.unwrap();
+            let answer = answer.clone();
+            thread::spawn(move || {
+                // An empty line ends it.
+                let request: Vec<_> = BufReader::new(&connection)
+                    .lines()
+                    .map_while(Result::ok)
+                    .take_while(|line| !line.is_empty())
+                    .collect();
+                answer(&request.join("\n").to_lowercase(), connection);
+            });
+        }
     });
 
-    // The app has to know where the server is.
-    let bundle = output("fetching.js");
+    let bundle = output(&format!("{name}.js"));
     let script = fs::read_to_string(&*BUNDLE).unwrap();
     fs::write(
         &bundle,
@@ -41,6 +47,53 @@ fn shows_what_it_fetches() {
     )
     .unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-    command.arg(&bundle).arg("Fetching");
-    App::launch(command, 100, 100, 1.0).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
+    command.arg(&bundle).arg(name);
+    App::launch(command, width, height, 1.0)
+}
+
+fn write(mut connection: TcpStream, headers: &str, body: &[u8]) {
+    let length = body.len();
+    write!(
+        connection,
+        "HTTP/1.1 {headers}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n"
+    )
+    .unwrap();
+    connection.write_all(body).unwrap();
+}
+
+#[test]
+fn shows_what_it_fetches() {
+    open("Fetching", 100, 100, |_, connection| {
+        write(connection, "200 OK", br##"{"color": "#00ff00"}"##);
+    })
+    .wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
+}
+
+#[test]
+fn shows_images_from_the_web() {
+    let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("app/images/small.png");
+    let image = fs::read(image).unwrap();
+    let mut app = open("WebImages", 400, 50, move |request, connection| {
+        let has = |header| request.lines().any(|line| line == header);
+        let path = request.split(' ').nth(1).unwrap();
+        let (headers, body) = match path {
+            "/login" => ("200 OK\r\nSet-Cookie: a=b", &b""[..]),
+            "/private" if has("cookie: a=b") && has("x-name: value") => ("200 OK", &*image),
+            "/moved" => ("302 Found\r\nLocation: /picture", &b""[..]),
+            "/picture" => ("200 OK", &*image),
+            "/broken" => ("200 OK", &b"not an image"[..]),
+            "/token" if has("authorization: new") => ("200 OK", &*image),
+            "/token" => ("401 Unauthorized", &b""[..]),
+            path if path.starts_with("/never") => loop {
+                thread::park();
+            },
+            _ => ("404 Not Found", &b""[..]),
+        };
+        write(connection, headers, body);
+    });
+    app.wait_for(|picture| {
+        // One square for each thing the app expects, and one with an image.
+        (1..7).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
+            && picture.pixel(365, 15) != [255; 3]
+    });
 }

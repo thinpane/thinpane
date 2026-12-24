@@ -6,18 +6,24 @@ use std::{
 };
 
 use data_url::DataUrl;
+use network::Client;
 use peniko::ImageData;
+use runtime::ImageSource;
 use url::Url;
 
-use crate::{image::Placing, workers::Workers};
+use crate::{
+    downloads::{Download, Downloads},
+    image::Placing,
+    workers::Workers,
+};
 
 /// Larger files aren't pictures, and would only fill the memory.
-const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// An image to show in a certain way.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Request {
-    pub uri: Arc<str>,
+    pub source: Arc<ImageSource>,
     pub placing: Placing,
     /// The standard deviation in physical pixels, as the bits of an `f32`.
     pub blur: u32,
@@ -27,13 +33,36 @@ pub struct Request {
 /// it, and gone with the last of them.
 pub struct Loading {
     pub request: Request,
-    result: OnceLock<Result<Picture, String>>,
+    /// If it's from the web. It's needed again when the view grows.
+    download: Option<Arc<Download>>,
+    result: OnceLock<Result<Picture, Failure>>,
 }
 
 impl Loading {
     /// Nothing until it's done.
-    pub fn result(&self) -> Option<Result<&Picture, &str>> {
-        Some(self.result.get()?.as_ref().map_err(String::as_str))
+    pub fn result(&self) -> Option<Result<&Picture, &Failure>> {
+        Some(self.result.get()?.as_ref())
+    }
+
+    fn has_failed(&self) -> bool {
+        self.result().is_some_and(|result| result.is_err())
+    }
+}
+
+/// Why there's no image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub reason: String,
+    /// What the server answered with, or zero if that isn't why.
+    pub status: u16,
+}
+
+impl<T: Into<String>> From<T> for Failure {
+    fn from(reason: T) -> Self {
+        Self {
+            reason: reason.into(),
+            status: 0,
+        }
     }
 }
 
@@ -47,40 +76,57 @@ pub struct Picture {
 /// Loads images on other threads.
 pub struct ImageLoader {
     images: HashMap<Request, Weak<Loading>>,
+    downloads: Downloads,
     workers: Arc<Workers>,
     on_loaded: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl ImageLoader {
     /// `on_loaded` is called on another thread whenever an image is done.
-    pub fn new(workers: Arc<Workers>, on_loaded: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(
+        workers: Arc<Workers>,
+        client: Arc<Client>,
+        on_loaded: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         Self {
             images: HashMap::new(),
+            downloads: Downloads::new(client),
             workers,
             on_loaded: Arc::new(on_loaded),
         }
     }
 
     pub fn load(&mut self, request: Request) -> Arc<Loading> {
-        if let Some(image) = self.images.get(&request).and_then(Weak::upgrade) {
+        let shared = self.images.get(&request).and_then(Weak::upgrade);
+        // One that failed can work the next time.
+        if let Some(image) = shared.filter(|image| !image.has_failed()) {
             return image;
         }
         self.images.retain(|_, image| image.strong_count() > 0);
         let image = Arc::new(Loading {
             request: request.clone(),
+            download: self.downloads.get(&request.source),
             result: OnceLock::new(),
         });
         self.images.insert(request, Arc::downgrade(&image));
         let waiting = Arc::downgrade(&image);
         let on_loaded = self.on_loaded.clone();
-        self.workers.run(move || {
-            // Maybe no view needs it any more.
-            if let Some(image) = waiting.upgrade() {
-                // Nobody else sets it.
-                let _ = image.result.set(load(&image.request));
-                on_loaded();
-            }
-        });
+        let workers = self.workers.clone();
+        let decode = move || {
+            workers.run(move || {
+                // Maybe no view needs it any more.
+                if let Some(image) = waiting.upgrade() {
+                    // Nobody else sets it.
+                    let _ = image.result.set(load(&image));
+                    on_loaded();
+                }
+            });
+        };
+        // The workers don't wait for downloads.
+        match &image.download {
+            Some(download) => download.then(decode),
+            None => decode(),
+        }
         image
     }
 }
@@ -92,18 +138,32 @@ pub fn size(uri: &str) -> Result<(u32, u32), String> {
             let image = images::Image::open(&file).map_err(|error| error.to_string())?;
             Ok((image.width(), image.height()))
         })
-        .map_err(|reason| failure(uri, &reason))
+        .map_err(|reason| describe(uri, &reason))
 }
 
-fn load(request: &Request) -> Result<Picture, String> {
-    read(&request.uri)
-        .and_then(|file| decode(&file, request))
-        .map_err(|reason| failure(&request.uri, &reason))
+fn load(image: &Loading) -> Result<Picture, Failure> {
+    let request = &image.request;
+    let picture = match image.download.as_ref().and_then(|file| file.result()) {
+        Some(Ok(file)) => decode(file, request).map_err(Failure::from),
+        Some(Err(failure)) => Err(failure.clone()),
+        None => read(&request.source.uri)
+            .and_then(|file| decode(&file, request))
+            .map_err(Failure::from),
+    };
+    picture.map_err(|failure| Failure {
+        reason: describe(&request.source.uri, &failure.reason),
+        ..failure
+    })
 }
 
-fn failure(uri: &str, reason: &str) -> String {
+fn describe(uri: &str, reason: &str) -> String {
     // Those with the image in them can be very long.
     const LONGEST: usize = 200;
+    // Those from the web can have secrets here, and this ends up in logs.
+    let uri = match uri.split_once('?') {
+        Some((start, _)) if uri.starts_with("http") => start,
+        _ => uri,
+    };
     let shortened: String = uri.chars().take(LONGEST).collect();
     let dots = if shortened.len() < uri.len() {
         "…"
@@ -150,7 +210,7 @@ fn read(uri: &str) -> Result<Vec<u8>, String> {
                 .map_err(|error| format!("its data isn't Base64: {error:?}"))?;
             Ok(file)
         }
-        "http" | "https" => Err("images from the web aren't supported yet".to_owned()),
+        "http" | "https" => Err("images from the web can't be measured yet".to_owned()),
         scheme => Err(format!("`{scheme}:` addresses aren't supported")),
     }
 }
@@ -169,7 +229,12 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::{Receiver, channel};
+    use std::{
+        io::Write,
+        net::TcpListener,
+        sync::mpsc::{Receiver, channel},
+        thread,
+    };
 
     use runtime::ResizeMode;
 
@@ -179,7 +244,10 @@ mod tests {
 
     fn request(uri: &str, width: u32) -> Request {
         Request {
-            uri: uri.into(),
+            source: Arc::new(ImageSource {
+                uri: uri.to_owned(),
+                ..ImageSource::default()
+            }),
             placing: Placing::new(ResizeMode::Cover, (width, width / 2), 1.0),
             blur: 0,
         }
@@ -187,7 +255,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), move || {
+        let loader = ImageLoader::new(Arc::default(), Arc::default(), move || {
             let _ = sender.send(());
         });
         (loader, loaded)
@@ -239,7 +307,6 @@ mod tests {
     #[test]
     fn says_why_an_image_is_missing() {
         for (uri, reason) in [
-            ("https://example.com/a.png", "from the web"),
             ("square.png", "its address is wrong"),
             ("content://a", "`content:`"),
             ("data:image/png;base64,?", "Base64"),
@@ -249,5 +316,32 @@ mod tests {
             assert!(error.contains(reason), "{uri}: {error}");
         }
         assert!(read(&format!("{FILES}/missing.png")).is_err());
+        let error = describe("https://example.com/a.png?token=secret", "a reason");
+        assert_eq!(
+            error,
+            "Failed to load the image https://example.com/a.png: a reason"
+        );
+    }
+
+    #[test]
+    fn downloads_once_for_all_sizes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let uri = format!("http://{}/a.png", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let file = fs::read(format!("{FILES}/quarters.png")).unwrap();
+            let start = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", file.len());
+            connection.write_all(start.as_bytes()).unwrap();
+            connection.write_all(&file).unwrap();
+            // It answers nobody else.
+        });
+        let (mut loader, loaded) = loader();
+        let small = loader.load(request(&uri, 20));
+        loaded.recv().unwrap();
+        server.join().unwrap();
+        assert_eq!(small.result().unwrap().unwrap().pixels.width, 20);
+        let large = loader.load(request(&uri, 40));
+        loaded.recv().unwrap();
+        assert_eq!(large.result().unwrap().unwrap().pixels.width, 40);
     }
 }

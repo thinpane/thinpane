@@ -12,6 +12,7 @@ anyrender_skia = "0.14.0"
 data-url = "0.3.2"
 images = { path = "../images" }
 kurbo = "0.13.1"
+network = { path = "../network" }
 peniko = "0.6"
 runtime = { path = "../runtime" }
 text = { path = "../text" }

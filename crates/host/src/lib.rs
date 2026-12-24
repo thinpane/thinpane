@@ -2,6 +2,7 @@
 
 mod boxes;
 mod delegate;
+mod downloads;
 mod filter;
 mod gradient;
 mod image;

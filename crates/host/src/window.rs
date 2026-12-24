@@ -3,6 +3,7 @@ use std::sync::Arc;
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size, Vec2};
+use network::Client;
 use runtime::{DragPhase, Offset, Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
@@ -16,7 +17,7 @@ use winit::{
 use crate::{
     delegate::{FrameNeeded, HostDelegate},
     image::ImageEvent,
-    image_loader::ImageLoader,
+    image_loader::{Failure, ImageLoader},
     input::Pointer,
     tree::ViewTree,
     workers::Workers,
@@ -71,11 +72,13 @@ impl App<'_> {
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window);
         let workers = Arc::new(Workers::default());
+        let client = Arc::new(Client::default());
         let runtime = Runtime::new(
             HostDelegate {
                 proxy: self.proxy.clone(),
                 workers: workers.clone(),
             },
+            client.clone(),
             metrics,
         );
         runtime.load_script(self.script, self.url);
@@ -92,7 +95,7 @@ impl App<'_> {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(workers, move || {
+            images: ImageLoader::new(workers, client, move || {
                 // It fails only once the event loop is gone, when nothing is shown.
                 let _ = proxy.send_event(FrameNeeded);
             }),
@@ -185,9 +188,9 @@ impl OpenWindow {
         match event {
             ImageEvent::Started => self.runtime.image_loading(tag),
             ImageEvent::Loaded(size) => self.runtime.image_loaded(tag, *size),
-            ImageEvent::Failed(reason) => {
+            ImageEvent::Failed(Failure { reason, status }) => {
                 eprintln!("warning: {reason}");
-                self.runtime.image_failed(tag, reason);
+                self.runtime.image_failed(tag, reason, *status);
             }
         }
     }

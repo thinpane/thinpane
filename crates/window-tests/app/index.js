@@ -634,8 +634,9 @@ function WatchedImage({report, source}) {
   const handlers = EVENTS.map(name => [
     name,
     ({nativeEvent}) => {
-      const {source: loaded, error} = nativeEvent ?? {};
-      const details = loaded ? ` ${loaded.width}x${loaded.height}` : error ? ' reason' : '';
+      const {source: loaded, error, responseCode = 'reason'} = nativeEvent ?? {};
+      const size = loaded && ` ${loaded.width}x${loaded.height}`;
+      const details = size ?? (error ? ` ${responseCode}` : '');
       report(name + details);
     },
   ]);
@@ -674,6 +675,61 @@ function ImageEvents() {
       <Expect events={['taken away']}>{report => <ShortImage report={report} />}</Expect>
     </View>
   );
+}
+
+function WebImages() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  useEffect(() => {
+    fetch(`${global.server}/login`).then(() => setIsLoggedIn(true));
+  }, []);
+  const loaded = ['onLoadStart', 'onLoad 64x48', 'onLoadEnd'];
+  const failed = reason => ['onLoadStart', `onError ${reason}`, 'onLoadEnd'];
+  // To the app it's another server.
+  const slow = `${global.server.replace('127.0.0.1', 'localhost')}/never`;
+  const web = (events, path, headers) => (
+    <Expect events={events}>
+      {report => <WatchedImage report={report} source={{uri: global.server + path, headers}} />}
+    </Expect>
+  );
+  return (
+    <View style={styles.window}>
+      <View style={styles.square}>
+        {[...Array(8).keys()].map(index => (
+          <Image key={index} source={{uri: `${slow}/${index}`}} style={styles.tiny} />
+        ))}
+      </View>
+      <Expect events={['onLoadStart', 'onLoad 400x300', 'onLoadEnd']}>
+        {report => <WatchedImage report={report} source={LARGE} />}
+      </Expect>
+      {isLoggedIn && web(loaded, '/private', {'X-Name': 'value'})}
+      {isLoggedIn && web(loaded, '/moved')}
+      {isLoggedIn && web(failed(404), '/missing')}
+      {isLoggedIn && web(failed('reason'), '/broken')}
+      {isLoggedIn && (
+        <Expect events={[...failed(401), ...loaded]}>
+          {report => <RenewedImage report={report} />}
+        </Expect>
+      )}
+      <Image
+        source={{uri: `${slow}/last`}}
+        defaultSource={{uri: `${global.server}/picture`}}
+        style={styles.square}
+      />
+    </View>
+  );
+}
+
+// Gets a new token when the old one is refused.
+function RenewedImage({report}) {
+  const [token, setToken] = useState('old');
+  const watch = event => {
+    report(event);
+    if (event === 'onError 401') {
+      setToken('new');
+    }
+  };
+  const source = {uri: `${global.server}/token`, headers: {Authorization: token}};
+  return <WatchedImage report={watch} source={source} />;
 }
 
 // Goes as soon as it starts to load.
@@ -743,6 +799,7 @@ AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('ImageEffects', () => ImageEffects);
 AppRegistry.registerComponent('ImageEvents', () => ImageEvents);
+AppRegistry.registerComponent('WebImages', () => WebImages);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);

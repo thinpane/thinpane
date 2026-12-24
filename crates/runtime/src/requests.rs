@@ -25,17 +25,19 @@ use crate::{
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The requests of a runtime. Dropping this cancels them.
-#[derive(Default)]
 pub struct Requests {
-    client: Client,
+    client: Arc<Client>,
     sending: Arc<Mutex<HashMap<i32, Sending>>>,
 }
 
-pub fn new_requests() -> Box<Requests> {
-    Box::default()
-}
-
 impl Requests {
+    pub fn new(client: Arc<Client>) -> Self {
+        Self {
+            client,
+            sending: Arc::default(),
+        }
+    }
+
     pub fn send(
         &self,
         id: i32,

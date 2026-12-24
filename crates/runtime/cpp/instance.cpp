@@ -80,7 +80,8 @@ JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
 
 } // namespace
 
-Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
+Instance::Instance(
+    rust::Box<Events> boxedEvents, rust::Box<Requests> requests, const WindowMetrics& metrics)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
@@ -111,6 +112,8 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
 
   state_->react->initializeRuntime({}, [events,
                                         jsInvoker = state_->react->createJSCallInvoker(),
+                                        requests = std::make_shared<const rust::Box<Requests>>(
+                                            std::move(requests)),
                                         dimensions = state_->dimensions,
                                         scriptUrl = state_->scriptUrl,
                                         frames = state_->frames](
@@ -118,7 +121,7 @@ Instance::Instance(rust::Box<Events> boxedEvents, const WindowMetrics& metrics)
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    installNativeModules(runtime, jsInvoker, events, dimensions, scriptUrl);
+    installNativeModules(runtime, jsInvoker, events, requests, dimensions, scriptUrl);
     frames->install(runtime);
   });
 }
@@ -179,8 +182,8 @@ void Instance::image_loaded(int32_t tag, uint32_t width, uint32_t height) const 
   state_->fabric->imageLoaded(tag, width, height);
 }
 
-void Instance::image_failed(int32_t tag, rust::Str reason) const {
-  state_->fabric->imageFailed(tag, std::string(reason));
+void Instance::image_failed(int32_t tag, rust::Str reason, uint16_t status) const {
+  state_->fabric->imageFailed(tag, std::string(reason), status);
 }
 
 void Instance::run_animations() const {
@@ -192,8 +195,8 @@ void Instance::start_frame() const {
 }
 
 std::unique_ptr<Instance> new_instance(
-    rust::Box<Events> events, const WindowMetrics& metrics) {
-  return std::make_unique<Instance>(std::move(events), metrics);
+    rust::Box<Events> events, rust::Box<Requests> requests, const WindowMetrics& metrics) {
+  return std::make_unique<Instance>(std::move(events), std::move(requests), metrics);
 }
 
 } // namespace host

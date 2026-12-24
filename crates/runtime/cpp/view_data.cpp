@@ -324,6 +324,23 @@ Frame toFrame(const react::Rect& rect) {
   };
 }
 
+ImageSource toImageSource(const react::ImageSource& source) {
+  ImageSource result{
+      .uri = rust::String::lossy(source.uri),
+      .method = rust::String::lossy(source.method),
+      .headers = {},
+      .body = rust::String::lossy(source.body),
+  };
+  // React Native has them in any order, and it can differ for the same ones.
+  auto headers = source.headers;
+  std::sort(headers.begin(), headers.end());
+  for (const auto& [name, value] : headers) {
+    result.headers.push_back(
+        HttpHeader{.name = rust::String::lossy(name), .value = rust::String::lossy(value)});
+  }
+  return result;
+}
+
 } // namespace
 
 ViewData toViewData(const react::ShadowView& shadowView) {
@@ -421,19 +438,20 @@ ViewData toViewData(const react::ShadowView& shadowView) {
 Image toImage(const react::ShadowView& view) {
   const auto& props = static_cast<const react::ImageProps&>(*view.props);
   // React Native picks the source that fits best, but sets its scale to the
-  // screen's.
-  const auto source = imageState(view).getImageSource();
-  const auto original = std::find(props.sources.begin(), props.sources.end(), source);
+  // screen's, and keeps the old headers when only those change.
+  const auto picked = imageState(view).getImageSource();
+  const auto original = std::find(props.sources.begin(), props.sources.end(), picked);
+  const auto& source = original != props.sources.end() ? *original : picked;
   const auto toScale = [](react::Float scale) { return scale > 0 ? scale : 1; };
   return Image{
-      .uri = rust::String::lossy(source.uri),
+      .source = toImageSource(source),
       .scale = toScale(original != props.sources.end() ? original->scale : 0),
       .resize_mode = toResizeMode(props.resizeMode),
       .area = toFrame(view.layoutMetrics.getContentFrame()),
       .blur = props.blurRadius,
       .is_tinted = props.tintColor.has_value() && *props.tintColor,
       .tint = toDefaultBlack(props.tintColor.value_or(react::SharedColor{})),
-      .default_uri = rust::String::lossy(props.defaultSource.uri),
+      .default_source = toImageSource(props.defaultSource),
       .default_scale = toScale(props.defaultSource.scale),
   };
 }

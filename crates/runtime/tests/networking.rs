@@ -82,7 +82,7 @@ impl App {
             height: 300.0,
             scale: 1.0,
         };
-        let runtime = Runtime::new(Recorder(sender), metrics);
+        let runtime = Runtime::new(Recorder(sender), Arc::default(), metrics);
         runtime.load_script(&BUNDLE, "file:///app.js");
         let app = Self { runtime, log };
         app.then(&format!(

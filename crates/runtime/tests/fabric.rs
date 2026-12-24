@@ -12,9 +12,9 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, Image, ImageSizePromise, JsError,
-    LogLevel, MountOperation, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch,
-    TouchPhase, Transform, ViewData, WindowMetrics,
+    BorderStyle, CornerRadius, Delegate, DragPhase, Edges, Frame, HttpHeader, Image,
+    ImageSizePromise, ImageSource, JsError, LogLevel, MountOperation, Offset, PointerEvents,
+    ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -167,7 +167,7 @@ impl App {
 
     fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(Recorder(sender), window);
+        let runtime = Runtime::new(Recorder(sender), Arc::default(), window);
         runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
@@ -416,28 +416,46 @@ fn picks_the_image_that_fits() {
         width: 94.0,
         height: 94.0,
     };
-    let image = |uri: &str, scale, resize_mode| Image {
+    let source = |uri: &str| ImageSource {
         uri: uri.to_owned(),
+        ..ImageSource::default()
+    };
+    let image = |uri: &str, scale, resize_mode| Image {
+        source: source(uri),
         scale,
         resize_mode,
         area,
         blur: 0.0,
         is_tinted: false,
         tint: 0xff00_0000,
-        default_uri: String::new(),
+        default_source: ImageSource::default(),
         // React Native's, when there's no source.
         default_scale: 3.0,
+    };
+    let small = ImageSource {
+        method: "POST".to_owned(),
+        headers: [("a", "1"), ("b", "2"), ("c", "3")]
+            .map(|(name, value)| HttpHeader {
+                name: name.to_owned(),
+                value: value.to_owned(),
+            })
+            .into(),
+        body: "body".to_owned(),
+        ..source("file:///small.png")
     };
     assert_eq!(
         images,
         [
             image("file:///large.png", 2.0, ResizeMode::Cover),
-            image("file:///small.png", 1.0, ResizeMode::Contain),
+            Image {
+                source: small,
+                ..image("", 1.0, ResizeMode::Contain)
+            },
             Image {
                 blur: 4.0,
                 is_tinted: true,
                 tint: 0x7812_3456,
-                default_uri: "file:///large.png".to_owned(),
+                default_source: source("file:///large.png"),
                 default_scale: 2.0,
                 ..image("", 1.0, ResizeMode::Cover)
             },

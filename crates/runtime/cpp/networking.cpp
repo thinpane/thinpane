@@ -185,10 +185,13 @@ RequestBody toBody(jsi::Runtime& runtime, const jsi::Object& data) {
 
 class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking> {
  public:
-  Networking(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
+  Networking(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Requests>> requests,
+      SharedBlobs blobs)
       : NativeNetworkingAndroidCxxSpec(std::move(jsInvoker)),
-        blobs_(std::move(blobs)),
-        requests_(new_requests()) {}
+        requests_(std::move(requests)),
+        blobs_(std::move(blobs)) {}
 
   void sendRequest(
       jsi::Runtime& runtime,
@@ -216,16 +219,16 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
           HttpHeader{.name = toRust(header.at(0)), .value = toRust(header.at(1))});
     }
     auto id = static_cast<int32_t>(requestId);
-    requests_->send(
+    (*requests_)->send(
         id, std::move(request), **blobs_, std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id));
   }
 
   void abortRequest(jsi::Runtime&, double requestId) {
-    requests_->cancel(static_cast<int32_t>(requestId));
+    (*requests_)->cancel(static_cast<int32_t>(requestId));
   }
 
   void clearCookies(jsi::Runtime&, const react::AsyncCallback<bool>& callback) {
-    callback(requests_->clear_cookies());
+    callback((*requests_)->clear_cookies());
   }
 
   // Events are sent whether or not anything listens.
@@ -233,15 +236,18 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
   void removeListeners(jsi::Runtime&, double) {}
 
  private:
+  std::shared_ptr<const rust::Box<Requests>> requests_;
   SharedBlobs blobs_;
-  rust::Box<Requests> requests_;
 };
 
 } // namespace
 
 std::shared_ptr<react::TurboModule> makeNetworking(
-    std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs) {
-  return std::make_shared<Networking>(std::move(jsInvoker), std::move(blobs));
+    std::shared_ptr<react::CallInvoker> jsInvoker,
+    std::shared_ptr<const rust::Box<Requests>> requests,
+    SharedBlobs blobs) {
+  return std::make_shared<Networking>(
+      std::move(jsInvoker), std::move(requests), std::move(blobs));
 }
 
 } // namespace host

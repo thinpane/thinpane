@@ -46,7 +46,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void imageLoading(facebook::react::Tag tag);
   // The size is the file's, in pixels.
   void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
-  void imageFailed(facebook::react::Tag tag, const std::string& reason);
+  void imageFailed(facebook::react::Tag tag, const std::string& reason, uint16_t status);
   void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
