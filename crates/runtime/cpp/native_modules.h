@@ -13,6 +13,7 @@
 
 namespace host {
 
+class Environment;
 struct Events;
 struct Requests;
 struct WindowMetrics;
@@ -40,6 +41,7 @@ void installNativeModules(
     std::shared_ptr<const rust::Box<Requests>> requests,
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
+    std::shared_ptr<Environment> environment,
     std::shared_ptr<const std::string> scriptUrl);
 
 } // namespace host

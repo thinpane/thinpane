@@ -8,8 +8,7 @@ namespace host {
 
 struct CachedImage;
 
-// What JavaScript waits for when it asks about images. Each is told once, from any
-// thread.
+// What JavaScript waits for. Each is told once, from any thread.
 
 class ImageSizePromise {
  public:
@@ -20,11 +19,11 @@ class ImageSizePromise {
   virtual void reject(rust::Str reason) = 0;
 };
 
-class ImagePrefetchPromise {
+class BooleanPromise {
  public:
-  virtual ~ImagePrefetchPromise() = default;
+  virtual ~BooleanPromise() = default;
 
-  virtual void resolve(bool is_kept) = 0;
+  virtual void resolve(bool value) = 0;
   virtual void reject(rust::Str reason) = 0;
 };
 

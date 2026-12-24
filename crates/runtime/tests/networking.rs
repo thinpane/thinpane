@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runtime::{Delegate, ImageRequest, JsError, LogLevel, Runtime, WindowMetrics};
+use runtime::{
+    ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Runtime, WindowMetrics,
+};
 
 /// Longer than anything here takes.
 const LONG: Duration = Duration::from_secs(20);
@@ -66,6 +68,12 @@ impl Delegate for Recorder {
     fn image_requested(&self, _: ImageRequest) {
         unreachable!("no app here asks for one");
     }
+
+    fn color_scheme_chosen(&self, _: Option<ColorScheme>) {}
+
+    fn link_requested(&self, _: LinkRequest) {
+        unreachable!("no app here asks for one");
+    }
 }
 
 struct App {
@@ -82,7 +90,12 @@ impl App {
             height: 300.0,
             scale: 1.0,
         };
-        let runtime = Runtime::new(Recorder(sender), Arc::default(), metrics);
+        let runtime = Runtime::new(
+            Recorder(sender),
+            Arc::default(),
+            metrics,
+            ColorScheme::Light,
+        );
         runtime.load_script(&BUNDLE, "file:///app.js");
         let app = Self { runtime, log };
         app.then(&format!(

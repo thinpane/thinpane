@@ -104,6 +104,7 @@ include(codegen.cmake)
 add_library(host STATIC
   animation_frames.cpp
   blobs.cpp
+  environment.cpp
   fabric.cpp
   instance.cpp
   js_thread.cpp

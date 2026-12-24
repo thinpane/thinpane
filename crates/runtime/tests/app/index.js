@@ -4,13 +4,17 @@ import {useEffect, useRef, useState} from 'react';
 import * as ReactNative from 'react-native';
 import {
   AppRegistry,
+  AppState,
+  Appearance,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   View,
+  useColorScheme,
   useWindowDimensions,
 } from 'react-native';
 import resolveAssetSource from 'react-native/Libraries/Image/resolveAssetSource';
@@ -109,6 +113,29 @@ function Everything() {
       <View onLayout={() => setTimeout(() => console.log('used everything'), 50)} style={styles.box} />
     </>
   );
+}
+
+// Reports what it hears about the window and the desktop.
+function System() {
+  const colorScheme = useColorScheme();
+  useEffect(() => console.log(`looks ${colorScheme}`), [colorScheme]);
+  useEffect(() => {
+    global.Appearance = Appearance;
+    global.Linking = Linking;
+    global.report = promise =>
+      promise.then(
+        () => console.log('resolved'),
+        error => console.log(`rejected: ${error.message}`),
+      );
+    AppState.addEventListener('change', state =>
+      console.log(`${state}, now ${AppState.currentState}`),
+    );
+    AppState.addEventListener('focus', () => console.log('focus'));
+    AppState.addEventListener('blur', () => console.log('blur'));
+    Appearance.addChangeListener(appearance => console.log(`changed to ${appearance.colorScheme}`));
+    Linking.getInitialURL().then(url => console.log(`initial link: ${url}`));
+  }, []);
+  return null;
 }
 
 function Unsupported() {
@@ -223,6 +250,7 @@ AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
+AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');

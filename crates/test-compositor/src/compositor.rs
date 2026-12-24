@@ -13,6 +13,7 @@ use smithay::{
     delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
+        keyboard::{KeyboardHandle, XkbConfig},
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
     },
     reexports::{
@@ -63,6 +64,7 @@ pub struct Compositor {
     dmabuf: DmabufState,
     seats: SeatState<Self>,
     mouse: PointerHandle<Self>,
+    keyboard: KeyboardHandle<Self>,
     renderer: GlesRenderer,
     size: Size<i32, Logical>,
     /// How many pixels the screen has for each of those.
@@ -100,7 +102,12 @@ impl Compositor {
         // Apps ask who draws the title bar. Here nobody does.
         XdgDecorationState::new::<Self>(display);
         let mut seats = SeatState::new();
-        let mouse = seats.new_wl_seat(display, "test").add_pointer();
+        let mut seat = seats.new_wl_seat(display, "test");
+        let mouse = seat.add_pointer();
+        // Keys aren't held long enough to repeat.
+        let keyboard = seat
+            .add_keyboard(XkbConfig::default(), 1000, 1)
+            .expect("failed to make a keyboard");
         Self {
             compositor: CompositorState::new::<Self>(display),
             xdg_shell: XdgShellState::new::<Self>(display),
@@ -108,6 +115,7 @@ impl Compositor {
             dmabuf,
             seats,
             mouse,
+            keyboard,
             renderer,
             size,
             scale,
@@ -144,6 +152,13 @@ impl Compositor {
         let mouse = self.mouse.clone();
         mouse.button(self, &event);
         mouse.frame(self);
+    }
+
+    /// Gives the window the keyboard, or takes it away.
+    pub fn focus_window(&mut self, is_focused: bool) {
+        let window = is_focused.then(|| self.window().wl_surface().clone());
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, window, SERIAL_COUNTER.next_serial());
     }
 
     /// `clicks` are down and to the right.
@@ -271,6 +286,7 @@ impl CompositorHandler for Compositor {
         // An app starts with an empty commit, to ask how big its window is.
         if !window.is_initial_configure_sent() {
             window.send_configure();
+            self.focus_window(true);
             return;
         }
 

@@ -4,15 +4,19 @@ import {useEffect, useRef, useState} from 'react';
 import {
   Animated,
   AppRegistry,
+  AppState,
+  Appearance,
   FlatList,
   Image,
   ImageBackground,
+  Linking,
   Pressable,
   ScrollView,
   SectionList,
   StyleSheet,
   View,
   useAnimatedValue,
+  useColorScheme,
 } from 'react-native';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
@@ -41,6 +45,50 @@ function Fetching() {
       .then(({color}) => setColor(color));
   }, []);
   return <View style={{flex: 1, backgroundColor}} />;
+}
+
+// Blue in dark mode and red in light mode, which a click chooses.
+function ColorScheme() {
+  const backgroundColor = useColorScheme() === 'dark' ? '#0000ff' : '#ff0000';
+  return (
+    <Pressable
+      onPress={() => Appearance.setColorScheme('light')}
+      style={{flex: 1, backgroundColor}}
+    />
+  );
+}
+
+// Blue at first, green when it gets the keyboard, and red when it loses it.
+function Focus() {
+  const [backgroundColor, setColor] = useState('#0000ff');
+  useEffect(() => {
+    AppState.addEventListener('focus', () => setColor('#00ff00'));
+    AppState.addEventListener('blur', () => setColor('#ff0000'));
+  }, []);
+  return <View style={{flex: 1, backgroundColor}} />;
+}
+
+// Three blue buttons side by side, that turn green if their link can be opened, and red
+// if not. The last only asks.
+function Links() {
+  const [colors, setColors] = useState(['#0000ff', '#0000ff', '#0000ff']);
+  const actions = [
+    () => Linking.openURL('https://example.org/a b').then(() => true),
+    () => Linking.openURL('missing:a').then(() => true),
+    () => Linking.canOpenURL('mailto:'),
+  ];
+  const press = async pressed => {
+    const isGreen = await actions[pressed]().catch(() => false);
+    const color = isGreen ? '#00ff00' : '#ff0000';
+    setColors(old => old.map((other, index) => (index === pressed ? color : other)));
+  };
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      {colors.map((backgroundColor, index) => (
+        <Pressable key={index} onPress={() => press(index)} style={{flex: 1, backgroundColor}} />
+      ))}
+    </View>
+  );
 }
 
 // Each is 80 by 80, and 20 from the others.
@@ -892,10 +940,13 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
+AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Fetching', () => Fetching);
+AppRegistry.registerComponent('Focus', () => Focus);
+AppRegistry.registerComponent('Links', () => Links);
 AppRegistry.registerComponent('Filters', () => Filters);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);

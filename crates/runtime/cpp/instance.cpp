@@ -13,6 +13,7 @@
 #include <react/runtime/TimerManager.h>
 
 #include "animation_frames.h"
+#include "environment.h"
 #include "fabric.h"
 #include "js_thread.h"
 #include "native_modules.h"
@@ -28,6 +29,7 @@ struct Instance::State {
   std::unique_ptr<react::ReactInstance> react;
   WindowMetrics metrics;
   std::shared_ptr<Dimensions> dimensions;
+  std::shared_ptr<Environment> environment;
   std::shared_ptr<std::string> scriptUrl;
   std::shared_ptr<AnimationFrames> frames;
   std::unique_ptr<Fabric> fabric;
@@ -85,7 +87,8 @@ Instance::Instance(
     rust::Box<Events> boxedEvents,
     rust::Box<Requests> requests,
     rust::Box<Blobs> blobs,
-    const WindowMetrics& metrics)
+    const WindowMetrics& metrics,
+    ColorScheme colorScheme)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
@@ -114,20 +117,24 @@ Instance::Instance(
   state_->frames = std::make_shared<AnimationFrames>(
       state_->react->getBufferedRuntimeExecutor(), [events] { (*events)->frame_requested(); });
 
+  auto jsInvoker = state_->react->createJSCallInvoker();
+  state_->environment = std::make_shared<Environment>(jsInvoker, colorScheme);
   state_->react->initializeRuntime({}, [events,
-                                        jsInvoker = state_->react->createJSCallInvoker(),
+                                        jsInvoker = std::move(jsInvoker),
                                         requests = std::make_shared<const rust::Box<Requests>>(
                                             std::move(requests)),
                                         blobs = std::make_shared<const rust::Box<Blobs>>(
                                             std::move(blobs)),
                                         dimensions = state_->dimensions,
+                                        environment = state_->environment,
                                         scriptUrl = state_->scriptUrl,
                                         frames = state_->frames](
                                            facebook::jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    installNativeModules(runtime, jsInvoker, events, requests, blobs, dimensions, scriptUrl);
+    installNativeModules(
+        runtime, jsInvoker, events, requests, blobs, dimensions, environment, scriptUrl);
     react::bindHasComponentProvider(runtime, Fabric::hasComponent);
     frames->install(runtime);
   });
@@ -163,6 +170,18 @@ void Instance::resize(const WindowMetrics& metrics) const {
       "emit",
       folly::dynamic::array("didUpdateDimensions", state_->dimensions->get()));
   state_->fabric->resize(metrics);
+}
+
+void Instance::set_visible(bool isVisible) const {
+  state_->environment->setVisible(isVisible);
+}
+
+void Instance::set_focused(bool isFocused) const {
+  state_->environment->setFocused(isFocused);
+}
+
+void Instance::set_color_scheme(ColorScheme colorScheme) const {
+  state_->environment->setSystemColorScheme(colorScheme);
 }
 
 void Instance::take_transaction(Transaction& transaction) const {
@@ -209,9 +228,10 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Events> events,
     rust::Box<Requests> requests,
     rust::Box<Blobs> blobs,
-    const WindowMetrics& metrics) {
+    const WindowMetrics& metrics,
+    ColorScheme color_scheme) {
   return std::make_unique<Instance>(
-      std::move(events), std::move(requests), std::move(blobs), metrics);
+      std::move(events), std::move(requests), std::move(blobs), metrics, color_scheme);
 }
 
 } // namespace host

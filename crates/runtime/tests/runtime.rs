@@ -6,7 +6,9 @@ use std::{
     time::Duration,
 };
 
-use runtime::{Delegate, ImageRequest, JsError, LogLevel, Runtime, WindowMetrics};
+use runtime::{
+    ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Runtime, WindowMetrics,
+};
 
 enum Event {
     Log(LogLevel, String),
@@ -34,6 +36,12 @@ impl Delegate for Recorder {
     fn image_requested(&self, _: ImageRequest) {
         unreachable!("no app here asks for one");
     }
+
+    fn color_scheme_chosen(&self, _: Option<ColorScheme>) {}
+
+    fn link_requested(&self, _: LinkRequest) {
+        unreachable!("no app here asks for one");
+    }
 }
 
 fn run(source: &str) -> (Runtime, Receiver<Event>) {
@@ -43,7 +51,12 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
         height: 300.0,
         scale: 1.0,
     };
-    let runtime = Runtime::new(Recorder(sender), Arc::default(), metrics);
+    let runtime = Runtime::new(
+        Recorder(sender),
+        Arc::default(),
+        metrics,
+        ColorScheme::Light,
+    );
     runtime.load_script(source.as_bytes(), "test.js");
     (runtime, events)
 }

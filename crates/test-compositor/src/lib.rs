@@ -62,6 +62,12 @@ impl App {
             .handle()
             .insert_client(ours, Arc::new(Client::default()))
             .expect("failed to add the app to the display");
+        // Neither can it follow the real desktop's settings, unless the test has
+        // others for it.
+        const SETTINGS: &str = "DBUS_SESSION_BUS_ADDRESS";
+        if !command.get_envs().any(|(name, _)| name == SETTINGS) {
+            command.env(SETTINGS, "disabled:");
+        }
         let process = command
             .stdin(OwnedFd::from(theirs))
             .env("WAYLAND_SOCKET", "0")
@@ -199,6 +205,11 @@ impl App {
         self.move_mouse(x, y);
         self.press();
         self.release();
+    }
+
+    /// Gives the window the keyboard, which it has at first, or takes it away.
+    pub fn focus(&mut self, is_focused: bool) {
+        self.compositor.focus_window(is_focused);
     }
 
     /// Turns the mouse wheel down by a number of clicks.

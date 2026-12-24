@@ -9,10 +9,12 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
-#include "image_promises.h"
+#include "environment.h"
 #include "js_strings.h"
 #include "networking.h"
+#include "promises.h"
 #include "runtime/src/lib.rs.h"
+#include "settler.h"
 
 namespace host {
 
@@ -45,36 +47,6 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
   std::shared_ptr<const Dimensions> dimensions_;
 };
 
-// Settles a promise of JavaScript's from any thread.
-template <typename Value>
-class Settler {
- public:
-  using Promise = react::AsyncPromise<Value>;
-
-  Settler(std::shared_ptr<react::CallInvoker> jsInvoker, Promise promise)
-      : jsInvoker_(std::move(jsInvoker)), promise_(std::move(promise)) {}
-
-  void resolve(Value value) {
-    settle([value = std::move(value)](Promise& promise) { promise.resolve(value); });
-  }
-
-  void reject(rust::Str reason) {
-    settle([reason = std::string(reason)](Promise& promise) {
-      promise.reject(react::Error(reason));
-    });
-  }
-
- private:
-  // The promise has to be let go of on JavaScript's thread.
-  void settle(std::function<void(Promise&)> how) {
-    jsInvoker_->invokeAsync(
-        [how = std::move(how), promise = std::move(promise_)]() mutable { how(promise); });
-  }
-
-  std::shared_ptr<react::CallInvoker> jsInvoker_;
-  Promise promise_;
-};
-
 // `getSize` and `getSizeWithHeaders` return it in different ways.
 using SizeArray = std::vector<double>;
 using SizeObject = std::map<std::string, double>;
@@ -98,22 +70,6 @@ class SizePromise final : public ImageSizePromise {
 
  private:
   Settler<Size> settler_;
-};
-
-class PrefetchPromise final : public ImagePrefetchPromise {
- public:
-  explicit PrefetchPromise(Settler<bool> settler) : settler_(std::move(settler)) {}
-
-  void resolve(bool isKept) override {
-    settler_.resolve(isKept);
-  }
-
-  void reject(rust::Str reason) override {
-    settler_.reject(reason);
-  }
-
- private:
-  Settler<bool> settler_;
 };
 
 // Where each image is.
@@ -163,7 +119,7 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
   react::AsyncPromise<bool> prefetchImage(jsi::Runtime& runtime, const std::string& uri) {
     react::AsyncPromise<bool> promise(runtime, jsInvoker_);
     (*events_)->image_prefetch_requested(
-        toSource(uri), std::make_unique<PrefetchPromise>(Settler(jsInvoker_, promise)));
+        toSource(uri), std::make_unique<BooleanSettler>(Settler(jsInvoker_, promise)));
     return promise;
   }
 
@@ -253,6 +209,7 @@ void installNativeModules(
     std::shared_ptr<const rust::Box<Requests>> requests,
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
+    std::shared_ptr<Environment> environment,
     std::shared_ptr<const std::string> scriptUrl) {
   react::TurboModuleBinding::install(
       runtime,
@@ -261,6 +218,7 @@ void installNativeModules(
        requests = std::move(requests),
        blobs = std::move(blobs),
        dimensions = std::move(dimensions),
+       environment = std::move(environment),
        scriptUrl = std::move(scriptUrl)](
           jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
@@ -269,11 +227,20 @@ void installNativeModules(
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);
         }
+        if (name == "Appearance") {
+          return makeAppearance(jsInvoker, events, environment);
+        }
+        if (name == "AppState") {
+          return makeAppState(jsInvoker, environment);
+        }
         if (name == "BlobModule") {
           return makeBlobModule(runtime, jsInvoker, blobs);
         }
         if (name == "FileReaderModule") {
           return makeFileReader(jsInvoker, blobs);
+        }
+        if (name == "LinkingManager") {
+          return makeLinking(jsInvoker, events);
         }
         if (name == "Networking") {
           return makeNetworking(jsInvoker, requests, blobs);

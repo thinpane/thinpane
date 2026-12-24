@@ -1,5 +1,7 @@
-use runtime::{Delegate, ImageRequest, JsError, LogLevel};
+use runtime::{ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel};
 use winit::event_loop::EventLoopProxy;
+
+use crate::links;
 
 /// What other threads ask of the main one.
 pub enum Wake {
@@ -8,6 +10,10 @@ pub enum Wake {
     /// More of an image was downloaded.
     ImageProgress,
     Image(ImageRequest),
+    /// The system may have changed between light and dark mode.
+    ColorScheme(ColorScheme),
+    /// The app wants to look light or dark, or like the system again.
+    ColorSchemeChosen(Option<ColorScheme>),
 }
 
 pub struct HostDelegate {
@@ -44,5 +50,13 @@ impl Delegate for HostDelegate {
 
     fn image_requested(&self, request: ImageRequest) {
         let _ = self.proxy.send_event(Wake::Image(request));
+    }
+
+    fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>) {
+        let _ = self.proxy.send_event(Wake::ColorSchemeChosen(color_scheme));
+    }
+
+    fn link_requested(&self, request: LinkRequest) {
+        links::handle(request);
     }
 }

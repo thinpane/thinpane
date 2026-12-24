@@ -15,7 +15,13 @@ data-url = "0.3.2"
 dirs = "7.0.0"
 images = { path = "../images" }
 kurbo = "0.13.1"
+mundy = { version = "0.2.3", default-features = false, features = [
+    "callback",
+    "color-scheme",
+    "tokio",
+] }
 network = { path = "../network" }
+open = "5.4.5"
 peniko = "0.6"
 runtime = { path = "../runtime" }
 text = { path = "../text" }

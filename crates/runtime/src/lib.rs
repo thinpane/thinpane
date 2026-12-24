@@ -16,8 +16,8 @@ use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use blobs::Blobs;
 pub use ffi::{
-    Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorStop, CornerRadii,
-    CornerRadius, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame, Gradient,
+    Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorScheme, ColorStop,
+    CornerRadii, CornerRadius, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame, Gradient,
     GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Offset, Outline,
     PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame, Touch, TouchPhase,
     Transform, ViewData, WindowMetrics,
@@ -518,6 +518,13 @@ mod ffi {
         blob: BlobSlice,
     }
 
+    /// The desktop's light or dark mode.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum ColorScheme {
+        Light,
+        Dark,
+    }
+
     extern "Rust" {
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -532,13 +539,16 @@ mod ffi {
         fn image_prefetch_requested(
             self: &Events,
             source: ImageSource,
-            promise: UniquePtr<ImagePrefetchPromise>,
+            promise: UniquePtr<BooleanPromise>,
         );
         fn image_query_requested(
             self: &Events,
             uris: Vec<String>,
             promise: UniquePtr<ImageQueryPromise>,
         );
+        fn color_scheme_chosen(self: &Events, is_chosen: bool, color_scheme: ColorScheme);
+        fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
+        fn link_check_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
 
         type Blobs;
         fn add(self: &Blobs, data: Vec<u8>) -> String;
@@ -595,10 +605,14 @@ mod ffi {
             requests: Box<Requests>,
             blobs: Box<Blobs>,
             metrics: &WindowMetrics,
+            color_scheme: ColorScheme,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);
         fn resize(&self, metrics: &WindowMetrics);
+        fn set_visible(&self, is_visible: bool);
+        fn set_focused(&self, is_focused: bool);
+        fn set_color_scheme(&self, color_scheme: ColorScheme);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn scrolled(&self, tag: i32, offset: Offset);
@@ -612,14 +626,14 @@ mod ffi {
     }
 
     unsafe extern "C++" {
-        include!("image_promises.h");
+        include!("promises.h");
         type ImageSizePromise;
         fn resolve(self: Pin<&mut ImageSizePromise>, width: u32, height: u32);
         fn reject(self: Pin<&mut ImageSizePromise>, reason: &str);
 
-        type ImagePrefetchPromise;
-        fn resolve(self: Pin<&mut ImagePrefetchPromise>, is_kept: bool);
-        fn reject(self: Pin<&mut ImagePrefetchPromise>, reason: &str);
+        type BooleanPromise;
+        fn resolve(self: Pin<&mut BooleanPromise>, value: bool);
+        fn reject(self: Pin<&mut BooleanPromise>, reason: &str);
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
@@ -655,6 +669,9 @@ pub trait Delegate: Send + Sync {
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
     fn image_requested(&self, request: ImageRequest);
+    /// The app wants to look light or dark, or like the system again.
+    fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>);
+    fn link_requested(&self, request: LinkRequest);
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -662,9 +679,17 @@ pub enum ImageRequest {
     /// How large it is.
     Size(ImageSource, ImageSizePromise),
     /// To have it on disk already when it's shown.
-    Prefetch(ImageSource, ImagePrefetchPromise),
+    Prefetch(ImageSource, BooleanPromise),
     /// Which of these are in memory or on disk.
     Query(Vec<String>, ImageQueryPromise),
+}
+
+/// What JavaScript wants done with an address.
+pub enum LinkRequest {
+    /// Opens it in the user's browser, or the app for its kind.
+    Open(String, BooleanPromise),
+    /// Whether there is one.
+    Check(String, BooleanPromise),
 }
 
 /// JavaScript waits for the size of an image.
@@ -684,18 +709,18 @@ impl ImageSizePromise {
     }
 }
 
-/// JavaScript waits for an image to be on disk.
-pub struct ImagePrefetchPromise(UniquePtr<ffi::ImagePrefetchPromise>);
+/// JavaScript waits to know whether something is so, or was done.
+pub struct BooleanPromise(UniquePtr<ffi::BooleanPromise>);
 
 // SAFETY: it passes the result on to JavaScript's thread.
-unsafe impl Send for ImagePrefetchPromise {}
+unsafe impl Send for BooleanPromise {}
 
-impl ImagePrefetchPromise {
-    /// Tells JavaScript whether the image is kept, or why there's none. It can be
-    /// called on any thread.
-    pub fn settle(mut self, is_kept: Result<bool, String>) {
-        match is_kept {
-            Ok(is_kept) => self.0.pin_mut().resolve(is_kept),
+impl BooleanPromise {
+    /// Tells JavaScript the answer, or why there's none. It can be called on any
+    /// thread.
+    pub fn settle(mut self, answer: Result<bool, String>) {
+        match answer {
+            Ok(answer) => self.0.pin_mut().resolve(answer),
             Err(reason) => self.0.pin_mut().reject(&reason),
         }
     }
@@ -871,15 +896,30 @@ impl Events {
     fn image_prefetch_requested(
         &self,
         source: ImageSource,
-        promise: UniquePtr<ffi::ImagePrefetchPromise>,
+        promise: UniquePtr<ffi::BooleanPromise>,
     ) {
-        let request = ImageRequest::Prefetch(source, ImagePrefetchPromise(promise));
+        let request = ImageRequest::Prefetch(source, BooleanPromise(promise));
         self.0.image_requested(request);
     }
 
     fn image_query_requested(&self, uris: Vec<String>, promise: UniquePtr<ffi::ImageQueryPromise>) {
         let request = ImageRequest::Query(uris, ImageQueryPromise(promise));
         self.0.image_requested(request);
+    }
+
+    fn color_scheme_chosen(&self, is_chosen: bool, color_scheme: ColorScheme) {
+        self.0
+            .color_scheme_chosen(is_chosen.then_some(color_scheme));
+    }
+
+    fn link_open_requested(&self, url: String, promise: UniquePtr<ffi::BooleanPromise>) {
+        let request = LinkRequest::Open(url, BooleanPromise(promise));
+        self.0.link_requested(request);
+    }
+
+    fn link_check_requested(&self, url: String, promise: UniquePtr<ffi::BooleanPromise>) {
+        let request = LinkRequest::Check(url, BooleanPromise(promise));
+        self.0.link_requested(request);
     }
 }
 
@@ -895,6 +935,7 @@ impl Runtime {
         delegate: impl Delegate + 'static,
         client: Arc<Client>,
         metrics: WindowMetrics,
+        color_scheme: ColorScheme,
     ) -> Self {
         let blobs = Blobs::default();
         let instance = ffi::new_instance(
@@ -902,6 +943,7 @@ impl Runtime {
             Box::new(Requests::new(client)),
             Box::new(blobs.clone()),
             &metrics,
+            color_scheme,
         );
         Self { instance, blobs }
     }
@@ -925,6 +967,21 @@ impl Runtime {
 
     pub fn resize(&self, metrics: WindowMetrics) {
         self.instance.resize(&metrics);
+    }
+
+    /// Tells the app whether its window can be seen, at least in part.
+    pub fn set_visible(&self, is_visible: bool) {
+        self.instance.set_visible(is_visible);
+    }
+
+    /// Tells the app that its window got or lost the keyboard.
+    pub fn set_focused(&self, is_focused: bool) {
+        self.instance.set_focused(is_focused);
+    }
+
+    /// Tells the app that the system changed between light and dark mode.
+    pub fn set_color_scheme(&self, color_scheme: ColorScheme) {
+        self.instance.set_color_scheme(color_scheme);
     }
 
     /// Takes what changed in the tree of views since the last call, to apply all

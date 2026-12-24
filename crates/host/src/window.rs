@@ -5,7 +5,7 @@ use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
-use runtime::{DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
+use runtime::{ColorScheme, DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -16,7 +16,7 @@ use winit::{
 };
 
 use crate::{
-    App,
+    App, appearance,
     delegate::{HostDelegate, Wake},
     downloads::Progress,
     image::ImageEvent,
@@ -36,11 +36,13 @@ pub fn run(app: &App, script: &[u8], url: &str) -> Result<(), EventLoopError> {
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
+    let (color_scheme, _subscription) = appearance::follow_color_scheme(proxy.clone());
     event_loop.run_app(&mut Host {
         app,
         script,
         url,
         proxy,
+        color_scheme,
         open: None,
     })
 }
@@ -50,6 +52,8 @@ struct Host<'a> {
     script: &'a [u8],
     url: &'a str,
     proxy: EventLoopProxy<Wake>,
+    /// The system's.
+    color_scheme: ColorScheme,
     open: Option<OpenWindow>,
 }
 
@@ -62,13 +66,20 @@ struct OpenWindow {
     /// The view that fingers on a touchpad are scrolling.
     dragged: Option<i32>,
     renderer: SkiaWindowRenderer,
+    /// Whether nothing of the window can be seen, as far as the system tells.
+    is_occluded: bool,
+    /// The app's choice, if it doesn't follow the system.
+    color_scheme: Option<ColorScheme>,
     window: Arc<Window>,
 }
 
 impl Host<'_> {
     fn open(&self, event_loop: &ActiveEventLoop) -> OpenWindow {
+        let attributes = Window::default_attributes()
+            .with_title(self.app.title)
+            .with_theme(appearance::theme(self.color_scheme, None));
         let window = event_loop
-            .create_window(Window::default_attributes().with_title(self.app.title))
+            .create_window(attributes)
             .expect("failed to create a window");
         let window = Arc::new(window);
 
@@ -81,6 +92,7 @@ impl Host<'_> {
             },
             client.clone(),
             metrics,
+            self.color_scheme,
         );
         runtime.load_script(self.script, self.url);
         runtime.start_app(self.app.component);
@@ -113,6 +125,8 @@ impl Host<'_> {
             pointer: Pointer::default(),
             dragged: None,
             renderer,
+            is_occluded: false,
+            color_scheme: None,
             window,
         }
     }
@@ -126,7 +140,14 @@ impl OpenWindow {
             self.metrics = metrics;
             self.runtime.resize(metrics);
         }
+        self.report_visibility();
         self.window.request_redraw();
+    }
+
+    fn report_visibility(&self) {
+        let size = self.window.inner_size();
+        let is_minimized = size.width == 0 || size.height == 0;
+        self.runtime.set_visible(!self.is_occluded && !is_minimized);
     }
 
     fn draw(&mut self) {
@@ -241,6 +262,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+        if let Wake::ColorScheme(color_scheme) = wake {
+            self.color_scheme = color_scheme;
+        }
         let Some(open) = &mut self.open else {
             return;
         };
@@ -264,6 +288,16 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.images
                     .query(uris, move |images| promise.resolve(images));
             }
+            Wake::ColorScheme(color_scheme) => {
+                open.runtime.set_color_scheme(color_scheme);
+                let theme = appearance::theme(color_scheme, open.color_scheme);
+                open.window.set_theme(theme);
+            }
+            Wake::ColorSchemeChosen(color_scheme) => {
+                open.color_scheme = color_scheme;
+                let theme = appearance::theme(self.color_scheme, color_scheme);
+                open.window.set_theme(theme);
+            }
         }
     }
 
@@ -276,7 +310,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => open.resize(),
             // Frames aren't drawn while the window is hidden, so one is needed
             // when it shows again.
-            WindowEvent::Occluded(false) => open.window.request_redraw(),
+            WindowEvent::Occluded(is_occluded) => {
+                open.is_occluded = is_occluded;
+                open.report_visibility();
+                if !is_occluded {
+                    open.window.request_redraw();
+                }
+            }
             WindowEvent::RedrawRequested => open.draw(),
             WindowEvent::CursorMoved { position, .. } => {
                 let position = position.to_logical(open.window.scale_factor());
@@ -297,10 +337,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.send(touch);
             }
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
-            // The release may never come.
-            WindowEvent::Focused(false) => {
-                let touch = open.pointer.cancel();
-                open.send(touch);
+            WindowEvent::Focused(is_focused) => {
+                if !is_focused {
+                    // The release may never come.
+                    let touch = open.pointer.cancel();
+                    open.send(touch);
+                }
+                open.runtime.set_focused(is_focused);
             }
             _ => {}
         }

@@ -20,7 +20,6 @@ const overrides = {
   'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
-  [`${SPECS}/NativeAppState.js`]: path.join(OVERRIDES, 'NativeAppState.js'),
   [`${SPECS}/NativeClipboard.js`]: path.join(OVERRIDES, 'NativeClipboard.js'),
   [`${SPECS}/NativeDevSettings.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerAndroid.js`]: path.join(OVERRIDES, 'Unused.js'),

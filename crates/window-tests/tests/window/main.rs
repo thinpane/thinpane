@@ -6,6 +6,7 @@ mod input;
 mod list;
 mod network;
 mod scroll;
+mod system;
 mod view;
 
 use std::{

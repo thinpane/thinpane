@@ -3,6 +3,7 @@
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <react/bridging/Bridging.h>
 
+#include "device_events.h"
 #include "js_strings.h"
 #include "network_response.h"
 #include "runtime/src/lib.rs.h"
@@ -100,13 +101,7 @@ class ResponseEvents final : public NetworkResponse {
   void emit(const char* event, MakeArguments makeArguments) {
     jsInvoker_->invokeAsync([event, requestId = requestId_, makeArguments = std::move(makeArguments)](
                                 jsi::Runtime& runtime) mutable {
-      // Missing until JavaScript has set up React Native.
-      auto emitter = runtime.global().getProperty(runtime, "__rctDeviceEventEmitter");
-      if (emitter.isObject()) {
-        auto object = emitter.getObject(runtime);
-        object.getPropertyAsFunction(runtime, "emit")
-            .callWithThis(runtime, object, event, makeArguments(runtime, requestId));
-      }
+      emitDeviceEvent(runtime, event, makeArguments(runtime, requestId));
     });
   }
 

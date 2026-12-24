@@ -12,9 +12,10 @@ use std::{
 };
 
 use runtime::{
-    BorderStyle, CacheMode, CornerRadius, Delegate, DragPhase, Edges, Frame, HttpHeader, Image,
-    ImageRequest, ImageSource, JsError, LogLevel, MountOperation, Offset, PointerEvents, ROOT_TAG,
-    ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    BorderStyle, CacheMode, ColorScheme, CornerRadius, Delegate, DragPhase, Edges, Frame,
+    HttpHeader, Image, ImageRequest, ImageSource, JsError, LinkRequest, LogLevel, MountOperation,
+    Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData,
+    WindowMetrics,
 };
 use text::TextLayout;
 
@@ -57,6 +58,23 @@ impl Delegate for Recorder {
 
     fn image_requested(&self, _: ImageRequest) {
         unreachable!("no app here asks for one");
+    }
+
+    fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>) {
+        let _ = self.0.send(Event::Log(format!("chose {color_scheme:?}")));
+    }
+
+    fn link_requested(&self, request: LinkRequest) {
+        let (kind, url, promise) = match request {
+            LinkRequest::Open(url, promise) => ("open", url, promise),
+            LinkRequest::Check(url, promise) => ("check", url, promise),
+        };
+        let _ = self.0.send(Event::Log(format!("asked to {kind} {url}")));
+        promise.settle(if url == "broken:" {
+            Err("it's broken".to_owned())
+        } else {
+            Ok(true)
+        });
     }
 }
 
@@ -167,7 +185,7 @@ impl App {
 
     fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(Recorder(sender), Arc::default(), window);
+        let runtime = Runtime::new(Recorder(sender), Arc::default(), window, ColorScheme::Light);
         runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
@@ -619,6 +637,80 @@ fn has_all_of_react_native() {
         "rejected: The clipboard isn't supported yet.",
     ];
     assert_eq!(said, expected);
+}
+
+#[test]
+fn follows_the_window_and_the_desktop() {
+    let mut app = App::start("System");
+    app.log_until("initial link: null");
+
+    app.runtime.set_visible(true);
+    app.runtime.set_visible(false);
+    app.runtime.set_visible(false);
+    assert_eq!(app.log_until("background, now background").len(), 1);
+    app.runtime.set_visible(true);
+    assert_eq!(app.log_until("active, now active").len(), 1);
+
+    app.runtime.set_focused(false);
+    app.runtime.set_focused(true);
+    assert_eq!(app.log_until("focus"), ["blur", "focus"]);
+
+    app.runtime.set_color_scheme(ColorScheme::Dark);
+    app.runtime.set_color_scheme(ColorScheme::Dark);
+    assert_eq!(
+        app.log_until("looks dark"),
+        ["changed to dark", "looks dark"]
+    );
+
+    // What the app chooses stays, whatever the system does.
+    app.run("Appearance.setColorScheme('light')");
+    assert_eq!(
+        app.log_until("looks light"),
+        ["chose Some(Light)", "changed to light", "looks light"]
+    );
+    app.runtime.set_color_scheme(ColorScheme::Light);
+    app.runtime.set_color_scheme(ColorScheme::Dark);
+    app.run("Appearance.setColorScheme('unspecified')");
+    assert_eq!(
+        app.log_until("looks dark"),
+        ["chose None", "changed to dark", "looks dark"]
+    );
+}
+
+#[test]
+fn passes_on_links() {
+    let mut app = App::start("System");
+    app.log_until("initial link: null");
+    app.run("report(Linking.openURL('https://example.org/'))");
+    assert_eq!(
+        app.log_until("resolved"),
+        ["asked to open https://example.org/", "resolved"]
+    );
+    app.run("report(Linking.canOpenURL('mailto:'))");
+    assert_eq!(
+        app.log_until("resolved"),
+        ["asked to check mailto:", "resolved"]
+    );
+    app.run("report(Linking.openURL('broken:'))");
+    app.log_until("rejected: it's broken");
+    app.run("report(Linking.openSettings())");
+    app.log_until("rejected: Desktops have no settings for each app to open.");
+}
+
+#[test]
+fn starts_in_dark_mode() {
+    let (sender, events) = channel();
+    let runtime = Runtime::new(Recorder(sender), Arc::default(), WINDOW, ColorScheme::Dark);
+    runtime.load_script(&BUNDLE, "file:///app/index.js");
+    runtime.start_app("System");
+    let mut app = App {
+        runtime,
+        events,
+        tree: Tree::new(),
+    };
+    let log = app.log_until("initial link: null");
+    assert!(log.contains(&"looks dark".to_owned()), "{log:?}");
+    assert!(!log.contains(&"looks light".to_owned()), "{log:?}");
 }
 
 #[test]

@@ -7,6 +7,7 @@
 
 namespace host {
 
+enum class ColorScheme : uint8_t;
 enum class DragPhase : uint8_t;
 struct Blobs;
 struct Events;
@@ -24,12 +25,16 @@ class Instance {
       rust::Box<Events> events,
       rust::Box<Requests> requests,
       rust::Box<Blobs> blobs,
-      const WindowMetrics& metrics);
+      const WindowMetrics& metrics,
+      ColorScheme color_scheme);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
   void start_app(rust::Str name) const;
   void resize(const WindowMetrics& metrics) const;
+  void set_visible(bool is_visible) const;
+  void set_focused(bool is_focused) const;
+  void set_color_scheme(ColorScheme color_scheme) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void scrolled(int32_t tag, Offset offset) const;
@@ -50,6 +55,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Events> events,
     rust::Box<Requests> requests,
     rust::Box<Blobs> blobs,
-    const WindowMetrics& metrics);
+    const WindowMetrics& metrics,
+    ColorScheme color_scheme);
 
 } // namespace host
