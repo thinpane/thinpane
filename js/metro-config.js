@@ -7,6 +7,9 @@ const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
 // react-native-macos and react-native-windows, and need their native code.
 const PLATFORM = 'thinpane';
 const OVERRIDES = path.join(__dirname, 'overrides');
+// Our modules import React Native's own files with this instead of its name, which
+// Babel adds warnings for that are meant for apps.
+const INTERNALS = /^#react-native\//;
 
 // React Native's modules we replace, by their path in the package.
 const SPECS = 'src/private/specs_DEPRECATED/modules';
@@ -18,10 +21,10 @@ const overrides = {
     'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',
   // Android's sets properties that native images only have on Android.
   'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
+  'Libraries/LogBox/LogBox.js': path.join(OVERRIDES, 'LogBox.js'),
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
   [`${SPECS}/NativeClipboard.js`]: path.join(OVERRIDES, 'NativeClipboard.js'),
-  [`${SPECS}/NativeDevSettings.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerAndroid.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerIOS.js`]: path.join(OVERRIDES, 'Unused.js'),
   'src/private/devsupport/devmenu/specs/NativeDevMenu.js': path.join(OVERRIDES, 'Unused.js'),
@@ -38,8 +41,13 @@ function getThinpaneConfig(projectRoot) {
     ]),
   );
 
-  return mergeConfig(getDefaultConfig(projectRoot), {
+  const defaults = getDefaultConfig(projectRoot);
+  // Cargo's folder has none of the app's files, and too many for Metro to watch.
+  const cargoFolder = path.join(projectRoot, 'target').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
+  return mergeConfig(defaults, {
     resolver: {
+      blockList: [defaults.resolver.blockList, new RegExp(`^${cargoFolder}(?:$|[\\\\/])`)].flat(),
       platforms: [PLATFORM],
       resolveRequest(context, moduleName, platform) {
         if (platform !== PLATFORM) {
@@ -47,12 +55,13 @@ function getThinpaneConfig(projectRoot) {
         }
         // React Native has no desktop version of its platform-specific modules.
         // Android's are what its own desktop test host runs.
+        const name = moduleName.replace(INTERNALS, 'react-native/');
         const inReactNative =
           context.originModulePath.startsWith(reactNative + path.sep) ||
-          moduleName.startsWith('react-native/');
+          name.startsWith('react-native/');
         const resolved = context.resolveRequest(
           context,
-          moduleName,
+          name,
           inReactNative ? 'android' : platform,
         );
         const replacement = replacements.get(resolved.filePath);

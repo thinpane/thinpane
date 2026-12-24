@@ -64,6 +64,8 @@ impl Delegate for Recorder {
         let _ = self.0.send(Event::Log(format!("chose {color_scheme:?}")));
     }
 
+    fn reload_requested(&self) {}
+
     fn link_requested(&self, request: LinkRequest) {
         let (kind, url, promise) = match request {
             LinkRequest::Open(url, promise) => ("open", url, promise),

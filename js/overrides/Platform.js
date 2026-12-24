@@ -1,4 +1,4 @@
-import {version} from 'react-native/Libraries/Core/ReactNativeVersion';
+import {version} from '#react-native/Libraries/Core/ReactNativeVersion';
 
 const OS = 'thinpane';
 

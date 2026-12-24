@@ -1,8 +1,8 @@
 // Shown as a plain view for now, which the host reports.
 
-import TextInputState from 'react-native/Libraries/Components/TextInput/TextInputState';
-import {get} from 'react-native/Libraries/NativeComponent/NativeComponentRegistry';
-import useMergeRefs from 'react-native/Libraries/Utilities/useMergeRefs';
+import TextInputState from '#react-native/Libraries/Components/TextInput/TextInputState';
+import {get} from '#react-native/Libraries/NativeComponent/NativeComponentRegistry';
+import useMergeRefs from '#react-native/Libraries/Utilities/useMergeRefs';
 
 const NativeTextInput = get('TextInput', () => ({
   uiViewClassName: 'TextInput',

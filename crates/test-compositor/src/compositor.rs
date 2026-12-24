@@ -71,6 +71,7 @@ pub struct Compositor {
     scale: f64,
     started: Instant,
     window: Option<ToplevelSurface>,
+    pub opened_windows: u32,
     /// What the window shows.
     pub picture: Option<Picture>,
     /// How many frames the window has shown.
@@ -121,6 +122,7 @@ impl Compositor {
             scale,
             started: Instant::now(),
             window: None,
+            opened_windows: 0,
             picture: None,
             frames: 0,
             copies_frames: true,
@@ -338,6 +340,7 @@ impl XdgShellHandler for Compositor {
             state.states.set(xdg_toplevel::State::Activated);
         });
         self.window = Some(window);
+        self.opened_windows += 1;
     }
 
     fn toplevel_destroyed(&mut self, _: ToplevelSurface) {

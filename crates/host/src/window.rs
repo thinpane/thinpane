@@ -6,6 +6,7 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{ColorScheme, DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
+use url::Url;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -18,6 +19,7 @@ use winit::{
 use crate::{
     App, appearance,
     delegate::{HostDelegate, Wake},
+    development::DevServer,
     downloads::Progress,
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
@@ -31,16 +33,23 @@ const WHEEL_STEP: f64 = 50.0;
 /// How much space images from the web can take on disk.
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
-pub fn run(app: &App, script: &[u8], url: &str) -> Result<(), EventLoopError> {
+/// Without a script, it comes from Metro at the URL.
+pub fn run(app: &App, url: &Url, script: Option<Vec<u8>>) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     let (color_scheme, _subscription) = appearance::follow_color_scheme(proxy.clone());
+    let server = script.is_none().then(|| {
+        let mut server = DevServer::new(url.clone(), proxy.clone());
+        server.load();
+        server
+    });
     event_loop.run_app(&mut Host {
         app,
         script,
         url,
+        server,
         proxy,
         color_scheme,
         open: None,
@@ -49,8 +58,11 @@ pub fn run(app: &App, script: &[u8], url: &str) -> Result<(), EventLoopError> {
 
 struct Host<'a> {
     app: &'a App<'a>,
-    script: &'a [u8],
-    url: &'a str,
+    /// In development mode it's sent by Metro instead, and then the window opens.
+    script: Option<Vec<u8>>,
+    url: &'a Url,
+    /// In development mode.
+    server: Option<DevServer>,
     proxy: EventLoopProxy<Wake>,
     /// The system's.
     color_scheme: ColorScheme,
@@ -74,7 +86,7 @@ struct OpenWindow {
 }
 
 impl Host<'_> {
-    fn open(&self, event_loop: &ActiveEventLoop) -> OpenWindow {
+    fn open(&self, event_loop: &ActiveEventLoop, script: &[u8]) -> OpenWindow {
         let attributes = Window::default_attributes()
             .with_title(self.app.title)
             .with_theme(appearance::theme(self.color_scheme, None));
@@ -85,17 +97,7 @@ impl Host<'_> {
 
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window);
-        let client = Arc::new(Client::default());
-        let runtime = Runtime::new(
-            HostDelegate {
-                proxy: self.proxy.clone(),
-            },
-            client.clone(),
-            metrics,
-            self.color_scheme,
-        );
-        runtime.load_script(self.script, self.url);
-        runtime.start_app(self.app.component);
+        let (runtime, images) = self.start_app(script, metrics);
 
         let size = window.inner_size();
         let mut renderer = SkiaWindowRenderer::new();
@@ -103,25 +105,11 @@ impl Host<'_> {
         renderer.resume(window.clone(), size.width, size.height, || {});
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
-        let proxy = self.proxy.clone();
-        let blobs = runtime.blobs().clone();
-        // Without a place for it, everything is downloaded each time.
-        let cache = dirs::cache_dir().map(|folder| {
-            let folder = folder.join(self.app.id).join("images");
-            Cache::new(folder, MAX_CACHE_BYTES)
-        });
         OpenWindow {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(client, blobs, cache, move |change| {
-                let wake = match change {
-                    Change::Progress => Wake::ImageProgress,
-                    Change::Done => Wake::Frame,
-                };
-                // It fails only once the event loop is gone, when nothing is shown.
-                let _ = proxy.send_event(wake);
-            }),
+            images,
             pointer: Pointer::default(),
             dragged: None,
             renderer,
@@ -129,6 +117,67 @@ impl Host<'_> {
             color_scheme: None,
             window,
         }
+    }
+
+    /// Starts the app again in its window, with another script.
+    fn reload(&self, open: OpenWindow, script: &[u8]) -> OpenWindow {
+        let OpenWindow {
+            runtime,
+            images,
+            renderer,
+            is_occluded,
+            window,
+            ..
+        } = open;
+        // This ends the old app.
+        drop((runtime, images));
+        window.set_theme(appearance::theme(self.color_scheme, None));
+
+        let metrics = metrics(&window);
+        let (runtime, images) = self.start_app(script, metrics);
+        let open = OpenWindow {
+            runtime,
+            metrics,
+            tree: ViewTree::new(),
+            images,
+            pointer: Pointer::default(),
+            dragged: None,
+            renderer,
+            is_occluded,
+            color_scheme: None,
+            window,
+        };
+        open.report_visibility();
+        open.window.request_redraw();
+        open
+    }
+
+    fn start_app(&self, script: &[u8], metrics: WindowMetrics) -> (Runtime, ImageLoader) {
+        let client = Arc::new(Client::default());
+        let delegate = HostDelegate {
+            proxy: self.proxy.clone(),
+            sources: self.server.as_ref().map(DevServer::sources),
+        };
+        let runtime = Runtime::new(delegate, client.clone(), metrics, self.color_scheme);
+        runtime.load_script(script, self.url.as_str());
+        runtime.start_app(self.app.component);
+
+        let proxy = self.proxy.clone();
+        let blobs = runtime.blobs().clone();
+        // Without a place for it, everything is downloaded each time.
+        let cache = dirs::cache_dir().map(|folder| {
+            let folder = folder.join(self.app.id).join("images");
+            Cache::new(folder, MAX_CACHE_BYTES)
+        });
+        let images = ImageLoader::new(client, blobs, cache, move |change| {
+            let wake = match change {
+                Change::Progress => Wake::ImageProgress,
+                Change::Done => Wake::Frame,
+            };
+            // It fails only once the event loop is gone, when nothing is shown.
+            let _ = proxy.send_event(wake);
+        });
+        (runtime, images)
     }
 }
 
@@ -256,44 +305,55 @@ fn metrics(window: &Window) -> WindowMetrics {
 
 impl ApplicationHandler<Wake> for Host<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.open.is_none() {
-            self.open = Some(self.open(event_loop));
+        if self.open.is_none()
+            && let Some(script) = &self.script
+        {
+            self.open = Some(self.open(event_loop, script));
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
         if let Wake::ColorScheme(color_scheme) = wake {
             self.color_scheme = color_scheme;
         }
-        let Some(open) = &mut self.open else {
-            return;
-        };
-        match wake {
-            Wake::Frame => open.window.request_redraw(),
+        match (wake, &mut self.open) {
+            (Wake::Reload, _) => {
+                if let Some(server) = &mut self.server {
+                    server.load();
+                }
+            }
+            (Wake::Script(script), _) => {
+                self.open = Some(match self.open.take() {
+                    Some(open) => self.reload(open, &script),
+                    None => self.open(event_loop, &script),
+                });
+            }
+            (_, None) => {}
+            (Wake::Frame, Some(open)) => open.window.request_redraw(),
             // Nothing looks different, so it doesn't take a frame.
-            Wake::ImageProgress => {
+            (Wake::ImageProgress, Some(open)) => {
                 for (tag, event) in open.tree.image_progress() {
                     open.report_image(tag, &event);
                 }
             }
-            Wake::Image(ImageRequest::Size(source, promise)) => {
+            (Wake::Image(ImageRequest::Size(source, promise)), Some(open)) => {
                 open.images
                     .measure(source, move |size| promise.settle(size));
             }
-            Wake::Image(ImageRequest::Prefetch(source, promise)) => {
+            (Wake::Image(ImageRequest::Prefetch(source, promise)), Some(open)) => {
                 open.images
                     .prefetch(source, move |is_kept| promise.settle(is_kept));
             }
-            Wake::Image(ImageRequest::Query(uris, promise)) => {
+            (Wake::Image(ImageRequest::Query(uris, promise)), Some(open)) => {
                 open.images
                     .query(uris, move |images| promise.resolve(images));
             }
-            Wake::ColorScheme(color_scheme) => {
+            (Wake::ColorScheme(color_scheme), Some(open)) => {
                 open.runtime.set_color_scheme(color_scheme);
                 let theme = appearance::theme(color_scheme, open.color_scheme);
                 open.window.set_theme(theme);
             }
-            Wake::ColorSchemeChosen(color_scheme) => {
+            (Wake::ColorSchemeChosen(color_scheme), Some(open)) => {
                 open.color_scheme = color_scheme;
                 let theme = appearance::theme(self.color_scheme, color_scheme);
                 open.window.set_theme(theme);

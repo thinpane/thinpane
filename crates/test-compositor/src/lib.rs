@@ -223,11 +223,22 @@ impl App {
         self.compositor.swipe(x, y);
     }
 
+    /// How many windows the app has opened so far.
+    pub fn opened_windows(&self) -> u32 {
+        self.compositor.opened_windows
+    }
+
     /// Closes the window, as its close button would, and waits for the app to
     /// end.
     #[track_caller]
-    pub fn close(mut self) -> ExitStatus {
+    pub fn close(self) -> ExitStatus {
         self.compositor.close_window();
+        self.wait_until_ended()
+    }
+
+    /// Waits for the app to end by itself.
+    #[track_caller]
+    pub fn wait_until_ended(mut self) -> ExitStatus {
         let deadline = Instant::now() + TIMEOUT;
         loop {
             match self.run(deadline) {

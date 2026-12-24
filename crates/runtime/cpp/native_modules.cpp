@@ -172,6 +172,37 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
   std::shared_ptr<const rust::Box<Events>> events_;
 };
 
+// React Native only uses this in development mode.
+class DevSettings final : public react::NativeDevSettingsCxxSpec<DevSettings> {
+ public:
+  DevSettings(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Events>> events)
+      : NativeDevSettingsCxxSpec(std::move(jsInvoker)), events_(std::move(events)) {}
+
+  void reload(jsi::Runtime&) {
+    (*events_)->reload_requested();
+  }
+
+  void reloadWithReason(jsi::Runtime&, const std::string&) {
+    (*events_)->reload_requested();
+  }
+
+  // There's no menu or inspector.
+  void addMenuItem(jsi::Runtime&, const std::string&) {}
+  void openDebugger(jsi::Runtime&) {}
+  void toggleElementInspector(jsi::Runtime&) {}
+  void setIsShakeToShowDevMenuEnabled(jsi::Runtime&, bool) {}
+  void setHotLoadingEnabled(jsi::Runtime&, bool) {}
+  void setProfilingEnabled(jsi::Runtime&, bool) {}
+  void onFastRefresh(jsi::Runtime&) {}
+  void addListener(jsi::Runtime&, const std::string&) {}
+  void removeListeners(jsi::Runtime&, double) {}
+
+ private:
+  std::shared_ptr<const rust::Box<Events>> events_;
+};
+
 // Images that came with the script are found next to it.
 class SourceCode final : public react::NativeSourceCodeCxxSpec<SourceCode> {
  public:
@@ -226,6 +257,9 @@ void installNativeModules(
           jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
+        }
+        if (name == DevSettings::kModuleName) {
+          return std::make_shared<DevSettings>(jsInvoker, events);
         }
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);

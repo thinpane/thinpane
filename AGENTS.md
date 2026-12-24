@@ -44,6 +44,7 @@ packages of ICU, libxkbcommon, Fontconfig and FreeType.
 pnpm install
 cargo test
 pnpm counter   # a demo app
+pnpm start     # the same in development mode: r reloads it, and q quits
 cargo bench    # how fast frames are drawn, on Linux
 ```
 

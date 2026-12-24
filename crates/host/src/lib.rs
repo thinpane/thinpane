@@ -3,6 +3,7 @@
 mod appearance;
 mod boxes;
 mod delegate;
+mod development;
 mod downloads;
 mod filter;
 mod gradient;
@@ -34,16 +35,23 @@ pub struct App<'a> {
     pub bundle: &'a Path,
 }
 
-/// Opens a window with an app, and runs until it's closed.
+/// Opens a window with an app, and runs until it's closed. In development mode, Metro
+/// makes the bundle each time instead.
 pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     if !is_valid_id(app.id) {
         return Err(format!("`{}` isn't an identifier like `org.example.app`", app.id).into());
+    }
+    if cfg!(debug_assertions)
+        && let Some(url) = development::url()
+    {
+        window::run(app, &url, None)?;
+        return Ok(());
     }
     let bundle = app.bundle;
     let script = fs::read(bundle)
         .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
     let url = Url::from_file_path(path::absolute(bundle)?).expect("absolute paths have URLs");
-    window::run(app, &script, url.as_str())?;
+    window::run(app, &url, Some(script))?;
     Ok(())
 }
 

@@ -549,6 +549,7 @@ mod ffi {
             promise: UniquePtr<ImageQueryPromise>,
         );
         fn color_scheme_chosen(self: &Events, is_chosen: bool, color_scheme: ColorScheme);
+        fn reload_requested(self: &Events);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
         fn link_check_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
 
@@ -701,6 +702,8 @@ pub trait Delegate: Send + Sync {
     /// The app wants to look light or dark, or like the system again.
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>);
     fn link_requested(&self, request: LinkRequest);
+    /// The app wants to start again. It only does in development mode.
+    fn reload_requested(&self);
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -939,6 +942,10 @@ impl Events {
     fn color_scheme_chosen(&self, is_chosen: bool, color_scheme: ColorScheme) {
         self.0
             .color_scheme_chosen(is_chosen.then_some(color_scheme));
+    }
+
+    fn reload_requested(&self) {
+        self.0.reload_requested();
     }
 
     fn link_open_requested(&self, url: String, promise: UniquePtr<ffi::BooleanPromise>) {

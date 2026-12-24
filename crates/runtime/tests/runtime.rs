@@ -39,6 +39,8 @@ impl Delegate for Recorder {
 
     fn color_scheme_chosen(&self, _: Option<ColorScheme>) {}
 
+    fn reload_requested(&self) {}
+
     fn link_requested(&self, _: LinkRequest) {
         unreachable!("no app here asks for one");
     }
@@ -162,6 +164,28 @@ fn reports_uncaught_errors() {
         }
         _ => panic!("expected an error"),
     }
+}
+
+#[test]
+fn reports_errors_after_the_first() {
+    let (_runtime, events) = run("
+        function fail(name) { throw new Error(name) }
+        setTimeout(() => fail('first'), 0);
+        setTimeout(() => fail('second'), 10);
+        setTimeout(() => nativeLoggingHook('done', 1), 20);
+    ");
+    for name in ["first", "second"] {
+        match next(&events) {
+            Event::Error(error) => {
+                assert!(error.is_fatal);
+                assert!(error.message.contains(name), "{error:?}");
+                assert_eq!(error.stack[0].function, "fail");
+                assert_eq!(error.stack[0].line, 2);
+            }
+            _ => panic!("expected an error"),
+        }
+    }
+    assert_eq!(next_log(&events), "done");
 }
 
 #[test]

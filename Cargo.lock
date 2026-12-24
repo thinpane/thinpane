@@ -1601,6 +1601,8 @@ dependencies = [
  "open",
  "peniko",
  "runtime",
+ "serde",
+ "serde_json",
  "text",
  "url",
  "winit",

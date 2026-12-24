@@ -71,6 +71,8 @@ impl Delegate for Recorder {
 
     fn color_scheme_chosen(&self, _: Option<ColorScheme>) {}
 
+    fn reload_requested(&self) {}
+
     fn link_requested(&self, _: LinkRequest) {
         unreachable!("no app here asks for one");
     }

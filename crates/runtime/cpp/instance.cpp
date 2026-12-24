@@ -15,6 +15,7 @@
 #include "animation_frames.h"
 #include "environment.h"
 #include "fabric.h"
+#include "js_strings.h"
 #include "js_thread.h"
 #include "native_modules.h"
 #include "runtime/src/lib.rs.h"
@@ -22,6 +23,7 @@
 
 namespace host {
 
+namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
 struct Instance::State {
@@ -57,19 +59,13 @@ void setFeatureFlags() {
   (void)done;
 }
 
-// `console` calls and errors can carry unpaired surrogates, which Rust strings
-// can't represent.
-rust::String toRust(const std::string& text) {
-  return rust::String::lossy(text);
-}
-
-std::unique_ptr<facebook::jsi::Runtime> makeHermes() {
+std::unique_ptr<jsi::Runtime> makeHermes() {
   // React Native's scheduler expects the engine to run promise callbacks itself.
   return facebook::hermes::makeHermesRuntime(
       hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
 }
 
-JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
+JsError toJsError(const react::JsErrorHandler::ProcessedError& error) {
   JsError result{.message = toRust(error.message), .stack = {}, .is_fatal = error.isFatal};
   for (const auto& frame : error.stack) {
     result.stack.push_back(StackFrame{
@@ -80,6 +76,50 @@ JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
     });
   }
   return result;
+}
+
+int32_t getInt(jsi::Runtime& runtime, const jsi::Object& object, const char* name) {
+  auto value = object.getProperty(runtime, name);
+  return value.isNumber() ? static_cast<int32_t>(value.getNumber()) : 0;
+}
+
+// The same, from what React Native passes to JavaScript.
+JsError toJsError(jsi::Runtime& runtime, const jsi::Object& error) {
+  JsError result{.message = getString(runtime, error, "message"), .stack = {}, .is_fatal = true};
+  auto stack = error.getPropertyAsObject(runtime, "stack").asArray(runtime);
+  for (size_t index = 0; index < stack.size(runtime); index++) {
+    auto frame = stack.getValueAtIndex(runtime, index).asObject(runtime);
+    result.stack.push_back(StackFrame{
+        .function = getString(runtime, frame, "methodName"),
+        .file = getString(runtime, frame, "file"),
+        .line = getInt(runtime, frame, "lineNumber"),
+        .column = getInt(runtime, frame, "column"),
+    });
+  }
+  return result;
+}
+
+// React Native only reports the first fatal error, because phones close the app then.
+// Here it keeps running, so the others matter too.
+void reportLaterErrors(jsi::Runtime& runtime, std::shared_ptr<rust::Box<Events>> events) {
+  auto listener = jsi::Function::createFromHostFunction(
+      runtime,
+      jsi::PropNameID::forAscii(runtime, "reportLaterErrors"),
+      1,
+      [events = std::move(events)](
+          jsi::Runtime& runtime, const jsi::Value&, const jsi::Value* args, size_t) {
+        auto hadFatal = runtime.global()
+                            .getPropertyAsFunction(runtime, "RN$hasHandledFatalException")
+                            .call(runtime);
+        auto error = args[0].asObject(runtime);
+        if (hadFatal.getBool() && error.getProperty(runtime, "isFatal").getBool()) {
+          (*events)->error(toJsError(runtime, error));
+        }
+        return jsi::Value::undefined();
+      });
+  runtime.global()
+      .getPropertyAsFunction(runtime, "RN$registerExceptionListener")
+      .call(runtime, listener);
 }
 
 } // namespace
@@ -110,8 +150,8 @@ Instance::Instance(
       std::make_unique<react::JSIRuntimeHolder>(makeHermes()),
       thread,
       timerManager,
-      [events](facebook::jsi::Runtime&, const react::JsErrorHandler::ProcessedError& error) {
-        (*events)->error(toRust(error));
+      [events](jsi::Runtime&, const react::JsErrorHandler::ProcessedError& error) {
+        (*events)->error(toJsError(error));
       });
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
@@ -133,10 +173,11 @@ Instance::Instance(
                                         environment = state_->environment,
                                         scriptUrl = state_->scriptUrl,
                                         frames = state_->frames](
-                                           facebook::jsi::Runtime& runtime) {
+                                           jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
+    reportLaterErrors(runtime, events);
     installNativeModules(
         runtime,
         jsInvoker,
@@ -165,7 +206,7 @@ void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) con
   state_->react->loadScript(
       std::make_unique<react::JSBigStdString>(std::string(source.begin(), source.end())),
       std::string(url),
-      [scriptUrl = state_->scriptUrl, url = std::string(url)](facebook::jsi::Runtime&) {
+      [scriptUrl = state_->scriptUrl, url = std::string(url)](jsi::Runtime&) {
         *scriptUrl = url;
       });
 }
