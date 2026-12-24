@@ -27,6 +27,13 @@ class BooleanPromise {
   virtual void reject(rust::Str reason) = 0;
 };
 
+class TextPromise {
+ public:
+  virtual ~TextPromise() = default;
+
+  virtual void resolve(rust::Str text) = 0;
+};
+
 class ImageQueryPromise {
  public:
   virtual ~ImageQueryPromise() = default;

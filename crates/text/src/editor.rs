@@ -7,7 +7,10 @@ use kurbo::{Point, Rect};
 use parley::{Affinity, BoundingBox, Cursor, Selection};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{Block, TextLayout, fonts};
+use crate::{
+    Block, TextLayout, fonts,
+    history::{Change, History},
+};
 
 /// Shown for each character of a secret.
 const BULLET: &str = "•";
@@ -27,6 +30,8 @@ pub struct Editor {
     /// What the mouse selected when it was pressed, and in which steps.
     pressed: Range<usize>,
     unit: Unit,
+    /// With the anchor and the focus.
+    history: History<(Caret, Caret)>,
 }
 
 /// Between two characters. When a line wraps there, it's at the end of that line or at
@@ -74,6 +79,20 @@ pub enum Unit {
     Paragraph,
 }
 
+impl Caret {
+    /// After a text that starts at an index, and next to it.
+    fn after(start: usize, text: &str) -> Self {
+        Self {
+            index: start + text.len(),
+            affinity: if text.ends_with('\n') || text.is_empty() {
+                Affinity::Downstream
+            } else {
+                Affinity::Upstream
+            },
+        }
+    }
+}
+
 impl Editor {
     /// The cursor is at the end. The text's lines end with `\n` only. The layout is
     /// replaced by the first call of [`Editor::set_layout`].
@@ -91,6 +110,7 @@ impl Editor {
             column: None,
             pressed: 0..0,
             unit: Unit::default(),
+            history: History::default(),
         }
     }
 
@@ -120,7 +140,8 @@ impl Editor {
         self.is_secret = is_secret;
     }
 
-    /// Replaces all of the text. The cursor stays where it is among what didn't change.
+    /// Replaces all of the text. The cursor stays where it is among what didn't change,
+    /// and there's nothing to undo any more.
     pub fn set_text(&mut self, text: String) {
         let common = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
             let same = a.zip(b).take_while(|(a, b)| a == b);
@@ -141,6 +162,7 @@ impl Editor {
         }
         self.text = text;
         self.column = None;
+        self.history = History::default();
     }
 
     /// What's selected, which is empty where the cursor is without a selection.
@@ -177,6 +199,10 @@ impl Editor {
     }
 
     fn select(&mut self, range: Range<usize>) {
+        // Apps can select what's selected already after each change.
+        if range != self.selection() {
+            self.history.close();
+        }
         self.anchor = Caret {
             index: range.start,
             affinity: Affinity::Downstream,
@@ -186,6 +212,37 @@ impl Editor {
             affinity: Affinity::Upstream,
         };
         self.column = None;
+    }
+
+    pub fn selected_text(&self) -> &str {
+        &self.text[self.selection()]
+    }
+
+    /// Does the same as [`Editor::insert`], but it's undone on its own.
+    pub fn paste(&mut self, text: &str) {
+        self.history.close();
+        self.insert(text);
+        self.history.close();
+    }
+
+    /// Takes back the last change. Returns false if there's none.
+    pub fn undo(&mut self) -> bool {
+        let Some(change) = self.history.undo(&mut self.text) else {
+            return false;
+        };
+        (self.anchor, self.focus) = change.selection;
+        self.column = None;
+        true
+    }
+
+    /// Makes the change again that was taken back last. Returns false if there's none.
+    pub fn redo(&mut self) -> bool {
+        let Some(change) = self.history.redo(&mut self.text) else {
+            return false;
+        };
+        let caret = Caret::after(change.start, &change.added);
+        self.put_cursor(caret);
+        true
     }
 
     /// Replaces what's selected, and puts the cursor after it.
@@ -225,16 +282,20 @@ impl Editor {
     }
 
     fn replace(&mut self, range: Range<usize>, text: &str) {
+        if range.is_empty() && text.is_empty() {
+            return;
+        }
+        self.history.add(Change {
+            start: range.start,
+            removed: self.text[range.clone()].to_owned(),
+            added: text.to_owned(),
+            selection: (self.anchor, self.focus),
+        });
         self.text.replace_range(range.clone(), text);
-        let caret = Caret {
-            index: range.start + text.len(),
-            // It stays next to what was typed.
-            affinity: if text.ends_with('\n') || text.is_empty() {
-                Affinity::Downstream
-            } else {
-                Affinity::Upstream
-            },
-        };
+        self.put_cursor(Caret::after(range.start, text));
+    }
+
+    fn put_cursor(&mut self, caret: Caret) {
         (self.anchor, self.focus) = (caret, caret);
         self.column = None;
     }
@@ -242,6 +303,7 @@ impl Editor {
     /// Moves the cursor. With `extend`, everything on its way is selected or not any
     /// more.
     pub fn move_by(&mut self, motion: Motion, extend: bool) {
+        self.history.close();
         let column = self.column.take();
         let selection = self.selection();
         let next = match motion {
@@ -289,11 +351,10 @@ impl Editor {
 
     /// Starts selecting with the mouse, by a unit at a time.
     pub fn press(&mut self, point: Point, unit: Unit) {
+        self.history.close();
         self.unit = unit;
-        self.column = None;
         if unit == Unit::Character {
-            let caret = self.caret_at(point);
-            (self.anchor, self.focus) = (caret, caret);
+            self.put_cursor(self.caret_at(point));
         } else {
             self.select(self.unit_at(point));
         }
@@ -309,6 +370,7 @@ impl Editor {
 
     /// Selects from where the mouse was pressed to a point.
     pub fn drag(&mut self, point: Point) {
+        self.history.close();
         self.column = None;
         if self.unit == Unit::Character {
             self.focus = self.caret_at(point);

@@ -6,7 +6,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use runtime::{ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, StackFrame};
+use kurbo::Point;
+use runtime::{
+    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
+    StackFrame,
+};
 use winit::event_loop::EventLoopProxy;
 
 use crate::{
@@ -26,10 +30,22 @@ pub enum Wake {
     ColorScheme(ColorScheme),
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
+    Clipboard(ClipboardRequest),
+    /// The text that was asked for to paste it.
+    Paste(Place, String),
     /// The app should start again, with what its script is now.
     Reload,
     /// Metro made the script.
     Script(Vec<u8>),
+}
+
+/// Where to paste.
+#[derive(Debug, Clone, Copy)]
+pub enum Place {
+    /// In the `TextInput` with this tag.
+    Field(i32),
+    /// Where the mouse was.
+    Point(Point),
 }
 
 pub struct HostDelegate {
@@ -99,6 +115,10 @@ impl Delegate for HostDelegate {
 
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>) {
         let _ = self.proxy.send_event(Wake::ColorSchemeChosen(color_scheme));
+    }
+
+    fn clipboard_requested(&self, request: ClipboardRequest) {
+        let _ = self.proxy.send_event(Wake::Clipboard(request));
     }
 
     fn link_requested(&self, request: LinkRequest) {

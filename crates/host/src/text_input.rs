@@ -160,11 +160,11 @@ impl TextField {
     pub fn press_key(&mut self, edit: &Edit, is_repeated: bool) -> Handled {
         let page = f64::from(self.input.area.height);
         match edit {
-            Edit::Type(text) => self.type_text(text),
+            Edit::Type(text) => self.insert(text, false),
             Edit::Enter { shift } => {
                 let submits = self.input.submit_behavior != SubmitBehavior::NewLine;
                 if self.input.multiline && (*shift || !submits) {
-                    self.type_text("\n");
+                    self.insert("\n", false);
                 } else if submits && !is_repeated {
                     self.report_key("\n");
                     self.report(TextInputEventKind::Submit);
@@ -192,6 +192,18 @@ impl TextField {
                 self.editor.select_all();
                 self.report_selection();
             }
+            Edit::Undo => {
+                if self.editor.undo() {
+                    self.changed();
+                }
+            }
+            Edit::Redo => {
+                if self.editor.redo() {
+                    self.changed();
+                }
+            }
+            // Those are for the clipboard.
+            Edit::Cut | Edit::Copy | Edit::Paste => return Handled::No,
         }
         Handled::Yes
     }
@@ -202,21 +214,46 @@ impl TextField {
         self.report_selection();
     }
 
-    fn type_text(&mut self, text: &str) {
+    /// What can be copied, if something is selected.
+    pub fn selected_text(&self) -> Option<&str> {
+        let text = self.editor.selected_text();
+        (!self.input.secret && !text.is_empty()).then_some(text)
+    }
+
+    /// Deletes what's selected, and returns it.
+    pub fn cut(&mut self) -> Option<String> {
+        let text = self.selected_text()?.to_owned();
+        self.editor.paste("");
+        self.changed();
+        Some(text)
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        self.insert(text, true);
+    }
+
+    fn insert(&mut self, text: &str, is_pasted: bool) {
         let typed = to_lines(text, self.input.multiline);
         let typed: String = typed
             .chars()
-            .filter(|character| *character == '\n' || !character.is_control())
+            .filter(|character| matches!(character, '\n' | '\t') || !character.is_control())
             .collect();
         if typed.is_empty() {
             return;
         }
-        self.report_key(&typed);
+        // As on phones, pasting isn't a key.
+        if !is_pasted {
+            self.report_key(&typed);
+        }
         let length = self.editor.text().encode_utf16().count();
         let left = self.input.max_length + self.editor.selection_in_utf16().len();
         let typed = cut(&typed, left.saturating_sub(length));
         if !typed.is_empty() {
-            self.editor.insert(typed);
+            if is_pasted {
+                self.editor.paste(typed);
+            } else {
+                self.editor.insert(typed);
+            }
             self.changed();
         }
     }

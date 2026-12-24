@@ -344,3 +344,80 @@ fn counts_like_javascript() {
     field.editor.select_in_utf16(1..100);
     assert_eq!(field.marked(), "a|👋b|");
 }
+
+#[test]
+fn undoes_and_redoes() {
+    let mut field = Field::new("|");
+    let step = |field: &mut Field, is_undo: bool| {
+        let editor = &mut field.editor;
+        let changed = if is_undo {
+            editor.undo()
+        } else {
+            editor.redo()
+        };
+        field.lay_out();
+        changed.then(|| field.marked())
+    };
+    for letter in ["o", "n", "e", " ", "t", "w", "o"] {
+        field.insert(letter);
+    }
+    // By words.
+    assert_eq!(step(&mut field, true).unwrap(), "one |");
+    assert_eq!(step(&mut field, true).unwrap(), "|");
+    assert_eq!(step(&mut field, true), None);
+    assert_eq!(step(&mut field, false).unwrap(), "one |");
+    assert_eq!(step(&mut field, false).unwrap(), "one two|");
+    assert_eq!(step(&mut field, false), None);
+
+    // What's deleted in a row comes back at once, in both directions.
+    field.delete(Deletion::Backward);
+    field.delete(Deletion::Backward);
+    assert_eq!(step(&mut field, true).unwrap(), "one two|");
+    field.editor.select_in_utf16(1..1);
+    field.delete(Deletion::Forward);
+    field.delete(Deletion::Forward);
+    // Deleting nothing isn't a change.
+    field.editor.select_in_utf16(0..0);
+    field.delete(Deletion::Backward);
+    assert_eq!(step(&mut field, true).unwrap(), "o|ne two");
+
+    // So does what was replaced, with what was selected.
+    field.editor.select_in_utf16(4..7);
+    field.insert("s");
+    assert_eq!(field.insert("ix"), "one six|");
+    assert_eq!(step(&mut field, true).unwrap(), "one |two|");
+    // After another change there's nothing to redo.
+    field.insert("x");
+    assert_eq!(step(&mut field, false), None);
+}
+
+#[test]
+fn keeps_changes_apart() {
+    let undone = |act: fn(&mut Field)| {
+        let mut field = Field::new("|");
+        field.insert("a");
+        act(&mut field);
+        field.insert("b");
+        field.editor.undo();
+        field.editor.text().to_owned()
+    };
+    assert_eq!(undone(|_| {}), "");
+    assert_eq!(undone(|field| drop(field.move_by(Motion::Left))), "a");
+    // Even if the cursor comes back.
+    let around = |field: &mut Field| {
+        field.move_by(Motion::Left);
+        field.move_by(Motion::Right);
+    };
+    assert_eq!(undone(around), "a");
+    assert_eq!(undone(|field| field.editor.select_in_utf16(1..1)), "");
+    let paste = |field: &mut Field| {
+        field.editor.paste("c");
+        field.lay_out();
+    };
+    assert_eq!(undone(paste), "ac");
+    // What the app made of it can't be undone.
+    let mut field = Field::new("|");
+    field.insert("a");
+    field.editor.set_text("A".to_owned());
+    assert!(!field.editor.undo());
+}

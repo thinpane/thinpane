@@ -3,6 +3,7 @@
 mod appearance;
 mod blink;
 mod boxes;
+mod clipboard;
 mod delegate;
 mod development;
 mod downloads;

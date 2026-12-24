@@ -2,15 +2,15 @@
 
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
-use test_compositor::App;
+use test_compositor::{App, Board, Key};
 use tokio::{
     net::UnixListener,
     runtime::Runtime,
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
-use zbus::{Guid, Message, connection::Builder, fdo, interface, zvariant::Value};
+use zbus::{Connection, Guid, Message, connection::Builder, fdo, interface, zvariant::Value};
 
-use crate::{BUNDLE, open, output};
+use crate::{BUNDLE, clipboard::has_length, open, output};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -64,6 +64,13 @@ impl Settings {
             _ => Err(fdo::Error::Failed("no such setting".to_owned())),
         }
     }
+
+    fn read_one(&self, namespace: &str, key: &str) -> fdo::Result<Value<'_>> {
+        match (namespace, key) {
+            ("org.gnome.desktop.interface", "gtk-enable-primary-paste") => Ok(false.into()),
+            _ => Err(fdo::Error::Failed("no such setting".to_owned())),
+        }
+    }
 }
 
 /// A desktop that the app gets its settings from.
@@ -95,7 +102,7 @@ impl Desktop {
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}", path.display()),
         );
-        (desktop, App::launch(command, 100, 100, 1.0))
+        (desktop, App::launch(command, 200, 240, 1.0))
     }
 
     fn change_color_scheme(&self, color_scheme: u32) {
@@ -108,18 +115,14 @@ async fn serve_settings(
     color_scheme: u32,
     mut changes: UnboundedReceiver<u32>,
 ) {
-    let (stream, _) = listener.accept().await.unwrap();
-    let app = Builder::unix_stream(stream)
-        .server(Guid::generate())
-        .unwrap()
-        .p2p()
-        .serve_at("/org/freedesktop/DBus", Bus)
-        .unwrap()
-        .serve_at(SETTINGS_PATH, Settings { color_scheme })
-        .unwrap()
-        .build()
-        .await
-        .unwrap();
+    // The first connection is the one that follows the color scheme.
+    let app = accept(&listener, color_scheme).await;
+    tokio::spawn(async move {
+        let mut others = Vec::new();
+        loop {
+            others.push(accept(&listener, color_scheme).await);
+        }
+    });
     while let Some(color_scheme) = changes.recv().await {
         let change = (
             "org.freedesktop.appearance",
@@ -137,6 +140,21 @@ async fn serve_settings(
     }
 }
 
+async fn accept(listener: &UnixListener, color_scheme: u32) -> Connection {
+    let (stream, _) = listener.accept().await.unwrap();
+    Builder::unix_stream(stream)
+        .server(Guid::generate())
+        .unwrap()
+        .p2p()
+        .serve_at("/org/freedesktop/DBus", Bus)
+        .unwrap()
+        .serve_at(SETTINGS_PATH, Settings { color_scheme })
+        .unwrap()
+        .build()
+        .await
+        .unwrap()
+}
+
 #[test]
 fn follows_dark_mode() {
     let (desktop, mut app) = Desktop::open("ColorScheme", DARK);
@@ -149,6 +167,19 @@ fn follows_dark_mode() {
     app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
     app.click(50, 50);
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
+}
+
+/// GNOME turns it off with a setting.
+#[test]
+fn pastes_with_the_middle_button_if_the_desktop_does() {
+    let (_desktop, mut app) = Desktop::open("CopiedFields", LIGHT);
+    app.wait_for(has_length(7));
+    app.offer(Board::Selection, "ab");
+    app.offer(Board::Clipboard, "c");
+    app.middle_click(95, 10);
+    app.press_key(&[Key::Ctrl], Key::V);
+    // Only the second one is pasted.
+    app.wait_for(has_length(8));
 }
 
 #[test]

@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod animation;
+mod clipboard;
 mod development;
 mod input;
 mod list;

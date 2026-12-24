@@ -239,7 +239,7 @@ function Everything() {
     const {Alert, AppState, Clipboard, StatusBar, ToastAndroid, Vibration} = ReactNative;
     Alert.alert('Title', 'Message', [{text: 'OK'}]);
     AppState.addEventListener('change', () => {}).remove();
-    Clipboard.setString('text');
+    Clipboard.setString('text é👋');
     StatusBar.setHidden(true);
     StatusBar.setBarStyle('auto');
     ToastAndroid.show('text', ToastAndroid.SHORT);
@@ -248,7 +248,7 @@ function Everything() {
     input.current.focus();
     input.current.clear();
     console.log(`focused: ${input.current.isFocused()}, state: ${AppState.currentState}`);
-    Clipboard.getString().catch(error => console.log(`rejected: ${error.message}`));
+    Clipboard.getString().then(text => console.log(`pasted ${text}`));
   }, []);
   const input = useRef(null);
   return (

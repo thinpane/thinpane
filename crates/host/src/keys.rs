@@ -26,6 +26,11 @@ pub enum Edit {
         extend: bool,
     },
     SelectAll,
+    Cut,
+    Copy,
+    Paste,
+    Undo,
+    Redo,
 }
 
 impl Edit {
@@ -56,7 +61,19 @@ impl Edit {
             extend: shift,
         };
         let types = !to_end && (is_plain || IS_MAC);
+        // macOS has them only with its own modifier.
+        let types_with_mod = |letter| to_end && press.types(letter);
+        let is_old = |key, is_held: bool| !IS_MAC && *press.logical == Key::Named(key) && is_held;
         Some(match press.logical {
+            Key::Named(NamedKey::Cut) => Self::Cut,
+            Key::Named(NamedKey::Copy) => Self::Copy,
+            Key::Named(NamedKey::Paste) => Self::Paste,
+            Key::Named(NamedKey::Undo) => Self::Undo,
+            Key::Named(NamedKey::Redo) => Self::Redo,
+            // What these did before Ctrl+X, Ctrl+C and Ctrl+V.
+            _ if is_old(NamedKey::Delete, shift && !ctrl) => Self::Cut,
+            _ if is_old(NamedKey::Insert, ctrl && !shift) => Self::Copy,
+            _ if is_old(NamedKey::Insert, shift && !ctrl) => Self::Paste,
             Key::Named(NamedKey::Enter) if is_plain => Self::Enter { shift },
             Key::Named(NamedKey::Backspace) if by_word => Self::Delete(Deletion::WordBackward),
             Key::Named(NamedKey::Backspace) if is_plain => Self::Delete(Deletion::Backward),
@@ -80,10 +97,25 @@ impl Edit {
             Key::Named(NamedKey::End) => motion(Motion::LineEnd),
             Key::Named(NamedKey::PageUp) if is_plain => page(true),
             Key::Named(NamedKey::PageDown) if is_plain => page(false),
-            Key::Character(_) if to_end && !shift && press.types('a') => Self::SelectAll,
+            Key::Character(_) if types_with_mod('a') && !shift => Self::SelectAll,
+            Key::Character(_) if types_with_mod('x') && !shift => Self::Cut,
+            Key::Character(_) if types_with_mod('c') && !shift => Self::Copy,
+            // With Shift other apps paste only the text, which is all there is here.
+            Key::Character(_) if types_with_mod('v') => Self::Paste,
+            Key::Character(_) if types_with_mod('z') && shift => Self::Redo,
+            Key::Character(_) if types_with_mod('z') => Self::Undo,
+            Key::Character(_) if types_with_mod('y') && !shift && !IS_MAC => Self::Redo,
             Key::Character(_) | Key::Named(NamedKey::Space) if types => Self::Type(text?.into()),
             _ => return None,
         })
+    }
+
+    /// Whether it changes what's selected and leaves the text.
+    pub fn selects(&self) -> bool {
+        matches!(
+            self,
+            Self::SelectAll | Self::Move { extend: true, .. } | Self::Page { extend: true, .. }
+        )
     }
 }
 
@@ -147,6 +179,30 @@ mod tests {
         assert_eq!(edit(&Key::Character("b".into()), ctrl, Some("b")), None);
         let space = Key::Named(NamedKey::Space);
         assert_eq!(edit(&space, none, Some(" ")), Some(Edit::Type(" ".into())));
+
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        let letter = |letter: &str| Key::Character(letter.into());
+        let (delete, insert) = (Key::Named(NamedKey::Delete), Key::Named(NamedKey::Insert));
+        for (key, modifiers, expected) in [
+            (letter("x"), ctrl, Some(Edit::Cut)),
+            (letter("c"), ctrl, Some(Edit::Copy)),
+            (letter("v"), ctrl, Some(Edit::Paste)),
+            (letter("z"), ctrl, Some(Edit::Undo)),
+            (letter("z"), ctrl_shift, Some(Edit::Redo)),
+            (letter("y"), ctrl, Some(Edit::Redo)),
+            (letter("c"), ctrl_shift, None),
+            (delete.clone(), shift, Some(Edit::Cut)),
+            (delete.clone(), none, Some(Edit::Delete(Deletion::Forward))),
+            (delete, ctrl_shift, None),
+            (insert.clone(), ctrl, Some(Edit::Copy)),
+            (insert.clone(), shift, Some(Edit::Paste)),
+            (insert, none, None),
+        ] {
+            assert_eq!(edit(&key, modifiers, None), expected, "{key:?}");
+        }
 
         let left = Key::Named(NamedKey::ArrowLeft);
         assert_eq!(edit(&left, none, None), motion(Motion::Left, false));

@@ -6,6 +6,7 @@ mod direction;
 mod draw;
 mod editor;
 mod fonts;
+mod history;
 mod transform;
 
 use std::{borrow::Cow, fmt, num::NonZeroUsize};

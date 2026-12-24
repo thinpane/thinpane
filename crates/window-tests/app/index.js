@@ -19,6 +19,7 @@ import {
   useAnimatedValue,
   useColorScheme,
   View,
+  Clipboard,
 } from 'react-native';
 import {useShortcut} from 'thinpane';
 
@@ -502,6 +503,35 @@ function EditedField({wants, ...props}) {
         style={{height: 50, padding: 0, fontSize: 30, backgroundColor: '#ffff00'}}
       />
       <View style={{height: 50, backgroundColor: text === wants ? '#00ff00' : '#ff0000'}} />
+    </>
+  );
+}
+
+// The bar under the fields is as long as the text of the last one that changed. The last
+// two buttons use React Native's clipboard, and the last one says whether that works.
+function CopiedFields() {
+  const [length, setLength] = useState(70);
+  const [color, setColor] = useState('#ff0000');
+  const field = {
+    onChangeText: text => setLength(text.length * 10),
+    style: {height: 40, padding: 0, fontSize: 20},
+  };
+  const check = async () => {
+    Clipboard.setString('first');
+    Clipboard.setString('é👋');
+    setColor((await Clipboard.getString()) === 'é👋' ? '#00ff00' : '#ffff00');
+  };
+  return (
+    <>
+      <TextInput {...field} autoFocus multiline defaultValue="one two" />
+      <TextInput {...field} />
+      <TextInput {...field} secureTextEntry defaultValue="secret" />
+      <View style={{width: length, height: 40, backgroundColor: '#0000ff'}} />
+      <Pressable
+        onPress={async () => setLength((await Clipboard.getString()).length * 10)}
+        style={{height: 40, backgroundColor: '#808080'}}
+      />
+      <Pressable onPress={check} style={{height: 40, backgroundColor: color}} />
     </>
   );
 }
@@ -1508,6 +1538,7 @@ AppRegistry.registerComponent('ControlledField', () => ControlledField);
 AppRegistry.registerComponent('FieldWithShortcuts', () => FieldWithShortcuts);
 AppRegistry.registerComponent('TextInputs', () => TextInputs);
 AppRegistry.registerComponent('SubmittingField', () => () => <GrowingField submits />);
+AppRegistry.registerComponent('CopiedFields', () => CopiedFields);
 AppRegistry.registerComponent('ReplacedWord', () => () => <EditedField wants="aa a aa" />);
 AppRegistry.registerComponent('ReplacedLine', () => () => <EditedField wants="a" />);
 AppRegistry.registerComponent('SelectedField', () => () => <EditedField wants="a" selectTextOnFocus />);

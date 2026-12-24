@@ -173,6 +173,44 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
   std::shared_ptr<const rust::Box<Events>> events_;
 };
 
+class TextSettler final : public TextPromise {
+ public:
+  explicit TextSettler(Settler<std::string> settler) : settler_(std::move(settler)) {}
+
+  void resolve(rust::Str text) override {
+    settler_.resolve(std::string(text));
+  }
+
+ private:
+  Settler<std::string> settler_;
+};
+
+class Clipboard final : public react::NativeClipboardCxxSpec<Clipboard> {
+ public:
+  Clipboard(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Events>> events)
+      : NativeClipboardCxxSpec(std::move(jsInvoker)), events_(std::move(events)) {}
+
+  jsi::Object getConstants(jsi::Runtime& runtime) {
+    return jsi::Object(runtime);
+  }
+
+  react::AsyncPromise<std::string> getString(jsi::Runtime& runtime) {
+    react::AsyncPromise<std::string> promise(runtime, jsInvoker_);
+    (*events_)->clipboard_read_requested(
+        std::make_unique<TextSettler>(Settler(jsInvoker_, promise)));
+    return promise;
+  }
+
+  void setString(jsi::Runtime&, const std::string& text) {
+    (*events_)->clipboard_write_requested(toRust(text));
+  }
+
+ private:
+  std::shared_ptr<const rust::Box<Events>> events_;
+};
+
 // React Native only uses this in development mode.
 class DevSettings final : public react::NativeDevSettingsCxxSpec<DevSettings> {
  public:
@@ -256,6 +294,9 @@ void installNativeModules(
        environment = std::move(environment),
        scriptUrl = std::move(scriptUrl)](
           jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
+        if (name == Clipboard::kModuleName) {
+          return std::make_shared<Clipboard>(jsInvoker, events);
+        }
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
         }

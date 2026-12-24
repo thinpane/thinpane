@@ -54,9 +54,8 @@ impl ViewTree {
         if let Some(tag) = self.focused_field()
             && let Some(field) = self.field_mut(tag)
             && field.follow_cursor()
-            && let Some(cursor) = field.cursor_in_view()
         {
-            self.scroll_into_view(tag, cursor);
+            self.show_field_cursor(tag);
         }
     }
 
@@ -70,16 +69,54 @@ impl ViewTree {
             return false;
         };
         let handled = field.press_key(edit, is_repeated);
-        let cursor = field.cursor_in_view();
-        if let Some(cursor) = cursor
-            && handled != Handled::No
-        {
-            self.scroll_into_view(tag, cursor);
+        if handled != Handled::No {
+            self.show_field_cursor(tag);
         }
         if handled == Handled::Finished {
             self.blur(tag);
         }
         handled != Handled::No
+    }
+
+    /// What can be copied from the focused `TextInput`, if something is selected.
+    pub fn selected_text(&self) -> Option<&str> {
+        let tag = self.focused_field()?;
+        self.views.get(&tag)?.input.as_ref()?.selected_text()
+    }
+
+    /// Deletes what's selected in the focused `TextInput`, and returns it.
+    pub fn cut_from_field(&mut self) -> Option<String> {
+        let tag = self.focused_field()?;
+        let text = self.field_mut(tag)?.cut()?;
+        self.show_field_cursor(tag);
+        Some(text)
+    }
+
+    /// Does nothing if the `TextInput` hasn't the focus any more.
+    pub fn paste_into_field(&mut self, tag: i32, text: &str) {
+        if self.focused_field() == Some(tag)
+            && let Some(field) = self.field_mut(tag)
+        {
+            field.paste(text);
+            self.show_field_cursor(tag);
+        }
+    }
+
+    /// Focuses the `TextInput` at a point in the window, if there's one, and pastes there.
+    pub fn paste_at(&mut self, position: Point, text: &str) {
+        let target = self.hit_test(position);
+        if let Some(target) = target.filter(|target| self.fields.contains(&target.tag)) {
+            self.focus_pressed(Some(target.tag));
+            self.press_field(target, position, Unit::Character, false, true);
+            self.paste_into_field(target.tag, text);
+        }
+    }
+
+    fn show_field_cursor(&mut self, tag: i32) {
+        let field = self.field_mut(tag);
+        if let Some(cursor) = field.and_then(|field| field.cursor_in_view()) {
+            self.scroll_into_view(tag, cursor);
+        }
     }
 
     /// Puts the cursor where the mouse was pressed, if that's in a `TextInput` that has

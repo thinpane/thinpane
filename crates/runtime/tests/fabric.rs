@@ -14,11 +14,11 @@ use std::{
 use anyrender::{Paint, Scene, recording::RenderCommand};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
-    BorderStyle, CacheMode, ColorScheme, CornerRadius, Cursor, Delegate, DragPhase, Edges, Frame,
-    HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LinkRequest, LogLevel,
-    Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents, ROOT_TAG,
-    ResizeMode, Runtime, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch,
-    TouchPhase, Transform, ViewData, WindowMetrics,
+    BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate,
+    DragPhase, Edges, Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress,
+    LinkRequest, LogLevel, Modifiers, MountOperation, MouseAction, MouseEvent, Offset,
+    PointerEvents, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput, TextInputEvent,
+    TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -74,6 +74,15 @@ impl Delegate for Recorder {
     }
 
     fn remove_shortcut(&self, _: i32) {}
+
+    fn clipboard_requested(&self, request: ClipboardRequest) {
+        match request {
+            ClipboardRequest::Write(text) => {
+                let _ = self.0.send(Event::Log(format!("copied {text}")));
+            }
+            ClipboardRequest::Read(promise) => promise.resolve("é👋"),
+        }
+    }
 
     fn link_requested(&self, request: LinkRequest) {
         let (kind, url, promise) = match request {
@@ -1015,17 +1024,17 @@ fn has_all_of_react_native() {
         "<InputAccessoryView> is only supported on iOS.",
         "Alerts aren't supported yet, so this one isn't shown: Title",
         "Running \"Everything\"",
-        "The clipboard isn't supported yet.",
         &component("ActivityIndicatorView"),
         &component("AndroidDrawerLayout"),
         &component("AndroidProgressBar"),
         &component("ModalHostView"),
         &component("Switch"),
         "ToastAndroid is not supported on this platform.",
+        "copied text é👋",
         "focused: true, state: active",
         // Its Babel preset drops exported enums.
         "missing: VirtualViewMode",
-        "rejected: The clipboard isn't supported yet.",
+        "pasted é👋",
     ];
     assert_eq!(said, expected);
 }

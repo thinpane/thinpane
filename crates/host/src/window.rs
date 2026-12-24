@@ -10,7 +10,8 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset, Runtime, WindowMetrics,
+    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset, Runtime,
+    WindowMetrics,
 };
 use text::{FontFile, Unit};
 use url::Url;
@@ -30,7 +31,8 @@ use winit::{
 use crate::{
     App, appearance,
     blink::Blink,
-    delegate::{HostDelegate, Wake},
+    clipboard::{Board, Clipboard},
+    delegate::{HostDelegate, Place, Wake},
     development::DevServer,
     downloads::Progress,
     image::ImageEvent,
@@ -107,6 +109,8 @@ struct OpenWindow {
     /// Whether it has the keyboard.
     is_focused: bool,
     blink: Blink,
+    clipboard: Clipboard,
+    proxy: EventLoopProxy<Wake>,
     /// The app's choice, if it doesn't follow the system.
     color_scheme: Option<ColorScheme>,
     window: Arc<Window>,
@@ -145,6 +149,8 @@ impl Host<'_> {
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
+            clipboard: Clipboard::new(event_loop.owned_display_handle()),
+            proxy: self.proxy.clone(),
             color_scheme: None,
             window,
         }
@@ -160,6 +166,8 @@ impl Host<'_> {
             renderer,
             is_occluded,
             is_focused,
+            clipboard,
+            proxy,
             window,
             ..
         } = open;
@@ -182,6 +190,8 @@ impl Host<'_> {
             is_occluded,
             is_focused,
             blink: Blink::default(),
+            clipboard,
+            proxy,
             color_scheme: None,
             window,
         };
@@ -338,11 +348,9 @@ impl OpenWindow {
         }
         self.report_key(event);
         if let Some(edit) = edit
-            && self.tree.edit_field(&edit, event.repeat)
+            && self.edit_text(&edit, event.repeat)
         {
-            self.report_editing();
-            self.report_focus();
-            self.window.request_redraw();
+            self.report_text();
             return;
         }
         let Modifiers {
@@ -362,9 +370,7 @@ impl OpenWindow {
         match (key, focused) {
             (NamedKey::Tab, _) => {
                 self.tree.move_focus(shift);
-                self.report_editing();
-                self.report_focus();
-                self.window.request_redraw();
+                self.report_text();
             }
             (NamedKey::Enter | NamedKey::Space, Some(tag))
                 if self.tree.focused_field().is_none() =>
@@ -380,6 +386,50 @@ impl OpenWindow {
                     self.window.request_redraw();
                 }
             }
+        }
+    }
+
+    /// Returns whether the key means something in the focused `TextInput`.
+    fn edit_text(&mut self, edit: &Edit, is_repeated: bool) -> bool {
+        let copied = match edit {
+            Edit::Cut => self.tree.cut_from_field(),
+            Edit::Copy => self.tree.selected_text().map(str::to_owned),
+            Edit::Paste => {
+                if let Some(tag) = self.tree.focused_field() {
+                    self.paste(Board::Clipboard, Place::Field(tag));
+                }
+                None
+            }
+            _ => {
+                let is_handled = self.tree.edit_field(edit, is_repeated);
+                if edit.selects() {
+                    self.share_selection();
+                }
+                return is_handled;
+            }
+        };
+        if let Some(text) = copied {
+            self.clipboard.write(Board::Clipboard, text);
+        }
+        true
+    }
+
+    /// Asks for the text, which comes with [`Wake::Paste`].
+    fn paste(&self, board: Board, place: Place) {
+        let proxy = self.proxy.clone();
+        self.clipboard.read(board, move |text| {
+            if !text.is_empty() {
+                let _ = proxy.send_event(Wake::Paste(place, text));
+            }
+        });
+    }
+
+    /// Lets the middle mouse button paste what's selected.
+    fn share_selection(&self) {
+        if cfg!(target_os = "linux")
+            && let Some(text) = self.tree.selected_text()
+        {
+            self.clipboard.write(Board::Selection, text.to_owned());
         }
     }
 
@@ -446,6 +496,11 @@ impl OpenWindow {
             self.tree
                 .press_field(target, position, unit, extend, was_focused);
         }
+        self.report_text();
+    }
+
+    /// Has to be called after a `TextInput` or the focus may have changed.
+    fn report_text(&mut self) {
         self.report_editing();
         self.report_focus();
         self.window.request_redraw();
@@ -577,6 +632,20 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.images
                     .query(uris, move |images| promise.resolve(images));
             }
+            (Wake::Clipboard(ClipboardRequest::Write(text)), Some(open)) => {
+                open.clipboard.write(Board::Clipboard, text);
+            }
+            (Wake::Clipboard(ClipboardRequest::Read(promise)), Some(open)) => {
+                let answer = move |text: String| promise.resolve(&text);
+                open.clipboard.read(Board::Clipboard, answer);
+            }
+            (Wake::Paste(place, text), Some(open)) => {
+                match place {
+                    Place::Field(tag) => open.tree.paste_into_field(tag, &text),
+                    Place::Point(position) => open.tree.paste_at(position, &text),
+                }
+                open.report_text();
+            }
             (Wake::ColorScheme(color_scheme), Some(open)) => {
                 open.runtime.set_color_scheme(color_scheme);
                 let theme = appearance::theme(color_scheme, open.color_scheme);
@@ -636,9 +705,21 @@ impl ApplicationHandler<Wake> for Host<'_> {
                         if button == MouseButton::Left {
                             open.press_text();
                         }
+                        if button == MouseButton::Middle
+                            && cfg!(target_os = "linux")
+                            && let Some(position) = open.pointer.position()
+                        {
+                            open.paste(Board::Selection, Place::Point(position));
+                        }
                     }
                     ElementState::Released => {
-                        open.pointer.release(button, &open.tree, &open.runtime)
+                        if button == MouseButton::Left
+                            && let Some(pressed) = open.pointer.pressed()
+                            && open.tree.focused_field() == Some(pressed.tag)
+                        {
+                            open.share_selection();
+                        }
+                        open.pointer.release(button, &open.tree, &open.runtime);
                     }
                 }
             }

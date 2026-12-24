@@ -7,7 +7,8 @@ use std::{
 };
 
 use runtime::{
-    ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Runtime, WindowMetrics,
+    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Runtime,
+    WindowMetrics,
 };
 
 enum Event {
@@ -46,6 +47,10 @@ impl Delegate for Recorder {
     }
 
     fn remove_shortcut(&self, _: i32) {}
+
+    fn clipboard_requested(&self, _: ClipboardRequest) {
+        unreachable!("no app here asks for it");
+    }
 
     fn link_requested(&self, _: LinkRequest) {
         unreachable!("no app here asks for one");

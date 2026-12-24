@@ -1,8 +1,8 @@
 //! A Wayland compositor for tests. It runs an app in an invisible window,
 //! clicks in it and reads what it draws.
 //!
-//! It only has what the tests need: one window that fills the screen, and
-//! a mouse. The app has to draw on the GPU.
+//! It only has what the tests need: one window that fills the screen, a mouse,
+//! a keyboard and a clipboard. The app has to draw on the GPU.
 #![cfg(target_os = "linux")]
 
 mod compositor;
@@ -11,9 +11,11 @@ mod picture;
 
 use std::{
     env,
+    io::{self, Read},
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::{Child, Command, ExitStatus},
-    sync::Arc,
+    sync::{Arc, mpsc::channel},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -25,9 +27,10 @@ use rustix::{
 use smithay::{
     backend::input::{Axis, ButtonState, KeyState},
     reexports::wayland_server::Display,
+    wayland::selection::SelectionTarget,
 };
 
-use compositor::{Client, Compositor, MAIN_BUTTON, RIGHT_BUTTON};
+use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON};
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
@@ -45,11 +48,16 @@ pub enum Key {
     One = 2,
     Backspace = 14,
     Tab = 15,
+    Y = 21,
     Enter = 28,
     Ctrl = 29,
     A = 30,
     K = 37,
     Shift = 42,
+    Z = 44,
+    X = 45,
+    C = 46,
+    V = 47,
     B = 48,
     Slash = 53,
     Space = 57,
@@ -62,6 +70,24 @@ pub enum Key {
     Down = 108,
     PageDown = 109,
     Delete = 111,
+}
+
+/// Where text goes from one app to another.
+#[derive(Debug, Clone, Copy)]
+pub enum Board {
+    /// What was copied.
+    Clipboard,
+    /// What's selected, which the middle mouse button pastes.
+    Selection,
+}
+
+impl From<Board> for SelectionTarget {
+    fn from(board: Board) -> Self {
+        match board {
+            Board::Clipboard => Self::Clipboard,
+            Board::Selection => Self::Primary,
+        }
+    }
 }
 
 /// An app running in a window of its own. It's killed if it's still running
@@ -255,11 +281,57 @@ impl App {
 
     /// Moves the mouse to a point in the window and clicks the right button.
     pub fn right_click(&mut self, x: u32, y: u32) {
+        self.click_with(RIGHT_BUTTON, x, y);
+    }
+
+    /// Moves the mouse to a point in the window and clicks the middle button.
+    pub fn middle_click(&mut self, x: u32, y: u32) {
+        self.click_with(MIDDLE_BUTTON, x, y);
+    }
+
+    fn click_with(&mut self, button: u32, x: u32, y: u32) {
         self.move_mouse(x, y);
-        self.compositor
-            .mouse_button(RIGHT_BUTTON, ButtonState::Pressed);
-        self.compositor
-            .mouse_button(RIGHT_BUTTON, ButtonState::Released);
+        self.compositor.mouse_button(button, ButtonState::Pressed);
+        self.compositor.mouse_button(button, ButtonState::Released);
+    }
+
+    /// Copies or selects a text as another app.
+    pub fn offer(&mut self, board: Board, text: &str) {
+        self.compositor.offer(board.into(), Some(text));
+    }
+
+    /// Copies a text as another app that hangs when it's asked for it.
+    pub fn offer_nothing(&mut self, board: Board) {
+        self.compositor.offer(board.into(), None);
+    }
+
+    /// Runs the app until it has copied or selected something since the last call, and
+    /// returns that.
+    #[track_caller]
+    pub fn wait_for_offer(&mut self, board: Board) -> String {
+        let target = board.into();
+        let deadline = Instant::now() + TIMEOUT;
+        while !self.compositor.offers.contains(&target) {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => panic!("the app offers nothing"),
+                Progress::Exited => panic!("the app ended"),
+            }
+        }
+        self.compositor.offers.retain(|offer| *offer != target);
+
+        let (mut text, to) = io::pipe().expect("failed to create a pipe");
+        self.compositor.request(target, to.into());
+        self.display.flush_clients().expect("the app ended");
+        let (sender, receiver) = channel();
+        thread::spawn(move || {
+            let mut read = String::new();
+            let _ = sender.send(text.read_to_string(&mut read).map(|_| read));
+        });
+        receiver
+            .recv_timeout(TIMEOUT)
+            .expect("the app doesn't say what it offers")
+            .expect("it isn't a text")
     }
 
     /// Moves the mouse out of the window.

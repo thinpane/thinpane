@@ -1,6 +1,14 @@
 //! The Wayland side: what the app talks to.
 
-use std::{mem, os::unix::fs::MetadataExt, time::Instant};
+use std::{
+    fs::File,
+    io::Write,
+    mem,
+    os::{fd::OwnedFd, unix::fs::MetadataExt},
+    sync::Arc,
+    thread,
+    time::Instant,
+};
 
 use smithay::{
     backend::{
@@ -9,8 +17,9 @@ use smithay::{
         input::{Axis, AxisSource, ButtonState, KeyState},
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
-    delegate_compositor, delegate_cursor_shape, delegate_dmabuf, delegate_fractional_scale,
-    delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
+    delegate_fractional_scale, delegate_primary_selection, delegate_seat, delegate_shm,
+    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
@@ -21,7 +30,7 @@ use smithay::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
         },
         wayland_server::{
-            self, DisplayHandle,
+            self, DisplayHandle, Resource,
             backend::ClientData,
             protocol::{
                 wl_buffer::WlBuffer, wl_callback::WlCallback, wl_seat::WlSeat,
@@ -44,6 +53,18 @@ use smithay::{
         fractional_scale::{
             FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
         },
+        selection::{
+            SelectionHandler, SelectionSource, SelectionTarget,
+            data_device::{
+                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+                request_data_device_client_selection, set_data_device_focus,
+                set_data_device_selection,
+            },
+            primary_selection::{
+                PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
+                set_primary_focus, set_primary_selection,
+            },
+        },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
             decoration::{XdgDecorationHandler, XdgDecorationState},
@@ -59,6 +80,10 @@ use crate::{Key, Picture, REPEAT_DELAY};
 /// The code Linux gives the main mouse button, `BTN_LEFT`.
 pub const MAIN_BUTTON: u32 = 0x110;
 pub const RIGHT_BUTTON: u32 = 0x111;
+pub const MIDDLE_BUTTON: u32 = 0x112;
+
+/// The kind of text that apps copy.
+const TEXT: &str = "text/plain;charset=utf-8";
 
 pub struct Compositor {
     compositor: CompositorState,
@@ -86,6 +111,14 @@ pub struct Compositor {
     /// Whether the app only draws the next frame when it's told to.
     pub is_paced: bool,
     callbacks: Vec<WlCallback>,
+    display: DisplayHandle,
+    seat: Seat<Self>,
+    data_device: DataDeviceState,
+    primary_selection: PrimarySelectionState,
+    /// What the app copied or selected, since it was last asked for.
+    pub offers: Vec<SelectionTarget>,
+    /// Where the app waits for texts that never come.
+    unanswered: Vec<OwnedFd>,
 }
 
 impl Compositor {
@@ -136,6 +169,12 @@ impl Compositor {
             copies_frames: true,
             is_paced: false,
             callbacks: Vec::new(),
+            display: display.clone(),
+            seat,
+            data_device: DataDeviceState::new::<Self>(display),
+            primary_selection: PrimarySelectionState::new::<Self>(display),
+            offers: Vec::new(),
+            unanswered: Vec::new(),
         }
     }
 
@@ -185,6 +224,36 @@ impl Compositor {
         keyboard.input::<(), _>(self, code, state, serial, time, |_, _, _| {
             FilterResult::Forward
         });
+    }
+
+    /// Copies or selects a text as another app, which never says what it is if there's
+    /// none.
+    pub fn offer(&mut self, target: SelectionTarget, text: Option<&str>) {
+        let kinds = vec![TEXT.to_owned()];
+        let text = text.map(Arc::from);
+        match target {
+            SelectionTarget::Clipboard => {
+                set_data_device_selection::<Self>(&self.display, &self.seat, kinds, text);
+            }
+            SelectionTarget::Primary => {
+                set_primary_selection::<Self>(&self.display, &self.seat, kinds, text);
+            }
+        }
+    }
+
+    /// Asks the app to write what it copied or selected.
+    pub fn request(&mut self, target: SelectionTarget, to: OwnedFd) {
+        let kind = TEXT.to_owned();
+        match target {
+            SelectionTarget::Clipboard => {
+                request_data_device_client_selection::<Self>(&self.seat, kind, to)
+                    .expect("the app copied no text");
+            }
+            SelectionTarget::Primary => {
+                request_primary_client_selection::<Self>(&self.seat, kind, to)
+                    .expect("the app selected no text");
+            }
+        }
     }
 
     /// Gives the window the keyboard, or takes it away.
@@ -445,7 +514,11 @@ impl SeatHandler for Compositor {
         &mut self.seats
     }
 
-    fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, seat: &Seat<Self>, window: Option<&WlSurface>) {
+        let app = window.and_then(Resource::client);
+        set_data_device_focus(&self.display, seat, app.clone());
+        set_primary_focus(&self.display, seat, app);
+    }
 
     fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
         self.cursor = match image {
@@ -455,13 +528,63 @@ impl SeatHandler for Compositor {
     }
 }
 
+impl SelectionHandler for Compositor {
+    type SelectionUserData = Option<Arc<str>>;
+
+    fn new_selection(
+        &mut self,
+        target: SelectionTarget,
+        source: Option<SelectionSource>,
+        _: Seat<Self>,
+    ) {
+        if source.is_some() {
+            self.offers.push(target);
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        _: SelectionTarget,
+        _: String,
+        to: OwnedFd,
+        _: Seat<Self>,
+        text: &Self::SelectionUserData,
+    ) {
+        match text.clone() {
+            // It waits until the app has read it.
+            Some(text) => drop(thread::spawn(move || {
+                let _ = File::from(to).write_all(text.as_bytes());
+            })),
+            None => self.unanswered.push(to),
+        }
+    }
+}
+
+impl DataDeviceHandler for Compositor {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device
+    }
+}
+
+impl PrimarySelectionHandler for Compositor {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection
+    }
+}
+
+// The clipboard needs them, but nothing is dragged between apps.
+impl ClientDndGrabHandler for Compositor {}
+impl ServerDndGrabHandler for Compositor {}
+
 // Cursors need it, but there are no tablets.
 impl TabletSeatHandler for Compositor {}
 
 delegate_compositor!(Compositor);
 delegate_cursor_shape!(Compositor);
+delegate_data_device!(Compositor);
 delegate_dmabuf!(Compositor);
 delegate_fractional_scale!(Compositor);
+delegate_primary_selection!(Compositor);
 delegate_seat!(Compositor);
 delegate_shm!(Compositor);
 delegate_viewporter!(Compositor);

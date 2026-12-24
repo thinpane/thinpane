@@ -842,6 +842,8 @@ mod ffi {
         fn reload_requested(self: &Events);
         fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
         fn remove_shortcut(self: &Events, id: i32);
+        fn clipboard_write_requested(self: &Events, text: String);
+        fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
         fn link_check_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
 
@@ -969,6 +971,9 @@ mod ffi {
         fn resolve(self: Pin<&mut BooleanPromise>, value: bool);
         fn reject(self: Pin<&mut BooleanPromise>, reason: &str);
 
+        type TextPromise;
+        fn resolve(self: Pin<&mut TextPromise>, text: &str);
+
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
     }
@@ -1015,6 +1020,7 @@ pub trait Delegate: Send + Sync {
     fn image_requested(&self, request: ImageRequest);
     /// The app wants to look light or dark, or like the system again.
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>);
+    fn clipboard_requested(&self, request: ClipboardRequest);
     fn link_requested(&self, request: LinkRequest);
     /// The app wants to start again. It only does in development mode.
     fn reload_requested(&self);
@@ -1032,6 +1038,13 @@ pub enum ImageRequest {
     Prefetch(ImageSource, BooleanPromise),
     /// Which of these are in memory or on disk.
     Query(Vec<String>, ImageQueryPromise),
+}
+
+/// What JavaScript wants done with the clipboard.
+pub enum ClipboardRequest {
+    Write(String),
+    /// What's read is empty if there's no text.
+    Read(TextPromise),
 }
 
 /// What JavaScript wants done with an address.
@@ -1073,6 +1086,19 @@ impl BooleanPromise {
             Ok(answer) => self.0.pin_mut().resolve(answer),
             Err(reason) => self.0.pin_mut().reject(&reason),
         }
+    }
+}
+
+/// JavaScript waits for a text.
+pub struct TextPromise(UniquePtr<ffi::TextPromise>);
+
+// SAFETY: it passes the text on to JavaScript's thread.
+unsafe impl Send for TextPromise {}
+
+impl TextPromise {
+    /// It can be called on any thread.
+    pub fn resolve(mut self, text: &str) {
+        self.0.pin_mut().resolve(text);
     }
 }
 
@@ -1338,6 +1364,15 @@ impl Events {
 
     fn remove_shortcut(&self, id: i32) {
         self.0.remove_shortcut(id);
+    }
+
+    fn clipboard_write_requested(&self, text: String) {
+        self.0.clipboard_requested(ClipboardRequest::Write(text));
+    }
+
+    fn clipboard_read_requested(&self, promise: UniquePtr<ffi::TextPromise>) {
+        let request = ClipboardRequest::Read(TextPromise(promise));
+        self.0.clipboard_requested(request);
     }
 
     fn link_open_requested(&self, url: String, promise: UniquePtr<ffi::BooleanPromise>) {
