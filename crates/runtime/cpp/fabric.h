@@ -63,6 +63,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
   const facebook::react::ShadowView* findImage(facebook::react::Tag tag) const;
   void setContent(Transaction& transaction, const facebook::react::ShadowView& view) const;
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
+  TextLayouts::Layout getTextLayout(const facebook::react::ShadowView& view) const;
+  // The view itself, or what's inside its text.
+  const facebook::react::ShadowView& findTouched(
+      const facebook::react::ShadowView& view, const Touch& touch) const;
 
   void schedulerShouldRenderTransactions(
       const std::shared_ptr<const facebook::react::MountingCoordinator>& coordinator) override;
@@ -124,6 +128,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // The touched view's. Kept until the touch ends even if the view goes, because
   // JavaScript has to see the end of every touch.
   facebook::react::SharedTouchEventEmitter touched_;
+  facebook::react::Tag touchedTag_{};
 };
 
 } // namespace host

@@ -1,10 +1,10 @@
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, slice, sync::Arc};
 
 use anyrender::{
     AntiAliasing, Glyph, GlyphPixelSnap, PaintScene,
     filters::{Filter, FilterEffect, color_transformation::ColorMatrix},
 };
-use kurbo::{Affine, Rect, Size, Vec2};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
 use parley::{GlyphRun, Layout, PositionedLayoutItem};
 use peniko::{BlendMode, Color, Fill};
 
@@ -72,6 +72,22 @@ impl TextLayout {
                 scene.pop_layer();
             }
         }
+    }
+}
+
+impl TextLayout {
+    /// The run whose text is at a point, if any. An ellipsis is a part of the run
+    /// next to it.
+    pub fn run_at(&self, point: Point) -> Option<usize> {
+        let mut blocks = self.blocks.iter().rev();
+        let block = blocks.find(|block| point.y >= block.y.into())?;
+        let y = point.y - f64::from(block.y);
+        let line = lines(&block.layout).find(|line| (line.top..line.bottom).contains(&y))?;
+        let run = line
+            .runs
+            .iter()
+            .find(|run| visible_extent(slice::from_ref(run), &line.visible).contains(&point.x))?;
+        Some(run.style().brush.run)
     }
 }
 

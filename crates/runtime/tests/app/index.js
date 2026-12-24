@@ -72,6 +72,20 @@ function StyledText() {
   );
 }
 
+function NestedText() {
+  return (
+    <Text
+      onPress={event => console.log(`outer ${event.nativeEvent.locationX}`)}
+      style={{lineHeight: 20, padding: 10}}>
+      {'outer\n'}
+      <Text onPress={event => console.log(`inner ${event.nativeEvent.locationX}`)}>
+        {'inner\n'}
+        <Text>deeper</Text>
+      </Text>
+    </Text>
+  );
+}
+
 function Button({onPressIn}) {
   return (
     <Pressable
@@ -277,6 +291,7 @@ AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('Everything', () => Everything);
 AppRegistry.registerComponent('Images', () => Images);
+AppRegistry.registerComponent('NestedText', () => NestedText);
 AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);

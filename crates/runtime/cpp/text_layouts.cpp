@@ -166,6 +166,17 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
 
 } // namespace
 
+const react::AttributedString::Fragment* findFragment(
+    const react::AttributedString& text, ptrdiff_t run) {
+  // Attachments have no run.
+  for (const auto& fragment : text.getFragments()) {
+    if (!fragment.isAttachment() && run-- == 0) {
+      return &fragment;
+    }
+  }
+  return nullptr;
+}
+
 TextLayouts::TextLayouts() : TextLayoutManager(nullptr), context_(new_text_context()) {}
 
 react::TextMeasurement TextLayouts::measure(

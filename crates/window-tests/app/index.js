@@ -255,6 +255,24 @@ function TextStyles() {
   );
 }
 
+// A link that wraps, in text that turns blue when pressed anywhere else.
+function LinkInText() {
+  const [linkColor, setLinkColor] = useState('#ff0000');
+  const [color, setColor] = useState('#ffff00');
+  return (
+    <View style={styles.window}>
+      <Text
+        onPress={() => setColor('#0000ff')}
+        style={{width: 100, fontSize: 20, lineHeight: 30, color: '#ffffff', backgroundColor: color}}>
+        Go to{' '}
+        <Text onPress={() => setLinkColor('#00ff00')} style={{backgroundColor: linkColor}}>
+          the website
+        </Text>
+      </Text>
+    </View>
+  );
+}
+
 // A button that's half cut off, in front of another that fills the window. Both
 // change color once pressed.
 function ClippedButton() {
@@ -1040,6 +1058,7 @@ AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Fetching', () => Fetching);
 AppRegistry.registerComponent('Focus', () => Focus);
+AppRegistry.registerComponent('LinkInText', () => LinkInText);
 AppRegistry.registerComponent('Links', () => Links);
 AppRegistry.registerComponent('Filters', () => Filters);
 AppRegistry.registerComponent('Blending', () => Blending);

@@ -59,18 +59,29 @@ pub struct Shadow {
     pub radius: f32,
 }
 
-/// The parts of a style that only matter when drawing.
+/// A run, or a part of one, as it's shown.
+#[derive(Clone, Copy)]
+struct Piece<'a> {
+    text: &'a str,
+    style: &'a Style<'a>,
+    run: usize,
+}
+
+/// What Parley keeps with the letters: the run they're from, and the parts of its
+/// style that only matter when drawing.
 #[derive(Debug, Clone, PartialEq)]
 struct Paint {
+    run: usize,
     color: Color,
     background: Option<Color>,
     decoration: Option<Decoration>,
     shadow: Option<Shadow>,
 }
 
-impl From<&Style<'_>> for Paint {
-    fn from(style: &Style) -> Self {
+impl Paint {
+    fn new(style: &Style, run: usize) -> Self {
         Self {
+            run,
             color: style.color,
             background: style.background,
             decoration: style.decoration,
@@ -81,7 +92,7 @@ impl From<&Style<'_>> for Paint {
 
 impl Default for Paint {
     fn default() -> Self {
-        Self::from(&Style::default())
+        Self::new(&Style::default(), 0)
     }
 }
 
@@ -205,14 +216,16 @@ pub struct TextContext {
 impl TextContext {
     pub fn layout(&mut self, runs: &[Run], paragraph: Paragraph, bounds: Bounds) -> TextLayout {
         let texts = transform::transform(runs);
-        let runs: &[_] = &runs
+        let pieces: Vec<_> = runs
             .iter()
             .zip(&texts)
-            .map(|(run, text)| Run {
+            .enumerate()
+            .map(|(index, (run, text))| Piece {
                 text,
-                style: run.style.clone(),
+                style: &run.style,
+                run: index,
             })
-            .collect::<Vec<_>>();
+            .collect();
         let mut text = texts.concat();
         if text.is_empty() {
             return TextLayout {
@@ -223,7 +236,7 @@ impl TextContext {
             };
         }
 
-        let mut layout = self.shape(runs, &text, BaseDirection::Auto);
+        let mut layout = self.shape(&pieces, &text, BaseDirection::Auto);
         let is_rtl = layout.is_rtl();
         layout.set_alignment(paragraph.alignment, AlignmentOptions::default());
         break_lines(&mut layout, Breaks::AtWidth, bounds.max_width);
@@ -249,7 +262,7 @@ impl TextContext {
                 } else {
                     let ellipsize = paragraph.ellipsize;
                     let mut cut =
-                        self.cut(runs, visible, &layout, last, ellipsize, bounds.max_width);
+                        self.cut(&pieces, visible, &layout, last, ellipsize, bounds.max_width);
                     cut.layout
                         .set_alignment(paragraph.alignment, AlignmentOptions::default());
                     text.replace_range(line.start.., &cut.text);
@@ -292,15 +305,15 @@ impl TextContext {
     }
 
     /// Finds the glyphs for the text. It still has to be broken into lines.
-    fn shape(&mut self, runs: &[Run], text: &str, direction: BaseDirection) -> Layout<Paint> {
+    fn shape(&mut self, pieces: &[Piece], text: &str, direction: BaseDirection) -> Layout<Paint> {
         let has_emoji = fonts::may_have_emoji(text);
         if has_emoji {
             self.fonts.prefer_color_emoji(GenericFamily::SansSerif);
         }
-        let families: Vec<_> = runs
+        let families: Vec<_> = pieces
             .iter()
-            .map(|run| {
-                let family = run.style.font_family.map(fonts::parse_family);
+            .map(|piece| {
+                let family = piece.style.font_family.map(fonts::parse_family);
                 if let Some(FontFamilyName::Generic(generic)) = family
                     && has_emoji
                 {
@@ -322,7 +335,7 @@ impl TextContext {
         builder.push_default(StyleProperty::FontSize(0.0));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(0.0)));
         let mut start = 0;
-        for (Run { text, style }, families) in runs.iter().zip(&families) {
+        for (Piece { text, style, run }, families) in pieces.iter().zip(&families) {
             let range = start..start + text.len();
             start = range.end;
             let mut push = |property| builder.push(property, range.clone());
@@ -344,7 +357,7 @@ impl TextContext {
             if !style.font_features.is_empty() {
                 push(StyleProperty::FontFeatures(style.font_features.into()));
             }
-            push(StyleProperty::Brush(style.into()));
+            push(StyleProperty::Brush(Paint::new(style, *run)));
         }
         builder.build(text)
     }

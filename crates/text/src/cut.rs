@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use parley::{BaseDirection, Layout, Line};
 
-use crate::{Breaks, Ellipsize, Paint, Run, TextContext, break_lines};
+use crate::{Breaks, Ellipsize, Paint, Piece, TextContext, break_lines};
 
 const ELLIPSIS: &str = "…";
 
@@ -29,7 +29,7 @@ impl TextContext {
     /// at its end.
     pub(crate) fn cut(
         &mut self,
-        runs: &[Run],
+        pieces: &[Piece],
         text: &str,
         layout: &Layout<Paint>,
         line: usize,
@@ -45,9 +45,9 @@ impl TextContext {
         let cuts = cuts(layout, line, range.clone(), ellipsize, max_width);
         let mut make = |kept: usize| {
             let Cut { start, end, .. } = cuts[kept];
-            let runs = line_runs(runs, text, &range, start..end, ellipsize);
-            let text: String = runs.iter().map(|run| run.text).collect();
-            let mut layout = self.shape(&runs, &text, direction);
+            let pieces = line_pieces(pieces, text, &range, start..end, ellipsize);
+            let text: String = pieces.iter().map(|piece| piece.text).collect();
+            let mut layout = self.shape(&pieces, &text, direction);
             break_lines(&mut layout, Breaks::Never, f32::MAX);
             LastLine { text, layout }
         };
@@ -173,44 +173,45 @@ fn characters(line: &Line<Paint>) -> Vec<Character> {
 
 /// The parts of a line around a cut, with an ellipsis in the style of the text
 /// next to it.
-fn line_runs<'a>(
-    runs: &[Run<'a>],
+fn line_pieces<'a>(
+    pieces: &[Piece<'a>],
     text: &str,
     line: &Range<usize>,
     cut: Range<usize>,
     ellipsize: Ellipsize,
-) -> Vec<Run<'a>> {
-    let before = slice(runs, line.start..cut.start);
+) -> Vec<Piece<'a>> {
+    let before = slice(pieces, line.start..cut.start);
     if ellipsize == Ellipsize::Clip {
         return before;
     }
-    let after = slice(runs, cut.end..line.end);
-    let next_to_cut = before.last().or(after.first()).cloned();
-    let next_to_cut = next_to_cut.unwrap_or_else(|| slice(runs, line.clone()).swap_remove(0));
+    let after = slice(pieces, cut.end..line.end);
+    let next_to_cut = before.last().or(after.first()).copied();
+    let next_to_cut = next_to_cut.unwrap_or_else(|| slice(pieces, line.clone()).swap_remove(0));
 
     // There's no space around the ellipsis.
     let before = text[line.start..cut.start].trim_end().len();
     let after = text[cut.end..line.end].trim_start().len();
-    let mut kept = slice(runs, line.start..line.start + before);
-    kept.push(Run {
+    let mut kept = slice(pieces, line.start..line.start + before);
+    kept.push(Piece {
         text: ELLIPSIS,
         ..next_to_cut
     });
-    kept.extend(slice(runs, line.end - after..line.end));
+    kept.extend(slice(pieces, line.end - after..line.end));
     kept
 }
 
-/// The runs in a range of the text.
-fn slice<'a>(runs: &[Run<'a>], range: Range<usize>) -> Vec<Run<'a>> {
+/// The pieces in a range of the text.
+fn slice<'a>(pieces: &[Piece<'a>], range: Range<usize>) -> Vec<Piece<'a>> {
     let mut offset = 0;
-    runs.iter()
-        .filter_map(|run| {
+    pieces
+        .iter()
+        .filter_map(|piece| {
             let start = range.start.saturating_sub(offset);
-            let end = range.end.saturating_sub(offset).min(run.text.len());
-            offset += run.text.len();
-            (start < end).then(|| Run {
-                text: &run.text[start..end],
-                style: run.style.clone(),
+            let end = range.end.saturating_sub(offset).min(piece.text.len());
+            offset += piece.text.len();
+            (start < end).then(|| Piece {
+                text: &piece.text[start..end],
+                ..*piece
             })
         })
         .collect()

@@ -205,13 +205,17 @@ impl App {
     }
 
     fn touch(&self, phase: TouchPhase, target: i32) {
+        self.touch_at(phase, target, 5.0, 6.0);
+    }
+
+    fn touch_at(&self, phase: TouchPhase, target: i32, local_x: f32, local_y: f32) {
         self.runtime.touch(Touch {
             phase,
             target,
-            x: 6.0,
-            y: 7.0,
-            local_x: 5.0,
-            local_y: 6.0,
+            x: local_x + 1.0,
+            y: local_y + 1.0,
+            local_x,
+            local_y,
         });
     }
 
@@ -565,6 +569,25 @@ fn presses_buttons() {
     app.touch(TouchPhase::Move, button);
     app.touch(TouchPhase::End, button);
     assert_eq!(app.log_until("released"), ["pressed at 5", "released"]);
+}
+
+#[test]
+fn presses_text_inside_text() {
+    let mut app = App::start("NestedText");
+    app.update_until(|tree| tree.views().len() == 1);
+    let tag = app.tree.tag(0);
+    let mut press = |x, y, last| {
+        app.touch_at(TouchPhase::Start, tag, x, y);
+        app.touch_at(TouchPhase::End, tag, x, y);
+        app.log_until(last)
+    };
+    // The lines are from 10 to 70.
+    assert_eq!(press(12.0, 20.0, "outer 12"), ["outer 12"]);
+    assert_eq!(press(12.0, 40.0, "inner 12"), ["inner 12"]);
+    assert_eq!(press(12.0, 60.0, "inner 12"), ["inner 12"]);
+    // Next to the text, and in the padding.
+    assert_eq!(press(300.0, 40.0, "outer 300"), ["outer 300"]);
+    assert_eq!(press(12.0, 5.0, "outer 12"), ["outer 12"]);
 }
 
 #[test]

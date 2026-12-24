@@ -152,6 +152,11 @@ const react::ImageEventEmitter& imageEmitter(const react::ShadowView& view) {
   return static_cast<const react::ImageEventEmitter&>(*view.eventEmitter);
 }
 
+// Only for text.
+const react::ParagraphState& getParagraph(const react::ShadowView& view) {
+  return static_cast<const react::ParagraphShadowNode::ConcreteState&>(*view.state).getData();
+}
+
 } // namespace
 
 Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events)
@@ -415,12 +420,29 @@ void Fabric::imageFailed(react::Tag tag, const std::string& reason, uint16_t sta
   }
 }
 
+const react::ShadowView& Fabric::findTouched(const react::ShadowView& view, const Touch& touch)
+    const {
+  if (view.componentHandle != react::ParagraphShadowNode::Handle()) {
+    return view;
+  }
+  // Text inside other text isn't a view of its own.
+  const auto& origin = view.layoutMetrics.getContentFrame().origin;
+  const auto& string = getParagraph(view).attributedString;
+  auto layout = getTextLayout(view);
+  auto run = (*layout)->run_at(touch.local_x - origin.x, touch.local_y - origin.y);
+  const auto* fragment = findFragment(string, run);
+  return fragment != nullptr ? fragment->parentShadowView : view;
+}
+
 void Fabric::touch(const Touch& touch) {
   if (touch.phase == TouchPhase::Start) {
     auto view = views_.find(touch.target);
-    touched_ = view != views_.end()
-        ? std::static_pointer_cast<const react::TouchEventEmitter>(view->second.eventEmitter)
-        : nullptr;
+    touched_ = nullptr;
+    if (view != views_.end()) {
+      const auto& target = findTouched(view->second, touch);
+      touched_ = std::static_pointer_cast<const react::TouchEventEmitter>(target.eventEmitter);
+      touchedTag_ = target.tag;
+    }
   }
   if (!touched_) {
     return;
@@ -431,7 +453,7 @@ void Fabric::touch(const Touch& touch) {
   point.offsetPoint = {.x = touch.local_x, .y = touch.local_y};
   // Wayland doesn't tell windows where they are on the screen.
   point.screenPoint = point.pagePoint;
-  point.target = touch.target;
+  point.target = touchedTag_;
   point.timeStamp = react::HighResTimeStamp::now();
 
   react::TouchEvent event;
@@ -467,15 +489,17 @@ void Fabric::setContent(Transaction& transaction, const react::ShadowView& view)
 }
 
 void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
-  const auto& paragraph =
-      static_cast<const react::ParagraphShadowNode::ConcreteState&>(*view.state).getData();
   const auto& origin = view.layoutMetrics.getContentFrame().origin;
-  auto layout = textLayouts_->get(
+  transaction.set_text(view.tag, origin.x, origin.y, **getTextLayout(view));
+}
+
+TextLayouts::Layout Fabric::getTextLayout(const react::ShadowView& view) const {
+  const auto& paragraph = getParagraph(view);
+  return textLayouts_->get(
       paragraph.attributedString,
       paragraph.paragraphAttributes,
       paragraph.layoutSize.width,
       view.layoutMetrics.pointScaleFactor);
-  transaction.set_text(view.tag, origin.x, origin.y, **layout);
 }
 
 } // namespace host

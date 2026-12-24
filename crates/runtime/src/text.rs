@@ -9,7 +9,10 @@ use ::text::{
     Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style, TextLayout,
     Transform,
 };
-use peniko::{Color, kurbo::Vec2};
+use peniko::{
+    Color,
+    kurbo::{Point, Vec2},
+};
 
 use crate::ffi::{
     EllipsizeMode, TextAlignment, TextDecorationStyle, TextParagraph, TextRun, TextTransform,
@@ -71,6 +74,11 @@ impl LayoutHandle {
 
     pub fn height(&self) -> f32 {
         self.0.height()
+    }
+
+    pub fn run_at(&self, x: f32, y: f32) -> isize {
+        let run = self.0.run_at(Point::new(x.into(), y.into()));
+        run.map_or(-1, |run| run as isize)
     }
 }
 

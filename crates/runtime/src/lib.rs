@@ -661,6 +661,8 @@ mod ffi {
         type LayoutHandle;
         fn width(self: &LayoutHandle) -> f32;
         fn height(self: &LayoutHandle) -> f32;
+        /// The index of the run at a point, or -1.
+        fn run_at(self: &LayoutHandle, x: f32, y: f32) -> isize;
     }
 
     unsafe extern "C++" {

@@ -4,6 +4,8 @@ use crate::{open, open_scaled};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
+const YELLOW: [u8; 3] = [255, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
 const PRESSED: [u8; 3] = [0, 255, 0];
 
 #[test]
@@ -36,4 +38,25 @@ fn clicks_land_on_screens_with_more_pixels() {
     app.wait_for(|picture| picture.pixel(150, 150) == RED);
     app.click(100, 150);
     app.wait_for(|picture| picture.pixel(150, 150) == PRESSED);
+}
+
+/// The backgrounds are looked at just below the top of a line, above the letters.
+#[test]
+fn clicks_links_inside_text() {
+    // On either of its lines.
+    for (x, y) in [(75, 15), (30, 45)] {
+        let mut app = open("LinkInText", 200, 100);
+        let picture = app.wait_for(|picture| picture.pixel(75, 2) == RED);
+        assert_eq!(picture.pixel(10, 32), RED);
+        assert_eq!(picture.pixel(10, 2), YELLOW);
+        app.click(x, y);
+        let picture = app.wait_for(|picture| picture.pixel(75, 2) == PRESSED);
+        assert_eq!(picture.pixel(10, 2), YELLOW);
+    }
+
+    let mut app = open("LinkInText", 200, 100);
+    app.wait_for(|picture| picture.pixel(10, 2) == YELLOW);
+    app.click(20, 15);
+    let picture = app.wait_for(|picture| picture.pixel(10, 2) == BLUE);
+    assert_eq!(picture.pixel(75, 2), RED);
 }
