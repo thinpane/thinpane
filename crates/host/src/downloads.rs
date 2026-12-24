@@ -4,6 +4,7 @@ use std::{
     collections::{HashMap, VecDeque},
     mem,
     sync::{Arc, Mutex, OnceLock, Weak},
+    time::{Duration, Instant},
 };
 
 use network::{Client, Event, Request, Sending};
@@ -14,6 +15,9 @@ use crate::image_loader::{Failure, MAX_FILE_BYTES};
 
 /// How many images a server is asked for at once, like in browsers.
 const MAX_PER_SERVER: usize = 6;
+
+/// How often the app is told how much was downloaded.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -27,9 +31,17 @@ pub struct Downloads {
 /// downloaded any further once it's gone.
 pub struct Download {
     source: Arc<ImageSource>,
+    progress: Mutex<Option<Progress>>,
     result: OnceLock<Result<Vec<u8>, Failure>>,
     /// Empty once there's a result.
     unfinished: Mutex<Unfinished>,
+}
+
+/// How many bytes there are of a file whose size is known.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Progress {
+    pub loaded: u64,
+    pub total: u64,
 }
 
 #[derive(Default)]
@@ -41,6 +53,7 @@ struct Unfinished {
 
 struct Queues {
     client: Arc<Client>,
+    on_progress: Box<dyn Fn() + Send + Sync>,
     /// Those that are busy.
     by_server: Mutex<HashMap<String, Queue>>,
 }
@@ -58,11 +71,14 @@ struct Turn {
 }
 
 impl Downloads {
-    pub fn new(client: Arc<Client>) -> Self {
+    /// `on_progress` is called on another thread, now and then while a file is
+    /// downloaded, and once all of it is there.
+    pub fn new(client: Arc<Client>, on_progress: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             files: HashMap::new(),
             queues: Arc::new(Queues {
                 client,
+                on_progress: Box::new(on_progress),
                 by_server: Mutex::default(),
             }),
         }
@@ -79,6 +95,7 @@ impl Downloads {
         self.files.retain(|_, file| file.strong_count() > 0);
         let download = Arc::new(Download {
             source: source.clone(),
+            progress: Mutex::default(),
             result: OnceLock::new(),
             unfinished: Mutex::default(),
         });
@@ -153,6 +170,11 @@ impl Download {
         self.result.get()
     }
 
+    /// Nothing before it starts, or if the server doesn't say how much there is.
+    pub fn progress(&self) -> Option<Progress> {
+        *self.progress.lock().unwrap()
+    }
+
     fn has_failed(&self) -> bool {
         self.result().is_some_and(Result::is_err)
     }
@@ -172,12 +194,20 @@ impl Download {
         // It can finish before `running` is set, and waits for that.
         let mut unfinished = self.unfinished.lock().unwrap();
         let download = Arc::downgrade(self);
-        let mut file = Vec::new();
+        let queues = turn.queues.clone();
+        let mut receiver = Receiver::new();
         let sending = turn.queues.client.send(self.request(), move |event| {
-            if let Some(result) = receive(&mut file, event)
-                && let Some(download) = download.upgrade()
-            {
-                download.finish(result);
+            let received = receiver.receive(event);
+            let Some(download) = download.upgrade() else {
+                return;
+            };
+            match received {
+                Received::Nothing => {}
+                Received::Part(progress) => {
+                    *download.progress.lock().unwrap() = Some(progress);
+                    (queues.on_progress)();
+                }
+                Received::All(result) => download.finish(result),
             }
         });
         unfinished.running = Some((sending, turn));
@@ -214,33 +244,71 @@ impl Download {
     }
 }
 
-/// Collects a file. Returns it at the end, or why there's none.
-fn receive(file: &mut Vec<u8>, event: Event) -> Option<Result<Vec<u8>, Failure>> {
-    let is_too_large = match event {
-        Event::Sent { .. } => false,
-        Event::Response(response) => {
-            if !(200..300).contains(&response.status) {
-                return Some(Err(Failure {
+/// Collects a file.
+struct Receiver {
+    file: Vec<u8>,
+    total: Option<u64>,
+    reported: Instant,
+}
+
+enum Received {
+    Nothing,
+    /// It's time to tell the app.
+    Part(Progress),
+    /// The file, or why there's none.
+    All(Result<Vec<u8>, Failure>),
+}
+
+impl Receiver {
+    fn new() -> Self {
+        Self {
+            file: Vec::new(),
+            total: None,
+            reported: Instant::now(),
+        }
+    }
+
+    fn receive(&mut self, event: Event) -> Received {
+        match event {
+            Event::Sent { .. } => Received::Nothing,
+            Event::Response(response) if !(200..300).contains(&response.status) => {
+                Received::All(Err(Failure {
                     reason: format!("the server answered with {}", response.status),
                     status: response.status,
-                }));
+                }))
             }
-            response
-                .length
-                .is_some_and(|length| length > MAX_FILE_BYTES)
+            Event::Response(response) => {
+                self.total = response.length;
+                self.reported = Instant::now();
+                limit(response.length.unwrap_or(0))
+            }
+            Event::Data(data) => {
+                self.file.extend_from_slice(&data);
+                let loaded = self.file.len() as u64;
+                match self.total {
+                    Some(total)
+                        if loaded == total || self.reported.elapsed() >= PROGRESS_INTERVAL =>
+                    {
+                        self.reported = Instant::now();
+                        Received::Part(Progress { loaded, total })
+                    }
+                    _ => limit(loaded),
+                }
+            }
+            Event::Done => {
+                self.file.shrink_to_fit();
+                Received::All(Ok(mem::take(&mut self.file)))
+            }
+            Event::Failed(error) => Received::All(Err(error.to_string().into())),
         }
-        Event::Data(data) => {
-            file.extend_from_slice(&data);
-            file.len() as u64 > MAX_FILE_BYTES
-        }
-        Event::Done => {
-            let mut file = mem::take(file);
-            file.shrink_to_fit();
-            return Some(Ok(file));
-        }
-        Event::Failed(error) => return Some(Err(error.to_string().into())),
-    };
-    is_too_large.then(|| Err("the file is too large".into()))
+    }
+}
+
+fn limit(bytes: u64) -> Received {
+    if bytes > MAX_FILE_BYTES {
+        return Received::All(Err("the file is too large".into()));
+    }
+    Received::Nothing
 }
 
 #[cfg(test)]
@@ -248,7 +316,7 @@ mod tests {
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
-        sync::mpsc::{Receiver, Sender, channel},
+        sync::mpsc::{self, Sender, channel},
         thread,
         time::Duration,
     };
@@ -285,7 +353,7 @@ mod tests {
     }
 
     /// A server that passes on what it's asked. Returns its address.
-    fn serve() -> (String, Receiver<Asked>) {
+    fn serve() -> (String, mpsc::Receiver<Asked>) {
         let (sender, asked): (Sender<Asked>, _) = channel();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -315,7 +383,7 @@ mod tests {
     }
 
     fn downloads() -> Downloads {
-        Downloads::new(Arc::default())
+        Downloads::new(Arc::default(), || {})
     }
 
     fn wait(download: &Arc<Download>) -> Result<Vec<u8>, Failure> {
@@ -339,9 +407,51 @@ mod tests {
         assert_eq!(wait(&later), Ok(b"file".to_vec()));
         assert!(asked.recv_timeout(SHORT).is_err());
 
+        let gone = Arc::downgrade(&first);
         drop((first, same, later));
+        // The network's thread can still have it for a moment.
+        while gone.strong_count() > 0 {
+            thread::yield_now();
+        }
         let _again = downloads.get(&source(format!("{server}/a"))).unwrap();
         asked.recv_timeout(LONG).unwrap();
+    }
+
+    #[test]
+    fn reports_progress() {
+        let (server, asked) = serve();
+        let (sender, progressed) = channel();
+        let mut downloads = Downloads::new(Arc::default(), move || sender.send(()).unwrap());
+        let download = downloads.get(&source(server.clone())).unwrap();
+        let mut answer = asked.recv_timeout(LONG).unwrap().connection;
+        let start = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\n";
+        answer.write_all(start).unwrap();
+        assert_eq!(download.progress(), None);
+        // Longer than between two reports.
+        for (part, loaded) in [(b"ab", 2), (b"cd", 4)] {
+            thread::sleep(PROGRESS_INTERVAL * 2);
+            answer.write_all(part).unwrap();
+            progressed.recv_timeout(LONG).unwrap();
+            assert_eq!(download.progress(), Some(Progress { loaded, total: 5 }));
+        }
+        // The end doesn't wait.
+        answer.write_all(b"e").unwrap();
+        wait(&download).unwrap();
+        progressed.try_recv().unwrap();
+        let all = Progress {
+            loaded: 5,
+            total: 5,
+        };
+        assert_eq!(download.progress(), Some(all));
+
+        // Without a size, there's nothing to compare with.
+        let unknown = downloads.get(&source(format!("{server}/a"))).unwrap();
+        let mut answer = asked.recv_timeout(LONG).unwrap().connection;
+        answer.write_all(b"HTTP/1.1 200 OK\r\n\r\nfile").unwrap();
+        drop(answer);
+        assert_eq!(wait(&unknown), Ok(b"file".to_vec()));
+        assert!(progressed.try_recv().is_err());
+        assert_eq!(unknown.progress(), None);
     }
 
     #[test]

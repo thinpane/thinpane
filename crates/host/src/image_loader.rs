@@ -12,7 +12,7 @@ use runtime::ImageSource;
 use url::Url;
 
 use crate::{
-    downloads::{Download, Downloads},
+    downloads::{Download, Downloads, Progress},
     image::Placing,
     workers::Workers,
 };
@@ -42,6 +42,10 @@ impl Loading {
     /// Nothing until it's done.
     pub fn result(&self) -> Option<Result<&Picture, &Failure>> {
         Some(self.result.get()?.as_ref())
+    }
+
+    pub fn progress(&self) -> Option<Progress> {
+        self.download.as_ref()?.progress()
     }
 
     fn has_failed(&self) -> bool {
@@ -78,21 +82,27 @@ pub struct ImageLoader {
     images: HashMap<Request, Weak<Loading>>,
     downloads: Downloads,
     workers: Arc<Workers>,
-    on_loaded: Arc<dyn Fn() + Send + Sync>,
+    on_change: Arc<dyn Fn(Change) + Send + Sync>,
+}
+
+/// What happened to an image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    /// More of it was downloaded.
+    Progress,
+    Done,
 }
 
 impl ImageLoader {
-    /// `on_loaded` is called on another thread whenever an image is done.
-    pub fn new(
-        workers: Arc<Workers>,
-        client: Arc<Client>,
-        on_loaded: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
+    /// `on_change` is called on another thread.
+    pub fn new(client: Arc<Client>, on_change: impl Fn(Change) + Send + Sync + 'static) -> Self {
+        let on_change = Arc::new(on_change);
+        let on_progress = on_change.clone();
         Self {
             images: HashMap::new(),
-            downloads: Downloads::new(client),
-            workers,
-            on_loaded: Arc::new(on_loaded),
+            downloads: Downloads::new(client, move || on_progress(Change::Progress)),
+            workers: Arc::default(),
+            on_change,
         }
     }
 
@@ -110,48 +120,70 @@ impl ImageLoader {
         });
         self.images.insert(request, Arc::downgrade(&image));
         let waiting = Arc::downgrade(&image);
-        let on_loaded = self.on_loaded.clone();
-        let workers = self.workers.clone();
-        let decode = move || {
-            workers.run(move || {
-                // Maybe no view needs it any more.
-                if let Some(image) = waiting.upgrade() {
-                    // Nobody else sets it.
-                    let _ = image.result.set(load(&image));
-                    on_loaded();
-                }
-            });
-        };
-        // The workers don't wait for downloads.
-        match &image.download {
-            Some(download) => download.then(decode),
-            None => decode(),
-        }
+        let on_change = self.on_change.clone();
+        self.run_with_file(image.download.as_ref(), move || {
+            // Maybe no view needs it any more.
+            if let Some(image) = waiting.upgrade() {
+                // Nobody else sets it.
+                let _ = image.result.set(load(&image));
+                // From here on only the views keep it.
+                drop(image);
+                on_change(Change::Done);
+            }
+        });
         image
     }
-}
 
-/// The size of an image in pixels, once it's the right way up.
-pub fn size(uri: &str) -> Result<(u32, u32), String> {
-    read(uri)
-        .and_then(|file| {
-            let image = images::Image::open(&file).map_err(|error| error.to_string())?;
-            Ok((image.width(), image.height()))
-        })
-        .map_err(|reason| describe(uri, &reason))
+    /// Finds the size of an image in pixels, once it's the right way up.
+    /// `on_size` is called on another thread.
+    pub fn measure(
+        &mut self,
+        source: ImageSource,
+        on_size: impl FnOnce(Result<(u32, u32), String>) + Send + 'static,
+    ) {
+        let source = Arc::new(source);
+        let download = self.downloads.get(&source);
+        // The job keeps the download going.
+        let file = download.clone();
+        self.run_with_file(download.as_ref(), move || {
+            let size = with_file(&source.uri, file.as_deref(), |file| {
+                let image = images::Image::open(file).map_err(|error| error.to_string())?;
+                Ok((image.width(), image.height()))
+            });
+            on_size(size.map_err(|failure| failure.reason));
+        });
+    }
+
+    /// Runs a job on a worker. They don't wait for downloads.
+    fn run_with_file(&self, download: Option<&Arc<Download>>, job: impl FnOnce() + Send + 'static) {
+        let Some(download) = download else {
+            return self.workers.run(job);
+        };
+        let workers = self.workers.clone();
+        download.then(move || workers.run(job));
+    }
 }
 
 fn load(image: &Loading) -> Result<Picture, Failure> {
     let request = &image.request;
-    let picture = match image.download.as_ref().and_then(|file| file.result()) {
-        Some(Ok(file)) => decode(file, request).map_err(Failure::from),
+    with_file(&request.source.uri, image.download.as_deref(), |file| {
+        decode(file, request)
+    })
+}
+
+/// Uses a file that's on this computer or was downloaded.
+fn with_file<T>(
+    uri: &str,
+    download: Option<&Download>,
+    run: impl FnOnce(&[u8]) -> Result<T, String>,
+) -> Result<T, Failure> {
+    let result = match download.and_then(Download::result) {
+        Some(Ok(file)) => run(file).map_err(Failure::from),
         Some(Err(failure)) => Err(failure.clone()),
-        None => read(&request.source.uri)
-            .and_then(|file| decode(&file, request))
-            .map_err(Failure::from),
+        None => read(uri).and_then(|file| run(&file)).map_err(Failure::from),
     };
-    picture.map_err(|failure| Failure {
-        reason: describe(&request.source.uri, &failure.reason),
+    result.map_err(|failure| Failure {
+        reason: describe(uri, &failure.reason),
         ..failure
     })
 }
@@ -210,7 +242,6 @@ fn read(uri: &str) -> Result<Vec<u8>, String> {
                 .map_err(|error| format!("its data isn't Base64: {error:?}"))?;
             Ok(file)
         }
-        "http" | "https" => Err("images from the web can't be measured yet".to_owned()),
         scheme => Err(format!("`{scheme}:` addresses aren't supported")),
     }
 }
@@ -230,7 +261,7 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use std::{
-        io::Write,
+        io::{BufRead, BufReader, Write},
         net::TcpListener,
         sync::mpsc::{Receiver, channel},
         thread,
@@ -242,12 +273,16 @@ mod tests {
 
     const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../images/tests/files");
 
+    fn source(uri: &str) -> ImageSource {
+        ImageSource {
+            uri: uri.to_owned(),
+            ..ImageSource::default()
+        }
+    }
+
     fn request(uri: &str, width: u32) -> Request {
         Request {
-            source: Arc::new(ImageSource {
-                uri: uri.to_owned(),
-                ..ImageSource::default()
-            }),
+            source: Arc::new(source(uri)),
             placing: Placing::new(ResizeMode::Cover, (width, width / 2), 1.0),
             blur: 0,
         }
@@ -255,8 +290,10 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), Arc::default(), move || {
-            let _ = sender.send(());
+        let loader = ImageLoader::new(Arc::default(), move |change| {
+            if change == Change::Done {
+                let _ = sender.send(());
+            }
         });
         (loader, loaded)
     }
@@ -297,6 +334,12 @@ mod tests {
 
     #[test]
     fn measures_images() {
+        let (mut loader, _) = loader();
+        let mut size = |uri: &str| {
+            let (sender, size) = channel();
+            loader.measure(source(uri), move |size| sender.send(size).unwrap());
+            size.recv().unwrap()
+        };
         assert_eq!(size(&format!("{FILES}/turned.jpg")), Ok((40, 20)));
         let long = format!("data:,{}", "é".repeat(1000));
         let error = size(&long).unwrap_err();
@@ -324,11 +367,16 @@ mod tests {
     }
 
     #[test]
-    fn downloads_once_for_all_sizes() {
+    fn downloads_once_for_all_uses() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let uri = format!("http://{}/a.png", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
             let (mut connection, _) = listener.accept().unwrap();
+            // An empty line ends the request.
+            let _ = BufReader::new(&connection)
+                .lines()
+                .take_while(|line| !line.as_ref().unwrap().is_empty())
+                .count();
             let file = fs::read(format!("{FILES}/quarters.png")).unwrap();
             let start = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", file.len());
             connection.write_all(start.as_bytes()).unwrap();
@@ -343,5 +391,8 @@ mod tests {
         let large = loader.load(request(&uri, 40));
         loaded.recv().unwrap();
         assert_eq!(large.result().unwrap().unwrap().pixels.width, 40);
+        let (sender, size) = channel();
+        loader.measure(source(&uri), move |size| sender.send(size).unwrap());
+        assert_eq!(size.recv().unwrap(), Ok((40, 20)));
     }
 }

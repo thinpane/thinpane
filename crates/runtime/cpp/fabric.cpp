@@ -371,6 +371,14 @@ void Fabric::imageLoading(react::Tag tag) {
   }
 }
 
+void Fabric::imageProgressed(react::Tag tag, uint64_t loaded, uint64_t total) {
+  if (const auto* view = findImage(tag)) {
+    auto progress = static_cast<double>(loaded) / static_cast<double>(total);
+    imageEmitter(*view).onProgress(
+        progress, static_cast<int64_t>(loaded), static_cast<int64_t>(total));
+  }
+}
+
 void Fabric::imageLoaded(react::Tag tag, uint32_t width, uint32_t height) {
   if (const auto* view = findImage(tag)) {
     auto source = imageState(*view).getImageSource();

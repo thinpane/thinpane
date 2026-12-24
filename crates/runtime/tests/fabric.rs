@@ -55,7 +55,7 @@ impl Delegate for Recorder {
 
     fn frame_requested(&self) {}
 
-    fn image_size_requested(&self, _: String, _: ImageSizePromise) {
+    fn image_size_requested(&self, _: ImageSource, _: ImageSizePromise) {
         unreachable!("nothing asks for one");
     }
 }

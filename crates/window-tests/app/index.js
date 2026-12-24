@@ -643,15 +643,18 @@ function WatchedImage({report, source}) {
   return <Image source={source} style={styles.tiny} {...Object.fromEntries(handlers)} />;
 }
 
-function MeasuredImage({report, uri}) {
+function MeasuredImage({report, uri, headers}) {
   const latest = useRef(report);
   useEffect(() => {
-    Image.getSize(
-      uri,
-      (width, height) => latest.current(`${width}x${height}`),
-      error => latest.current(error.message.includes('missing.png') ? 'missing' : `${error}`),
-    );
-  }, [uri]);
+    const onSize = (width, height) => latest.current(`${width}x${height}`);
+    const onError = error =>
+      latest.current(error.message.includes('missing') ? 'missing' : `${error}`);
+    if (headers) {
+      Image.getSizeWithHeaders(uri, headers, onSize, onError);
+    } else {
+      Image.getSize(uri, onSize, onError);
+    }
+  }, [uri, headers]);
   return null;
 }
 
@@ -710,6 +713,20 @@ function WebImages() {
           {report => <RenewedImage report={report} />}
         </Expect>
       )}
+      <Expect events={['64x48']}>
+        {report => <MeasuredImage report={report} uri={`${global.server}/picture`} />}
+      </Expect>
+      <Expect events={['64x48']}>
+        {report => (
+          <MeasuredImage report={report} uri={`${global.server}/token`} headers={NEW_TOKEN} />
+        )}
+      </Expect>
+      <Expect events={['missing']}>
+        {report => <MeasuredImage report={report} uri={`${global.server}/missing`} />}
+      </Expect>
+      <Expect events={['0.5 of 1000', '1 of 1000']}>
+        {report => <ProgressingImage report={report} />}
+      </Expect>
       <Image
         source={{uri: `${slow}/last`}}
         defaultSource={{uri: `${global.server}/picture`}}
@@ -717,6 +734,15 @@ function WebImages() {
       />
     </View>
   );
+}
+
+const NEW_TOKEN = {Authorization: 'new'};
+
+function ProgressingImage({report}) {
+  const onProgress = ({nativeEvent: {progress, loaded, total}}) =>
+    report(loaded === progress * total ? `${progress} of ${total}` : 'wrong');
+  const source = {uri: `${global.server}/halves`};
+  return <Image source={source} onProgress={onProgress} style={styles.tiny} />;
 }
 
 // Gets a new token when the old one is refused.

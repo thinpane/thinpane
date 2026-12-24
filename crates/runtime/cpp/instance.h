@@ -31,6 +31,7 @@ class Instance {
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;
+  void image_progressed(int32_t tag, uint64_t loaded, uint64_t total) const;
   void image_loaded(int32_t tag, uint32_t width, uint32_t height) const;
   void image_failed(int32_t tag, rust::Str reason, uint16_t status) const;
   void start_frame() const;

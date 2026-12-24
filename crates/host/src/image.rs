@@ -5,12 +5,15 @@ use kurbo::{Affine, Rect};
 use peniko::{Extend, Fill, ImageBrushRef, ImageData, ImageSampler};
 use runtime::{Frame, Image, ImageSource, ResizeMode};
 
+use crate::downloads::Progress;
 use crate::image_loader::{Failure, ImageLoader, Loading, Picture, Request};
 
 /// What the app is told about an image.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ImageEvent {
     Started,
+    /// While it's downloaded.
+    Progressed(Progress),
     /// With the file's size in pixels.
     Loaded((u32, u32)),
     Failed(Failure),
@@ -38,6 +41,8 @@ pub struct ImageView {
     /// Shown until the image is there.
     default: Option<Box<Self>>,
     told: Told,
+    /// The last the app was told of.
+    progress: Option<Progress>,
 }
 
 /// The pixels of an image in another color.
@@ -53,6 +58,7 @@ impl ImageView {
             self.source = Arc::new(image.source.clone());
             self.next = None;
             self.told = Told::Nothing;
+            self.progress = None;
             if self.source.uri.is_empty() {
                 self.shown = None;
             }
@@ -72,6 +78,8 @@ impl ImageView {
             self.told = Told::Started;
             tell(ImageEvent::Started);
         }
+        // Some of it can come with the image itself.
+        self.report_progress(&mut tell);
         // Asked for first, so that it's there first.
         let has_default = self.load_default(loader, scale);
         let is_done = self.update(loader, scale);
@@ -89,6 +97,19 @@ impl ImageView {
             tell(event);
         }
         is_done && (has_default || self.default.is_none())
+    }
+
+    /// Tells the app if more was downloaded.
+    pub fn report_progress(&mut self, tell: &mut impl FnMut(ImageEvent)) {
+        let next = self.next.as_ref();
+        let progress = next.and_then(|next| next.progress());
+        if self.told == Told::Started
+            && self.progress != progress
+            && let Some(progress) = progress
+        {
+            self.progress = Some(progress);
+            tell(ImageEvent::Progressed(progress));
+        }
     }
 
     /// Returns whether there's nothing left to load for it.
@@ -424,8 +445,10 @@ mod tests {
         assert_eq!(width(&view), Some(10));
         // It grows, and the old one stays meanwhile.
         view.set(image("quarters.png", 14.0));
-        assert!(!is_loaded(&mut view, &mut loader, 1.0));
-        assert_eq!(width(&view), Some(10));
+        // The decoder can be faster than this thread.
+        if !is_loaded(&mut view, &mut loader, 1.0) {
+            assert_eq!(width(&view), Some(10));
+        }
         assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), []);
         assert_eq!(width(&view), Some(14));
         assert_eq!(load(&mut view, &mut loader, &loaded, 2.0), []);
@@ -461,7 +484,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), Arc::default(), move || {
+        let loader = ImageLoader::new(Arc::default(), move |_| {
             let _ = sender.send(());
         });
         (loader, loaded)

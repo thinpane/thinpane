@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runtime::{Delegate, ImageSizePromise, JsError, LogLevel, Runtime, WindowMetrics};
+use runtime::{Delegate, ImageSizePromise, ImageSource, JsError, LogLevel, Runtime, WindowMetrics};
 
 /// Longer than anything here takes.
 const LONG: Duration = Duration::from_secs(20);
@@ -63,7 +63,7 @@ impl Delegate for Recorder {
 
     fn frame_requested(&self) {}
 
-    fn image_size_requested(&self, _: String, _: ImageSizePromise) {
+    fn image_size_requested(&self, _: ImageSource, _: ImageSizePromise) {
         unreachable!("nothing asks for one");
     }
 }

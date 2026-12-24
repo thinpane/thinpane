@@ -322,6 +322,19 @@ impl ViewTree {
         events
     }
 
+    /// What to tell the app about downloads since the last call. It's also part of
+    /// what `load_images` returns.
+    pub fn image_progress(&mut self) -> Vec<(i32, ImageEvent)> {
+        let mut events = Vec::new();
+        for tag in &self.loading {
+            let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());
+            if let Some(image) = image {
+                image.report_progress(&mut |event| events.push((*tag, event)));
+            }
+        }
+        events
+    }
+
     fn view_mut(&mut self, tag: i32) -> &mut View {
         self.views
             .get_mut(&tag)

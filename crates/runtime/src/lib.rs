@@ -500,7 +500,11 @@ mod ffi {
         fn error(self: &Events, error: JsError);
         fn transaction_ready(self: &Events);
         fn frame_requested(self: &Events);
-        fn image_size_requested(self: &Events, uri: String, promise: UniquePtr<ImageSizePromise>);
+        fn image_size_requested(
+            self: &Events,
+            source: ImageSource,
+            promise: UniquePtr<ImageSizePromise>,
+        );
 
         type Blobs;
         fn new_blobs() -> Box<Blobs>;
@@ -566,6 +570,7 @@ mod ffi {
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
+        fn image_progressed(&self, tag: i32, loaded: u64, total: u64);
         fn image_loaded(&self, tag: i32, width: u32, height: u32);
         fn image_failed(&self, tag: i32, reason: &str, status: u16);
         fn start_frame(&self);
@@ -609,7 +614,7 @@ pub trait Delegate: Send + Sync {
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
     /// JavaScript wants to know how large an image is.
-    fn image_size_requested(&self, uri: String, promise: ImageSizePromise);
+    fn image_size_requested(&self, source: ImageSource, promise: ImageSizePromise);
 }
 
 /// JavaScript waits for the size of an image.
@@ -778,8 +783,9 @@ impl Events {
         self.0.frame_requested();
     }
 
-    fn image_size_requested(&self, uri: String, promise: UniquePtr<ffi::ImageSizePromise>) {
-        self.0.image_size_requested(uri, ImageSizePromise(promise));
+    fn image_size_requested(&self, source: ImageSource, promise: UniquePtr<ffi::ImageSizePromise>) {
+        self.0
+            .image_size_requested(source, ImageSizePromise(promise));
     }
 }
 
@@ -845,6 +851,11 @@ impl Runtime {
     /// Tells the app that an `Image` starts to load.
     pub fn image_loading(&self, tag: i32) {
         self.0.image_loading(tag);
+    }
+
+    /// Tells the app how many bytes of an `Image` were downloaded.
+    pub fn image_progressed(&self, tag: i32, loaded: u64, total: u64) {
+        self.0.image_progressed(tag, loaded, total);
     }
 
     /// Tells the app that an `Image` was loaded, and the size of its file in pixels.

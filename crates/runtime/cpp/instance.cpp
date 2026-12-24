@@ -178,6 +178,10 @@ void Instance::image_loading(int32_t tag) const {
   state_->fabric->imageLoading(tag);
 }
 
+void Instance::image_progressed(int32_t tag, uint64_t loaded, uint64_t total) const {
+  state_->fabric->imageProgressed(tag, loaded, total);
+}
+
 void Instance::image_loaded(int32_t tag, uint32_t width, uint32_t height) const {
   state_->fabric->imageLoaded(tag, width, height);
 }

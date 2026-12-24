@@ -45,6 +45,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);
   // The size is the file's, in pixels.
+  void imageProgressed(facebook::react::Tag tag, uint64_t loaded, uint64_t total);
   void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
   void imageFailed(facebook::react::Tag tag, const std::string& reason, uint16_t status);
   void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);

@@ -1,17 +1,18 @@
-use std::sync::Arc;
-
-use runtime::{Delegate, ImageSizePromise, JsError, LogLevel};
+use runtime::{Delegate, ImageSizePromise, ImageSource, JsError, LogLevel};
 use winit::event_loop::EventLoopProxy;
 
-use crate::{image_loader, workers::Workers};
-
-/// Tells the main thread that the app needs a frame.
-#[derive(Debug)]
-pub struct FrameNeeded;
+/// What other threads ask of the main one.
+pub enum Wake {
+    /// The app needs a frame.
+    Frame,
+    /// More of an image was downloaded.
+    ImageProgress,
+    /// JavaScript wants to know how large an image is.
+    ImageSize(ImageSource, ImageSizePromise),
+}
 
 pub struct HostDelegate {
-    pub proxy: EventLoopProxy<FrameNeeded>,
-    pub workers: Arc<Workers>,
+    pub proxy: EventLoopProxy<Wake>,
 }
 
 impl Delegate for HostDelegate {
@@ -35,15 +36,14 @@ impl Delegate for HostDelegate {
 
     fn transaction_ready(&self) {
         // It fails only once the event loop is gone, when nothing is shown.
-        let _ = self.proxy.send_event(FrameNeeded);
+        let _ = self.proxy.send_event(Wake::Frame);
     }
 
     fn frame_requested(&self) {
-        let _ = self.proxy.send_event(FrameNeeded);
+        let _ = self.proxy.send_event(Wake::Frame);
     }
 
-    fn image_size_requested(&self, uri: String, promise: ImageSizePromise) {
-        self.workers
-            .run(move || promise.settle(image_loader::size(&uri)));
+    fn image_size_requested(&self, source: ImageSource, promise: ImageSizePromise) {
+        let _ = self.proxy.send_event(Wake::ImageSize(source, promise));
     }
 }

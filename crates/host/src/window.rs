@@ -15,12 +15,12 @@ use winit::{
 };
 
 use crate::{
-    delegate::{FrameNeeded, HostDelegate},
+    delegate::{HostDelegate, Wake},
+    downloads::Progress,
     image::ImageEvent,
-    image_loader::{Failure, ImageLoader},
+    image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
     tree::ViewTree,
-    workers::Workers,
 };
 
 /// How far one click of a mouse wheel scrolls, in logical pixels.
@@ -46,7 +46,7 @@ struct App<'a> {
     app: &'a str,
     script: &'a [u8],
     url: &'a str,
-    proxy: EventLoopProxy<FrameNeeded>,
+    proxy: EventLoopProxy<Wake>,
     open: Option<OpenWindow>,
 }
 
@@ -71,12 +71,10 @@ impl App<'_> {
 
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window);
-        let workers = Arc::new(Workers::default());
         let client = Arc::new(Client::default());
         let runtime = Runtime::new(
             HostDelegate {
                 proxy: self.proxy.clone(),
-                workers: workers.clone(),
             },
             client.clone(),
             metrics,
@@ -95,9 +93,13 @@ impl App<'_> {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(workers, client, move || {
+            images: ImageLoader::new(client, move |change| {
+                let wake = match change {
+                    Change::Progress => Wake::ImageProgress,
+                    Change::Done => Wake::Frame,
+                };
                 // It fails only once the event loop is gone, when nothing is shown.
-                let _ = proxy.send_event(FrameNeeded);
+                let _ = proxy.send_event(wake);
             }),
             pointer: Pointer::default(),
             dragged: None,
@@ -187,6 +189,9 @@ impl OpenWindow {
     fn report_image(&self, tag: i32, event: &ImageEvent) {
         match event {
             ImageEvent::Started => self.runtime.image_loading(tag),
+            ImageEvent::Progressed(Progress { loaded, total }) => {
+                self.runtime.image_progressed(tag, *loaded, *total);
+            }
             ImageEvent::Loaded(size) => self.runtime.image_loaded(tag, *size),
             ImageEvent::Failed(Failure { reason, status }) => {
                 eprintln!("warning: {reason}");
@@ -219,16 +224,29 @@ fn metrics(window: &Window) -> WindowMetrics {
     }
 }
 
-impl ApplicationHandler<FrameNeeded> for App<'_> {
+impl ApplicationHandler<Wake> for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_none() {
             self.open = Some(self.open(event_loop));
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, FrameNeeded: FrameNeeded) {
-        if let Some(open) = &self.open {
-            open.window.request_redraw();
+    fn user_event(&mut self, _: &ActiveEventLoop, wake: Wake) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        match wake {
+            Wake::Frame => open.window.request_redraw(),
+            // Nothing looks different, so it doesn't take a frame.
+            Wake::ImageProgress => {
+                for (tag, event) in open.tree.image_progress() {
+                    open.report_image(tag, &event);
+                }
+            }
+            Wake::ImageSize(source, promise) => {
+                open.images
+                    .measure(source, move |size| promise.settle(size));
+            }
         }
     }
 

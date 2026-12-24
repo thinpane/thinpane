@@ -7,6 +7,7 @@ use std::{
     path::Path,
     process::Command,
     thread,
+    time::Duration,
 };
 
 use test_compositor::App;
@@ -73,7 +74,7 @@ fn shows_what_it_fetches() {
 fn shows_images_from_the_web() {
     let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("app/images/small.png");
     let image = fs::read(image).unwrap();
-    let mut app = open("WebImages", 400, 50, move |request, connection| {
+    let mut app = open("WebImages", 600, 50, move |request, mut connection| {
         let has = |header| request.lines().any(|line| line == header);
         let path = request.split(' ').nth(1).unwrap();
         let (headers, body) = match path {
@@ -84,6 +85,16 @@ fn shows_images_from_the_web() {
             "/broken" => ("200 OK", &b"not an image"[..]),
             "/token" if has("authorization: new") => ("200 OK", &*image),
             "/token" => ("401 Unauthorized", &b""[..]),
+            "/halves" => {
+                let start = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n";
+                connection.write_all(start).unwrap();
+                for _ in 0..2 {
+                    // Longer than between two reports.
+                    thread::sleep(Duration::from_millis(300));
+                    connection.write_all(&[0; 500]).unwrap();
+                }
+                return;
+            }
             path if path.starts_with("/never") => loop {
                 thread::park();
             },
@@ -93,7 +104,7 @@ fn shows_images_from_the_web() {
     });
     app.wait_for(|picture| {
         // One square for each thing the app expects, and one with an image.
-        (1..7).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
-            && picture.pixel(365, 15) != [255; 3]
+        (1..11).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
+            && picture.pixel(565, 15) != [255; 3]
     });
 }

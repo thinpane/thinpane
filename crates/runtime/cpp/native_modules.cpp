@@ -1,5 +1,8 @@
 #include "native_modules.h"
 
+#include <map>
+#include <type_traits>
+
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <ReactCommon/TurboModuleBinding.h>
 #include <jsi/JSIDynamic.h>
@@ -8,6 +11,7 @@
 
 #include "blobs.h"
 #include "image_size_promise.h"
+#include "js_strings.h"
 #include "networking.h"
 #include "runtime/src/lib.rs.h"
 
@@ -42,16 +46,25 @@ class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
   std::shared_ptr<const Dimensions> dimensions_;
 };
 
+// `getSize` and `getSizeWithHeaders` return it in different ways.
+using SizeArray = std::vector<double>;
+using SizeObject = std::map<std::string, double>;
+
+template <typename Size>
 class SizePromise final : public ImageSizePromise {
  public:
-  using Promise = react::AsyncPromise<std::vector<double>>;
+  using Promise = react::AsyncPromise<Size>;
 
   SizePromise(std::shared_ptr<react::CallInvoker> jsInvoker, Promise promise)
       : jsInvoker_(std::move(jsInvoker)), promise_(std::move(promise)) {}
 
   void resolve(uint32_t width, uint32_t height) override {
     settle([width, height](Promise& promise) {
-      promise.resolve({static_cast<double>(width), static_cast<double>(height)});
+      if constexpr (std::is_same_v<Size, SizeArray>) {
+        promise.resolve({static_cast<double>(width), static_cast<double>(height)});
+      } else {
+        promise.resolve({{"width", width}, {"height", height}});
+      }
     });
   }
 
@@ -84,16 +97,15 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
     return jsi::Object(runtime);
   }
 
-  SizePromise::Promise getSize(jsi::Runtime& runtime, const std::string& uri) {
-    SizePromise::Promise promise(runtime, jsInvoker_);
-    (*events_)->image_size_requested(
-        rust::String::lossy(uri), std::make_unique<SizePromise>(jsInvoker_, promise));
-    return promise;
+  react::AsyncPromise<SizeArray> getSize(jsi::Runtime& runtime, const std::string& uri) {
+    return measure<SizeArray>(runtime, uri, {});
   }
 
-  react::AsyncPromise<jsi::Object> getSizeWithHeaders(
-      jsi::Runtime& runtime, const std::string&, jsi::Object) {
-    return unsupported<jsi::Object>(runtime, "Image.getSizeWithHeaders");
+  react::AsyncPromise<SizeObject> getSizeWithHeaders(
+      jsi::Runtime& runtime,
+      const std::string& uri,
+      const std::map<std::string, std::string>& headers) {
+    return measure<SizeObject>(runtime, uri, headers);
   }
 
   react::AsyncPromise<bool> prefetchImage(jsi::Runtime& runtime, const std::string&) {
@@ -110,6 +122,22 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
   }
 
  private:
+  template <typename Size>
+  react::AsyncPromise<Size> measure(
+      jsi::Runtime& runtime,
+      const std::string& uri,
+      const std::map<std::string, std::string>& headers) {
+    ImageSource source{.uri = toRust(uri), .method = {}, .headers = {}, .body = {}};
+    // They're in alphabetical order already.
+    for (const auto& [name, value] : headers) {
+      source.headers.push_back(HttpHeader{.name = toRust(name), .value = toRust(value)});
+    }
+    react::AsyncPromise<Size> promise(runtime, jsInvoker_);
+    (*events_)->image_size_requested(
+        std::move(source), std::make_unique<SizePromise<Size>>(jsInvoker_, promise));
+    return promise;
+  }
+
   template <typename T>
   react::AsyncPromise<T> unsupported(jsi::Runtime& runtime, const std::string& name) {
     react::AsyncPromise<T> promise(runtime, jsInvoker_);
