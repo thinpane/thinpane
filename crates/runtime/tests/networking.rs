@@ -209,20 +209,150 @@ fn sends_methods_headers_and_bodies() {
     assert!(received.ends_with("\r\n\r\n"), "{received}");
 }
 
+/// Makes a file for a test, and returns its address.
+fn file(name: &str, content: &[u8]) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::write(&path, content).unwrap();
+    format!("file://{}", path.display())
+}
+
 #[test]
-fn refuses_bodies_it_cannot_send() {
+fn sends_blobs() {
     let app = App::run(
         &echo(),
-        "const form = new FormData();
-        form.append('name', 'value');
-        try {
-            send('POST', server, {body: form});
-        } catch (error) {
-            console.log(error.message);
-        }",
+        "const blob = new Blob(['<ciào>'], {type: 'text/html'});
+        const post = (body, headers) => fetch(server, {method: 'POST', body, headers})
+            .then(response => response.text())
+            .then(console.log);
+        post(blob)
+            .then(() => post(blob.slice(1, 3), {'Content-Type': 'text/css'}))
+            .then(() => post(blob.slice(1, 1)));",
     );
-    let message = app.next();
-    assert!(message.contains("can't send `formData` data"), "{message}");
+    let received = app.next();
+    assert!(
+        received.contains("\r\ncontent-type: text/html\r\n"),
+        "{received}"
+    );
+    assert!(received.ends_with("\r\n\r\n<ci\\xc3\\xa0o>"), "{received}");
+    let received = app.next();
+    assert!(
+        received.contains("\r\ncontent-type: text/css\r\n"),
+        "{received}"
+    );
+    assert!(received.ends_with("\r\n\r\nci"), "{received}");
+    let received = app.next();
+    assert!(received.contains("\r\ncontent-length: 0\r\n"), "{received}");
+    assert!(!received.contains("content-type"), "{received}");
+}
+
+#[test]
+fn sends_files() {
+    let app = App::run(
+        &echo(),
+        &format!(
+            "send('PUT', server, {{body: {{uri: '{}'}}, headers: {{'content-type': 'a/b'}}}});",
+            file("a file.txt", b"content").replace(' ', "%20")
+        ),
+    );
+    let received = app.next();
+    assert!(received.contains("\r\ncontent-type: a/b\r\n"), "{received}");
+    assert!(received.ends_with("\r\n\r\ncontent"), "{received}");
+
+    app.then(
+        "const request = send('PUT', server, {body: {uri: 'file:///missing.txt'}});
+        request.onloadend = () => console.log(request.responseText);",
+    );
+    assert_eq!(app.next(), "error 0 ");
+    let reason = app.next();
+    assert!(reason.contains("failed to read /missing.txt"), "{reason}");
+}
+
+#[test]
+fn sends_forms() {
+    let app = App::run(
+        &echo(),
+        &format!(
+            "const form = new FormData();
+            form.append('naïve\\r\\nname', 'ciào');
+            form.append('number', 1);
+            form.append('files', {{uri: '{}', name: 'à/b.png', type: 'image/png'}});
+            form.append('files', {{uri: '{}'}});
+            form.append('files', {{uri: 'data:text/plain;base64,aGk=', name: 'c.txt'}});
+            globalThis.post = (body, headers) => fetch(server, {{method: 'POST', body, headers}})
+                .then(response => response.text())
+                .then(console.log, error => console.log(error.message));
+            post(form);",
+            file("photo.png", b"\x89PNG\r\n"),
+            file("nothing", b""),
+        ),
+    );
+    let received = app.next();
+    let (headers, body) = received.split_once("\r\n\r\n").unwrap();
+    let boundary = headers
+        .split_once("\r\ncontent-type: multipart/form-data; boundary=")
+        .and_then(|(_, rest)| rest.lines().next())
+        .unwrap();
+    let expected = [
+        "--{}",
+        "content-disposition: form-data; name=\"naïve%0D%0Aname\"",
+        "",
+        "ciào",
+        "--{}",
+        "content-disposition: form-data; name=\"number\"",
+        "",
+        "1",
+        "--{}",
+        "content-disposition: form-data; name=\"files\"; filename=\"%C3%A0_b.png\"",
+        "content-type: image/png",
+        "",
+        "[photo]",
+        "--{}",
+        "content-disposition: form-data; name=\"files\"",
+        "",
+        "",
+        "--{}",
+        "content-disposition: form-data; name=\"files\"; filename=\"c.txt\"",
+        "",
+        "hi",
+        "--{}--",
+        "",
+    ]
+    .join("\r\n")
+    .replace("{}", boundary)
+    .as_bytes()
+    .escape_ascii()
+    .to_string()
+    .replace("[photo]", "\\x89PNG\\r\\n");
+    assert_eq!(body, expected);
+
+    // Without the boundary, and with one.
+    app.then(
+        "const small = new FormData();
+        small.append('a', 'b');
+        post(small, {'Content-Type': 'multipart/form-data'})
+            .then(() => post(small, {'Content-Type': 'multipart/form-data; boundary=\"xyz\"'}))
+            .then(() => post(new FormData()));",
+    );
+    let received = app.next();
+    assert!(
+        received.contains("\r\ncontent-type: multipart/form-data; boundary=thinpane-"),
+        "{received}"
+    );
+    let received = app.next();
+    assert!(received.contains("\r\n\r\n--xyz\\r\\n"), "{received}");
+    assert!(received.ends_with("b\\r\\n--xyz--\\r\\n"), "{received}");
+    let received = app.next();
+    assert!(received.contains("\r\n\r\n--thinpane-"), "{received}");
+
+    app.then(
+        "const unsupported = new FormData();
+        unsupported.append('blob', new Blob(['a']));
+        post(unsupported);",
+    );
+    assert_eq!(
+        app.next(),
+        "Forms can only have text, and files with a `uri`."
+    );
 }
 
 #[test]

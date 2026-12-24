@@ -1,18 +1,22 @@
 //! Sends HTTP requests, on a thread of its own.
 
+mod body;
 mod cookies;
 
 use std::{
     error::Error as _,
     fmt,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bytes::Bytes;
 use reqwest::{
-    Method,
-    header::{CONTENT_LENGTH, HeaderMap, HeaderName, HeaderValue},
+    Method, StatusCode, Url,
+    header::{
+        AUTHORIZATION, CONTENT_LENGTH, COOKIE, HeaderMap, HeaderName, HeaderValue, LOCATION,
+        PROXY_AUTHORIZATION,
+    },
     redirect::Policy,
 };
 use tokio::{
@@ -20,6 +24,7 @@ use tokio::{
     task::AbortHandle,
 };
 
+pub use crate::body::Body;
 use crate::cookies::Cookies;
 
 /// As many as browsers follow.
@@ -33,7 +38,7 @@ pub struct Request {
     pub method: String,
     pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body: Bytes,
+    pub body: Body,
     /// For all of it, until the last byte of the response.
     pub timeout: Option<Duration>,
     /// Whether it sends the cookies that were set before, and keeps new ones.
@@ -46,7 +51,7 @@ impl Request {
             method: "GET".to_owned(),
             url: url.into(),
             headers: Vec::new(),
-            body: Bytes::new(),
+            body: Body::default(),
             timeout: None,
             uses_cookies: true,
         }
@@ -214,18 +219,38 @@ async fn send(
     let method = Method::from_bytes(request.method.as_bytes())
         .map_err(|_| Error::Other(format!("`{}` isn't a method", request.method)))?;
     let mut headers = to_headers(&request.headers)?;
-    // Some servers refuse these without a length, so browsers send it too.
-    if request.body.is_empty() && matches!(method, Method::POST | Method::PUT) {
-        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
-    }
-    let mut builder = client.request(method, &request.url).headers(headers);
-    if !request.body.is_empty() {
-        builder = builder.body(request.body);
-    }
-    if let Some(timeout) = request.timeout {
-        builder = builder.timeout(timeout);
-    }
-    let mut response = builder.send().await?;
+    let start = Instant::now();
+    let mut url = Url::parse(&request.url).map_err(|error| Error::Other(error.to_string()))?;
+    let mut redirects = 0;
+    let mut response = loop {
+        let body = request.body.open().await?;
+        let has_body = !body.is_empty();
+        let mut builder = client.request(method.clone(), url);
+        if has_body {
+            builder = builder.body(reqwest::Body::wrap(body));
+        } else if matches!(method, Method::POST | Method::PUT) {
+            // Some servers refuse these without a length, so browsers send it too.
+            headers.insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
+        }
+        if let Some(timeout) = request.timeout {
+            builder = builder.timeout(timeout.saturating_sub(start.elapsed()));
+        }
+        let response = builder.headers(headers.clone()).send().await?;
+        // `reqwest` follows the others, such as those that turn `POST` into `GET`.
+        let Some(next) = has_body.then(|| asks_for_body(&response)).flatten() else {
+            break response;
+        };
+        redirects += 1;
+        if redirects > MAX_REDIRECTS {
+            return Err(Error::Other("too many redirects".to_owned()));
+        }
+        if next.origin() != response.url().origin() {
+            for secret in [AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION] {
+                headers.remove(secret);
+            }
+        }
+        url = next;
+    };
     on_event(Event::Response(Response {
         status: response.status().as_u16(),
         url: response.url().to_string(),
@@ -243,6 +268,22 @@ async fn send(
         on_event(Event::Data(data));
     }
     Ok(())
+}
+
+/// Where a redirect wants the body sent again. `reqwest` can't do that, since it
+/// doesn't keep what it has sent.
+fn asks_for_body(response: &reqwest::Response) -> Option<Url> {
+    if !matches!(
+        response.status(),
+        StatusCode::MOVED_PERMANENTLY
+            | StatusCode::FOUND
+            | StatusCode::TEMPORARY_REDIRECT
+            | StatusCode::PERMANENT_REDIRECT
+    ) {
+        return None;
+    }
+    let location = response.headers().get(LOCATION)?.to_str().ok()?;
+    response.url().join(location).ok()
 }
 
 fn to_headers(headers: &[(String, String)]) -> Result<HeaderMap, Error> {

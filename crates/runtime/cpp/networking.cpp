@@ -116,20 +116,65 @@ ResponseKind toResponseKind(const std::string& type) {
   return type == "base64" ? ResponseKind::Base64 : ResponseKind::Text;
 }
 
-RequestBody toBody(jsi::Runtime& runtime, const jsi::Object& data) {
-  if (auto text = data.getProperty(runtime, "string"); text.isString()) {
-    return {.kind = BodyKind::Text, .data = toRust(text.getString(runtime).utf8(runtime))};
-  }
-  if (auto base64 = data.getProperty(runtime, "base64"); base64.isString()) {
-    return {.kind = BodyKind::Base64, .data = toRust(base64.getString(runtime).utf8(runtime))};
-  }
-  for (const auto* unsupported : {"blob", "formData", "uri"}) {
-    if (data.hasProperty(runtime, unsupported)) {
-      throw jsi::JSError(
-          runtime, std::string("Requests can't send `") + unsupported + "` data yet.");
+BodyPart toPart(BodyKind kind, rust::String data) {
+  return {.headers = {}, .kind = kind, .data = std::move(data), .blob = {}};
+}
+
+rust::Vec<BodyPart> toFormParts(jsi::Runtime& runtime, const jsi::Array& jsParts) {
+  rust::Vec<BodyPart> parts;
+  for (size_t index = 0; index < jsParts.size(runtime); index++) {
+    auto jsPart = jsParts.getValueAtIndex(runtime, index).asObject(runtime);
+    BodyPart part;
+    if (jsPart.hasProperty(runtime, "string")) {
+      part = toPart(BodyKind::Text, getString(runtime, jsPart, "string"));
+    } else if (jsPart.hasProperty(runtime, "uri")) {
+      part = toPart(BodyKind::File, getString(runtime, jsPart, "uri"));
+    } else {
+      // `FormData` doesn't pass on what's in a `Blob`.
+      throw jsi::JSError(runtime, "Forms can only have text, and files with a `uri`.");
     }
+    auto headers = jsPart.getProperty(runtime, "headers").asObject(runtime).asArray(runtime);
+    for (size_t header = 0; header < headers.size(runtime); header++) {
+      auto pair = headers.getValueAtIndex(runtime, header).asObject(runtime).asArray(runtime);
+      part.headers.push_back(HttpHeader{
+          .name = toRust(pair.getValueAtIndex(runtime, 0).asString(runtime).utf8(runtime)),
+          .value = toRust(pair.getValueAtIndex(runtime, 1).asString(runtime).utf8(runtime))});
+    }
+    parts.push_back(std::move(part));
   }
-  return {.kind = BodyKind::None, .data = {}};
+  return parts;
+}
+
+// `convertRequestBody` in JavaScript makes the data.
+RequestBody toBody(jsi::Runtime& runtime, const jsi::Object& data) {
+  if (auto form = data.getProperty(runtime, "formData"); form.isObject()) {
+    return {
+        .is_form = true,
+        .parts = toFormParts(runtime, form.getObject(runtime).asArray(runtime))};
+  }
+  BodyPart part;
+  rust::String type;
+  if (data.getProperty(runtime, "string").isString()) {
+    part = toPart(BodyKind::Text, getString(runtime, data, "string"));
+    type = "text/plain;charset=UTF-8";
+  } else if (data.getProperty(runtime, "base64").isString()) {
+    part = toPart(BodyKind::Base64, getString(runtime, data, "base64"));
+  } else if (auto blob = data.getProperty(runtime, "blob"); blob.isObject()) {
+    auto object = blob.getObject(runtime);
+    part = toPart(BodyKind::Blob, {});
+    part.blob = toSlice(runtime, object);
+    type = getString(runtime, object, "type");
+  } else if (data.getProperty(runtime, "uri").isString()) {
+    part = toPart(BodyKind::File, getString(runtime, data, "uri"));
+  } else {
+    return {.is_form = false, .parts = {}};
+  }
+  if (!type.empty()) {
+    part.headers.push_back(HttpHeader{.name = "content-type", .value = std::move(type)});
+  }
+  RequestBody body{.is_form = false, .parts = {}};
+  body.parts.push_back(std::move(part));
+  return body;
 }
 
 class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking> {
@@ -166,7 +211,7 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
     }
     auto id = static_cast<int32_t>(requestId);
     requests_->send(
-        id, std::move(request), std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id));
+        id, std::move(request), **blobs_, std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id));
   }
 
   void abortRequest(jsi::Runtime&, double requestId) {

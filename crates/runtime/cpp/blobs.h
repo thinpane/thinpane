@@ -11,9 +11,13 @@
 
 namespace host {
 
+struct BlobSlice;
 struct Blobs;
 
 using SharedBlobs = std::shared_ptr<const rust::Box<Blobs>>;
+
+// Which bytes a JavaScript blob's data stands for.
+BlobSlice toSlice(facebook::jsi::Runtime& runtime, const facebook::jsi::Object& blob);
 
 // Stores data, and returns what JavaScript makes a `Blob` from. The data goes when
 // JavaScript has let go of that.

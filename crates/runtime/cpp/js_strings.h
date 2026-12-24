@@ -18,4 +18,11 @@ inline facebook::jsi::String toJs(facebook::jsi::Runtime& runtime, const rust::S
       runtime, reinterpret_cast<const uint8_t*>(text.data()), text.size());
 }
 
+// Returns an empty string if the property isn't one.
+inline rust::String getString(
+    facebook::jsi::Runtime& runtime, const facebook::jsi::Object& object, const char* name) {
+  auto value = object.getProperty(runtime, name);
+  return value.isString() ? toRust(value.getString(runtime).utf8(runtime)) : rust::String();
+}
+
 } // namespace host

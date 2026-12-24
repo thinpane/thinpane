@@ -1,6 +1,7 @@
 //! React Native's C++ runtime, driven from Rust.
 
 mod blobs;
+mod form;
 mod requests;
 mod text;
 
@@ -434,15 +435,27 @@ mod ffi {
         value: String,
     }
 
+    /// A form can have any number of parts, and other bodies have one or none.
     struct RequestBody {
+        is_form: bool,
+        parts: Vec<BodyPart>,
+    }
+
+    struct BodyPart {
+        /// The request's, if it isn't a form and doesn't have them itself.
+        headers: Vec<HttpHeader>,
         kind: BodyKind,
+        /// Text, base64 or a file's address.
         data: String,
+        /// If it's a blob.
+        blob: BlobSlice,
     }
 
     enum BodyKind {
-        None,
         Text,
         Base64,
+        Blob,
+        File,
     }
 
     /// What JavaScript wants the data of a response as.
@@ -491,6 +504,7 @@ mod ffi {
             self: &Requests,
             id: i32,
             request: HttpRequest,
+            blobs: &Blobs,
             response: UniquePtr<NetworkResponse>,
         );
         fn cancel(self: &Requests, id: i32);

@@ -9,10 +9,16 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use cxx::UniquePtr;
+use data_url::DataUrl;
 use encoding_rs::{Decoder, Encoding, UTF_8};
-use network::{Client, Error, Event, Request, Response, Sending};
+use network::{Body, Client, Error, Event, Request, Response, Sending};
+use url::Url;
 
-use crate::ffi::{BodyKind, HttpHeader, HttpRequest, NetworkResponse, RequestBody, ResponseKind};
+use crate::{
+    blobs::Blobs,
+    ffi::{BodyKind, BodyPart, HttpHeader, HttpRequest, NetworkResponse, ResponseKind},
+    form,
+};
 
 /// How often JavaScript is told how much of a file was downloaded.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -29,9 +35,15 @@ pub fn new_requests() -> Box<Requests> {
 }
 
 impl Requests {
-    pub fn send(&self, id: i32, request: HttpRequest, response: UniquePtr<NetworkResponse>) {
+    pub fn send(
+        &self,
+        id: i32,
+        request: HttpRequest,
+        blobs: &Blobs,
+        response: UniquePtr<NetworkResponse>,
+    ) {
         let mut receiver = Receiver::new(&request, response);
-        let request = match to_request(request) {
+        let request = match to_request(request, blobs) {
             Ok(request) => request,
             Err(error) => return receiver.receive(Event::Failed(error)),
         };
@@ -65,40 +77,42 @@ impl Drop for Requests {
     }
 }
 
-fn to_request(request: HttpRequest) -> Result<Request, Error> {
+fn to_request(request: HttpRequest, blobs: &Blobs) -> Result<Request, Error> {
     let mut headers: Vec<_> = request
         .headers
         .into_iter()
         .map(|header| (header.name, header.value))
         .collect();
-    let has_body = !matches!(request.method.as_str(), "GET" | "HEAD");
-    let body = match request.body {
-        RequestBody {
-            kind: BodyKind::Text,
-            data,
-        } if has_body => {
-            let is_typed = headers
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
-            if !is_typed {
-                let kind = "text/plain;charset=UTF-8";
-                headers.push(("content-type".to_owned(), kind.to_owned()));
+    let mut body = Body::default();
+    // Browsers don't send one with these either.
+    if !matches!(request.method.as_str(), "GET" | "HEAD") {
+        if request.body.is_form {
+            let boundary = form::set_boundary(&mut headers);
+            for part in request.body.parts {
+                body.push(form::before_part(&boundary, &part.headers));
+                add(&mut body, part, blobs)?;
+                body.push("\r\n");
             }
-            data.into_bytes()
+            body.push(form::end(&boundary));
+        } else {
+            for mut part in request.body.parts {
+                for HttpHeader { name, value } in mem::take(&mut part.headers) {
+                    if !headers
+                        .iter()
+                        .any(|(other, _)| other.eq_ignore_ascii_case(&name))
+                    {
+                        headers.push((name, value));
+                    }
+                }
+                add(&mut body, part, blobs)?;
+            }
         }
-        RequestBody {
-            kind: BodyKind::Base64,
-            data,
-        } if has_body => BASE64_STANDARD
-            .decode(data)
-            .map_err(|error| Error::Other(format!("the body isn't valid base64: {error}")))?,
-        _ => Vec::new(),
-    };
+    }
     Ok(Request {
         method: request.method,
         url: request.url,
         headers,
-        body: body.into(),
+        body,
         // JavaScript's zero means that there's none.
         timeout: (request.timeout_ms > 0.0)
             .then(|| Duration::from_millis(request.timeout_ms as u64)),
@@ -106,10 +120,46 @@ fn to_request(request: HttpRequest) -> Result<Request, Error> {
     })
 }
 
+fn add(body: &mut Body, part: BodyPart, blobs: &Blobs) -> Result<(), Error> {
+    match part.kind {
+        BodyKind::Base64 => {
+            let data = BASE64_STANDARD
+                .decode(part.data)
+                .map_err(|error| Error::Other(format!("the body isn't valid base64: {error}")))?;
+            body.push(data);
+        }
+        BodyKind::Blob => body.push(blobs.get(&part.blob).map_err(Error::Other)?),
+        BodyKind::File => add_file(body, &part.data)?,
+        _ => body.push(part.data),
+    }
+    Ok(())
+}
+
+fn add_file(body: &mut Body, address: &str) -> Result<(), Error> {
+    if let Ok(url) = DataUrl::process(address) {
+        let (data, _) = url
+            .decode_to_vec()
+            .map_err(|_| Error::Other("a `data:` address isn't valid base64".to_owned()))?;
+        body.push(data);
+        return Ok(());
+    }
+    let path = Url::parse(address)
+        .ok()
+        .filter(|url| url.scheme() == "file")
+        .and_then(|url| url.to_file_path().ok())
+        .ok_or_else(|| {
+            Error::Other(format!(
+                "can't send {address}: only `file:` and `data:` addresses work"
+            ))
+        })?;
+    body.push_file(path);
+    Ok(())
+}
+
 /// Turns what comes from the network into what JavaScript expects.
 struct Receiver {
     response: ResponseHandle,
-    body: Body,
+    body: Received,
     /// The response's MIME type, or empty.
     kind: String,
     reports_progress: bool,
@@ -123,7 +173,7 @@ struct ResponseHandle(UniquePtr<NetworkResponse>);
 // SAFETY: it passes everything on to JavaScript's thread.
 unsafe impl Send for ResponseHandle {}
 
-enum Body {
+enum Received {
     /// Text is decoded as it comes. This is what JavaScript doesn't have yet.
     Text {
         decoder: Decoder,
@@ -140,11 +190,11 @@ impl Receiver {
         Self {
             response: ResponseHandle(response),
             body: match request.response_kind {
-                ResponseKind::Text => Body::Text {
+                ResponseKind::Text => Received::Text {
                     decoder: UTF_8.new_decoder(),
                     text: String::new(),
                 },
-                kind => Body::Binary {
+                kind => Received::Binary {
                     bytes: Vec::new(),
                     is_blob: kind == ResponseKind::Blob,
                 },
@@ -163,13 +213,13 @@ impl Receiver {
             Event::Data(data) => {
                 self.loaded += data.len() as u64;
                 match &mut self.body {
-                    Body::Text { decoder, text } => {
+                    Received::Text { decoder, text } => {
                         decode(decoder, &data, text, false);
                         if self.reports_progress {
                             self.send_part();
                         }
                     }
-                    Body::Binary { bytes, .. } => {
+                    Received::Binary { bytes, .. } => {
                         bytes.extend_from_slice(&data);
                         if self.reports_progress && self.reported.elapsed() >= PROGRESS_INTERVAL {
                             self.report_progress();
@@ -194,7 +244,7 @@ impl Receiver {
             .find(|(name, _)| name == "content-type")
             .map(|(_, value)| value.clone())
             .unwrap_or_default();
-        if let Body::Text { decoder, .. } = &mut self.body {
+        if let Received::Text { decoder, .. } = &mut self.body {
             *decoder = encoding(&self.kind).new_decoder();
         }
         let headers = join_repeated(response.headers);
@@ -204,7 +254,7 @@ impl Receiver {
 
     fn finish(&mut self) {
         match &mut self.body {
-            Body::Text { decoder, text } => {
+            Received::Text { decoder, text } => {
                 // A character can be cut off at the end.
                 decode(decoder, &[], text, true);
                 if !self.reports_progress {
@@ -214,7 +264,7 @@ impl Receiver {
                     self.send_part();
                 }
             }
-            Body::Binary { bytes, is_blob } => {
+            Received::Binary { bytes, is_blob } => {
                 let bytes = mem::take(bytes);
                 let is_blob = *is_blob;
                 if self.reports_progress {
@@ -232,7 +282,7 @@ impl Receiver {
     }
 
     fn send_part(&mut self) {
-        let Body::Text { text, .. } = &mut self.body else {
+        let Received::Text { text, .. } = &mut self.body else {
             return;
         };
         let text = mem::take(text);

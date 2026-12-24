@@ -37,19 +37,6 @@ jsi::Object makeCollector(jsi::Runtime& runtime, const SharedBlobs& blobs, rust:
   return collector;
 }
 
-rust::String getString(jsi::Runtime& runtime, const jsi::Object& object, const char* name) {
-  auto value = object.getProperty(runtime, name);
-  return value.isString() ? toRust(value.getString(runtime).utf8(runtime)) : rust::String();
-}
-
-BlobSlice toSlice(jsi::Runtime& runtime, const jsi::Object& blob) {
-  return {
-      .id = getString(runtime, blob, "blobId"),
-      .offset = blob.getProperty(runtime, "offset").asNumber(),
-      .size = blob.getProperty(runtime, "size").asNumber(),
-  };
-}
-
 class BlobModule final : public react::NativeBlobModuleCxxSpec<BlobModule> {
  public:
   BlobModule(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
@@ -145,6 +132,14 @@ class FileReader final : public react::NativeFileReaderModuleCxxSpec<FileReader>
 };
 
 } // namespace
+
+BlobSlice toSlice(jsi::Runtime& runtime, const jsi::Object& blob) {
+  return {
+      .id = getString(runtime, blob, "blobId"),
+      .offset = blob.getProperty(runtime, "offset").asNumber(),
+      .size = blob.getProperty(runtime, "size").asNumber(),
+  };
+}
 
 jsi::Object storeBlob(
     jsi::Runtime& runtime,

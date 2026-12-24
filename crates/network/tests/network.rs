@@ -1,8 +1,10 @@
 //! Sends requests to servers on this computer.
 
 use std::{
+    fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, RecvTimeoutError, channel},
@@ -11,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use network::{Client, Error, Event, Request, Response, Sending};
+use network::{Body, Client, Error, Event, Request, Response, Sending};
 use rustls::{
     ServerConfig, ServerConnection, StreamOwned,
     crypto::aws_lc_rs::default_provider,
@@ -62,7 +64,8 @@ fn read_request(connection: &TcpStream) -> String {
         }
     }
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).unwrap();
+    // The client can leave before it has sent everything.
+    let _ = reader.read_exact(&mut body);
     request + &String::from_utf8(body).unwrap()
 }
 
@@ -357,4 +360,182 @@ fn refuses_certificates_nobody_trusts() {
     let error = fetch(&Client::default(), request).unwrap_err().to_string();
     assert!(error.contains("certificate"), "{error}");
     assert!(!matches!(server.join().unwrap(), Ok(1..)));
+}
+
+/// Makes a file for a test, and returns its path.
+fn file(name: &str, content: &[u8]) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::write(&path, content).unwrap();
+    path
+}
+
+fn post(url: impl Into<String>, body: impl Into<Body>) -> Request {
+    Request {
+        method: "POST".to_owned(),
+        body: body.into(),
+        ..Request::get(url)
+    }
+}
+
+#[test]
+fn sends_files() {
+    let server = serve(|request, connection| write(connection, "200 OK", request.as_bytes()));
+    let mut body = Body::from("<");
+    // Longer than what's read at once.
+    let long = "0123456789".repeat(20_000);
+    body.push_file(file("long.txt", long.as_bytes()));
+    body.push_file(file("empty.txt", b""));
+    body.push(">");
+    let client = Client::default();
+    let received = text(&client, post(&*server, body));
+    assert!(
+        received.contains("\r\ncontent-length: 200002\r\n"),
+        "{received}"
+    );
+    assert!(received.ends_with(&format!("\r\n\r\n<{long}>")));
+
+    let mut body = Body::default();
+    body.push_file(file("empty.txt", b""));
+    let received = text(&client, post(&*server, body));
+    assert!(received.contains("\r\ncontent-length: 0\r\n"), "{received}");
+
+    let directory = env!("CARGO_TARGET_TMPDIR");
+    for (path, reason) in [
+        (format!("{directory}/missing.txt"), "No such file"),
+        (directory.to_owned(), "it isn't a file"),
+    ] {
+        let mut body = Body::default();
+        body.push_file(&path);
+        let error = fetch(&client, post(&*server, body))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&path) && error.contains(reason), "{error}");
+    }
+}
+
+/// How much memory this process has had at most.
+#[cfg(target_os = "linux")]
+fn peak_memory() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|line| line.starts_with("VmHWM:"));
+    let kilobytes = line.unwrap().split_whitespace().nth(1).unwrap();
+    kilobytes.parse::<u64>().unwrap() * 1024
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn keeps_large_files_out_of_memory() {
+    const SIZE: u64 = 500_000_000;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut buffer = vec![0; 100_000];
+        let mut received = 0;
+        while received < SIZE {
+            received += connection.read(&mut buffer).unwrap() as u64;
+        }
+        write(connection, "200 OK", b"");
+    });
+    // It takes no space on the disk.
+    let path = file("large", b"");
+    fs::File::create(&path).unwrap().set_len(SIZE).unwrap();
+    let mut body = Body::default();
+    body.push_file(&path);
+    fetch(&Client::default(), post(format!("http://{address}"), body)).unwrap();
+    server.join().unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(peak_memory() < SIZE / 4, "{}", peak_memory());
+}
+
+#[test]
+fn stops_uploads_when_cancelled() {
+    // More than the system keeps for a slow server.
+    const SIZE: usize = 100_000_000;
+    let (started, has_started) = channel();
+    let (cancelled, is_cancelled) = channel();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        connection.read_exact(&mut [0; 1000]).unwrap();
+        started.send(()).unwrap();
+        is_cancelled.recv_timeout(LONG).unwrap();
+        // It ends with an error if the client didn't say goodbye.
+        let mut rest = Vec::new();
+        let _ = connection.read_to_end(&mut rest);
+        rest.len()
+    });
+    let client = Client::default();
+    let (sending, events) = send(&client, post(format!("http://{address}"), vec![0; SIZE]));
+    has_started.recv_timeout(LONG).unwrap();
+    drop(sending);
+    assert_eq!(
+        events.recv_timeout(LONG),
+        Err(RecvTimeoutError::Disconnected)
+    );
+    cancelled.send(()).unwrap();
+    assert!(server.join().unwrap() < SIZE);
+}
+
+#[test]
+fn sends_bodies_again_after_redirects() {
+    let echo = |request: &str, connection: TcpStream| {
+        write(connection, "200 OK", request.as_bytes());
+    };
+    let other = serve(echo);
+    let server = serve(move |request, connection| {
+        let status = match request.split(' ').nth(1).unwrap() {
+            "/same" => "307 Temporary Redirect\r\nLocation: /end".to_owned(),
+            "/other" => format!("308 Permanent Redirect\r\nLocation: {other}/end"),
+            "/moved" => "302 Found\r\nLocation: /end".to_owned(),
+            "/get" => "303 See Other\r\nLocation: /end".to_owned(),
+            "/loop" => "307 Temporary Redirect\r\nLocation: /loop".to_owned(),
+            _ => return echo(request, connection),
+        };
+        write(connection, &status, b"");
+    });
+    let client = Client::default();
+    let request = |path: &str| {
+        let mut body = Body::from("a ");
+        body.push_file(file(&format!("redirected-{}", &path[1..]), b"file"));
+        Request {
+            headers: vec![
+                ("Authorization".to_owned(), "secret".to_owned()),
+                ("X-Name".to_owned(), "value".to_owned()),
+            ],
+            ..post(format!("{server}{path}"), body)
+        }
+    };
+
+    let received = text(&client, request("/same"));
+    assert!(received.starts_with("POST /end "), "{received}");
+    assert!(received.contains("secret"), "{received}");
+    assert!(received.ends_with("\r\n\r\na file"), "{received}");
+
+    let received = text(&client, request("/other"));
+    assert!(received.starts_with("POST /end "), "{received}");
+    assert!(received.contains("x-name: value"), "{received}");
+    assert!(!received.contains("secret"), "{received}");
+    assert!(received.ends_with("\r\n\r\na file"), "{received}");
+
+    // Only `POST` becomes `GET` here.
+    let received = text(
+        &client,
+        Request {
+            method: "PUT".to_owned(),
+            ..request("/moved")
+        },
+    );
+    assert!(received.starts_with("PUT /end "), "{received}");
+    assert!(received.ends_with("\r\n\r\na file"), "{received}");
+    let received = text(&client, request("/moved"));
+    assert!(received.starts_with("GET /end "), "{received}");
+
+    let received = text(&client, request("/get"));
+    assert!(received.starts_with("GET /end "), "{received}");
+    assert!(received.ends_with("\r\n\r\n"), "{received}");
+
+    let error = fetch(&client, request("/loop")).unwrap_err().to_string();
+    assert!(error.contains("too many redirects"), "{error}");
 }

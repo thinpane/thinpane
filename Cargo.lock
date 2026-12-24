@@ -2019,6 +2019,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "flate2",
+ "http-body",
  "rcgen",
  "reqwest",
  "rustls",
@@ -3024,14 +3025,17 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "bytes",
  "cmake",
  "cxx",
  "cxx-build",
+ "data-url",
  "encoding_rs",
  "network",
  "peniko",
  "test-bundle",
  "text",
+ "url",
 ]
 
 [[package]]
