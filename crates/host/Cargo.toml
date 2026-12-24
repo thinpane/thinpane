@@ -10,7 +10,9 @@ publish.workspace = true
 anyrender = "0.16.0"
 anyrender_skia = "0.14.0"
 bytes = "1"
+cache = { path = "../cache" }
 data-url = "0.3.2"
+dirs = "7.0.0"
 images = { path = "../images" }
 kurbo = "0.13.1"
 network = { path = "../network" }

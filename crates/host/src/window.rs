@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
+use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{DragPhase, Offset, Runtime, Touch, WindowMetrics};
@@ -15,6 +16,7 @@ use winit::{
 };
 
 use crate::{
+    App,
     delegate::{HostDelegate, Wake},
     downloads::Progress,
     image::ImageEvent,
@@ -26,13 +28,15 @@ use crate::{
 /// How far one click of a mouse wheel scrolls, in logical pixels.
 const WHEEL_STEP: f64 = 50.0;
 
-pub fn run(title: &str, app: &str, script: &[u8], url: &str) -> Result<(), EventLoopError> {
+/// How much space images from the web can take on disk.
+const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+
+pub fn run(app: &App, script: &[u8], url: &str) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    event_loop.run_app(&mut App {
-        title,
+    event_loop.run_app(&mut Host {
         app,
         script,
         url,
@@ -41,9 +45,8 @@ pub fn run(title: &str, app: &str, script: &[u8], url: &str) -> Result<(), Event
     })
 }
 
-struct App<'a> {
-    title: &'a str,
-    app: &'a str,
+struct Host<'a> {
+    app: &'a App<'a>,
     script: &'a [u8],
     url: &'a str,
     proxy: EventLoopProxy<Wake>,
@@ -62,10 +65,10 @@ struct OpenWindow {
     window: Arc<Window>,
 }
 
-impl App<'_> {
+impl Host<'_> {
     fn open(&self, event_loop: &ActiveEventLoop) -> OpenWindow {
         let window = event_loop
-            .create_window(Window::default_attributes().with_title(self.title))
+            .create_window(Window::default_attributes().with_title(self.app.title))
             .expect("failed to create a window");
         let window = Arc::new(window);
 
@@ -80,7 +83,7 @@ impl App<'_> {
             metrics,
         );
         runtime.load_script(self.script, self.url);
-        runtime.start_app(self.app);
+        runtime.start_app(self.app.component);
 
         let size = window.inner_size();
         let mut renderer = SkiaWindowRenderer::new();
@@ -90,11 +93,16 @@ impl App<'_> {
         window.request_redraw();
         let proxy = self.proxy.clone();
         let blobs = runtime.blobs().clone();
+        // Without a place for it, everything is downloaded each time.
+        let cache = dirs::cache_dir().map(|folder| {
+            let folder = folder.join(self.app.id).join("images");
+            Cache::new(folder, MAX_CACHE_BYTES)
+        });
         OpenWindow {
             runtime,
             metrics,
             tree: ViewTree::new(),
-            images: ImageLoader::new(client, blobs, move |change| {
+            images: ImageLoader::new(client, blobs, cache, move |change| {
                 let wake = match change {
                     Change::Progress => Wake::ImageProgress,
                     Change::Done => Wake::Frame,
@@ -225,7 +233,7 @@ fn metrics(window: &Window) -> WindowMetrics {
     }
 }
 
-impl ApplicationHandler<Wake> for App<'_> {
+impl ApplicationHandler<Wake> for Host<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_none() {
             self.open = Some(self.open(event_loop));

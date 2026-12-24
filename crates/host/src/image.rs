@@ -486,7 +486,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), Blobs::default(), move |_| {
+        let loader = ImageLoader::new(Arc::default(), Blobs::default(), None, move |_| {
             let _ = sender.send(());
         });
         (loader, loaded)

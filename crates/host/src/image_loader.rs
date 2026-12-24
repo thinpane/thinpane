@@ -5,6 +5,8 @@ use std::{
     sync::{Arc, OnceLock, Weak},
 };
 
+use bytes::Bytes;
+use cache::Cache;
 use data_url::DataUrl;
 use network::Client;
 use peniko::ImageData;
@@ -19,6 +21,9 @@ use crate::{
 
 /// Larger files aren't pictures, and would only fill the memory.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Decoding takes a lot of memory, so only this many images are read at once.
+const DECODERS: usize = 2;
 
 /// An image to show in a certain way.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -98,14 +103,15 @@ impl ImageLoader {
     pub fn new(
         client: Arc<Client>,
         blobs: Blobs,
+        cache: Option<Cache>,
         on_change: impl Fn(Change) + Send + Sync + 'static,
     ) -> Self {
         let on_change = Arc::new(on_change);
         let on_progress = on_change.clone();
         Self {
             images: HashMap::new(),
-            downloads: Downloads::new(client, blobs, move || on_progress(Change::Progress)),
-            workers: Arc::default(),
+            downloads: Downloads::new(client, blobs, cache, move || on_progress(Change::Progress)),
+            workers: Arc::new(Workers::new("images", DECODERS)),
             on_change,
         }
     }
@@ -125,11 +131,11 @@ impl ImageLoader {
         self.images.insert(request, Arc::downgrade(&image));
         let waiting = Arc::downgrade(&image);
         let on_change = self.on_change.clone();
-        self.run_with_file(image.download.as_ref(), move || {
+        self.run_with_file(image.download.as_ref(), move |file| {
             // Maybe no view needs it any more.
             if let Some(image) = waiting.upgrade() {
                 // Nobody else sets it.
-                let _ = image.result.set(load(&image));
+                let _ = image.result.set(load(&image.request, file));
                 // From here on only the views keep it.
                 drop(image);
                 on_change(Change::Done);
@@ -148,9 +154,10 @@ impl ImageLoader {
         let source = Arc::new(source);
         let download = self.downloads.get(&source);
         // The job keeps the download going.
-        let file = download.clone();
-        self.run_with_file(download.as_ref(), move || {
-            let size = with_file(&source.uri, file.as_deref(), |file| {
+        let kept = download.clone();
+        self.run_with_file(download.as_ref(), move |file| {
+            drop(kept);
+            let size = with_file(&source.uri, file, |file| {
                 let image = images::Image::open(file).map_err(|error| error.to_string())?;
                 Ok((image.width(), image.height()))
             });
@@ -158,32 +165,34 @@ impl ImageLoader {
         });
     }
 
-    /// Runs a job on a worker. They don't wait for downloads.
-    fn run_with_file(&self, download: Option<&Arc<Download>>, job: impl FnOnce() + Send + 'static) {
+    /// Runs a job on a worker, with the file if it's downloaded. They don't wait for
+    /// that.
+    fn run_with_file(
+        &self,
+        download: Option<&Arc<Download>>,
+        job: impl FnOnce(Option<Result<Bytes, Failure>>) + Send + 'static,
+    ) {
         let Some(download) = download else {
-            return self.workers.run(job);
+            return self.workers.run(move || job(None));
         };
         let workers = self.workers.clone();
-        download.then(move || workers.run(job));
+        download.then(move |file| workers.run(move || job(Some(file))));
     }
 }
 
-fn load(image: &Loading) -> Result<Picture, Failure> {
-    let request = &image.request;
-    with_file(&request.source.uri, image.download.as_deref(), |file| {
-        decode(file, request)
-    })
+fn load(request: &Request, file: Option<Result<Bytes, Failure>>) -> Result<Picture, Failure> {
+    with_file(&request.source.uri, file, |file| decode(file, request))
 }
 
 /// Uses a file that was downloaded, or reads it.
 fn with_file<T>(
     uri: &str,
-    download: Option<&Download>,
+    file: Option<Result<Bytes, Failure>>,
     run: impl FnOnce(&[u8]) -> Result<T, String>,
 ) -> Result<T, Failure> {
-    let result = match download.and_then(Download::result) {
-        Some(Ok(file)) => run(file).map_err(Failure::from),
-        Some(Err(failure)) => Err(failure.clone()),
+    let result = match file {
+        Some(Ok(file)) => run(&file).map_err(Failure::from),
+        Some(Err(failure)) => Err(failure),
         None => read(uri).and_then(|file| run(&file)).map_err(Failure::from),
     };
     result.map_err(|failure| Failure {
@@ -294,7 +303,7 @@ mod tests {
 
     fn loader() -> (ImageLoader, Receiver<()>) {
         let (sender, loaded) = channel();
-        let loader = ImageLoader::new(Arc::default(), Blobs::default(), move |change| {
+        let loader = ImageLoader::new(Arc::default(), Blobs::default(), None, move |change| {
             if change == Change::Done {
                 let _ = sender.send(());
             }

@@ -2,10 +2,17 @@
 
 use std::{env, error::Error, path::Path};
 
+use host::App;
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let (Some(bundle), Some(app)) = (args.next(), args.next()) else {
         return Err("pass the path of the bundle and the name of the app".into());
     };
-    host::run(&app, &app, Path::new(&bundle))
+    host::run(&App {
+        id: "org.thinpane.window-tests",
+        title: &app,
+        component: &app,
+        bundle: Path::new(&bundle),
+    })
 }

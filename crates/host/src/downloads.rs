@@ -3,16 +3,20 @@
 use std::{
     collections::{HashMap, VecDeque},
     mem,
-    sync::{Arc, Mutex, OnceLock, Weak},
-    time::{Duration, Instant},
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant, SystemTime},
 };
 
 use bytes::Bytes;
+use cache::{Cache, Found, Key};
 use network::{Client, Event, Request, Sending};
 use runtime::{Blobs, ImageSource};
 use url::Url;
 
-use crate::image_loader::{Failure, MAX_FILE_BYTES};
+use crate::{
+    image_loader::{Failure, MAX_FILE_BYTES},
+    workers::Workers,
+};
 
 /// How many images a server is asked for at once, like in browsers.
 const MAX_PER_SERVER: usize = 6;
@@ -20,23 +24,26 @@ const MAX_PER_SERVER: usize = 6;
 /// How often the app is told how much was downloaded.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
-type Job = Box<dyn FnOnce() + Send>;
+type Job = Box<dyn FnOnce(Result<Bytes, Failure>) + Send>;
 
 /// Shares downloads between those who need the same file.
 pub struct Downloads {
     files: HashMap<Arc<ImageSource>, Weak<Download>>,
     blobs: Blobs,
-    queues: Arc<Queues>,
+    shared: Arc<Shared>,
 }
 
-/// A file from the web or a blob. It stays in memory as long as this does, and
-/// isn't downloaded any further once it's gone.
+/// A file from the web or a blob. It's only in memory if it isn't on disk, and only
+/// as long as this is. It isn't downloaded any further once this is gone.
 pub struct Download {
     source: Arc<ImageSource>,
+    /// Empty for a blob.
+    server: String,
+    /// Nothing if it's never on disk.
+    key: Option<Key>,
+    shared: Arc<Shared>,
     progress: Mutex<Option<Progress>>,
-    result: OnceLock<Result<Bytes, Failure>>,
-    /// Empty once there's a result.
-    unfinished: Mutex<Unfinished>,
+    state: Mutex<State>,
 }
 
 /// How many bytes there are of a file whose size is known.
@@ -46,15 +53,26 @@ pub struct Progress {
     pub total: u64,
 }
 
+enum State {
+    Unfinished(Unfinished),
+    InMemory(Result<Bytes, Failure>),
+    OnDisk,
+}
+
 #[derive(Default)]
 struct Unfinished {
-    /// Nothing while it waits for its turn.
+    /// Nothing while it's looked for on disk, or waits for its turn.
     running: Option<(Sending, Turn)>,
+    /// On disk, but the server has to say whether it's still the same.
+    expired: Option<Found>,
     waiting: Vec<Job>,
 }
 
-struct Queues {
+struct Shared {
     client: Arc<Client>,
+    cache: Option<Arc<Cache>>,
+    /// One thread uses the disk, so that nothing else waits for it.
+    disk: Workers,
     on_progress: Box<dyn Fn() + Send + Sync>,
     /// Those that are busy.
     by_server: Mutex<HashMap<String, Queue>>,
@@ -68,7 +86,7 @@ struct Queue {
 
 /// The right to download from a server. The next one gets it once this is gone.
 struct Turn {
-    queues: Arc<Queues>,
+    shared: Arc<Shared>,
     server: String,
 }
 
@@ -78,21 +96,24 @@ impl Downloads {
     pub fn new(
         client: Arc<Client>,
         blobs: Blobs,
+        cache: Option<Cache>,
         on_progress: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
             files: HashMap::new(),
             blobs,
-            queues: Arc::new(Queues {
+            shared: Arc::new(Shared {
                 client,
+                cache: cache.map(Arc::new),
+                disk: Workers::new("cache", 1),
                 on_progress: Box::new(on_progress),
                 by_server: Mutex::default(),
             }),
         }
     }
 
-    /// Starts to download an image. A blob is there at once. Returns nothing if it's
-    /// neither.
+    /// Starts to download an image, unless it's on disk. A blob is there at once.
+    /// Returns nothing if it's neither.
     pub fn get(&mut self, source: &Arc<ImageSource>) -> Option<Arc<Download>> {
         let is_blob = source.uri.starts_with("blob:");
         let server = server(&source.uri);
@@ -105,17 +126,23 @@ impl Downloads {
             return Some(download);
         }
         self.files.retain(|_, file| file.strong_count() > 0);
+        let state = if is_blob {
+            // The app can let go of the blob from here on.
+            State::InMemory(self.blobs.open(&source.uri).map_err(Failure::from))
+        } else {
+            State::Unfinished(Unfinished::default())
+        };
         let download = Arc::new(Download {
             source: source.clone(),
+            server: server.unwrap_or_default(),
+            key: key(source),
+            shared: self.shared.clone(),
             progress: Mutex::default(),
-            result: OnceLock::new(),
-            unfinished: Mutex::default(),
+            state: Mutex::new(state),
         });
         self.files.insert(source.clone(), Arc::downgrade(&download));
-        match server {
-            Some(server) => self.queues.add(server, &download),
-            // The app can let go of the blob from here on.
-            None => download.finish(self.blobs.open(&source.uri).map_err(Failure::from)),
+        if !is_blob {
+            download.look_up(false);
         }
         Some(download)
     }
@@ -134,8 +161,25 @@ fn server(uri: &str) -> Option<String> {
     Some(Url::parse(uri).ok()?.origin().ascii_serialization())
 }
 
-impl Queues {
-    fn add(self: &Arc<Self>, server: String, download: &Arc<Download>) {
+/// What to look for on disk. Only plain requests can be there.
+fn key(source: &ImageSource) -> Option<Key> {
+    let is_plain = matches!(source.method.as_str(), "" | "GET") && source.body.is_empty();
+    let is_web = server(&source.uri).is_some();
+    (is_plain && is_web).then(|| Key::new(&source.uri, &headers(source)))?
+}
+
+fn headers(source: &ImageSource) -> Vec<(String, String)> {
+    source
+        .headers
+        .iter()
+        .map(|header| (header.name.clone(), header.value.clone()))
+        .collect()
+}
+
+impl Shared {
+    /// Starts to download a file, or lets it wait for its turn.
+    fn add(self: &Arc<Self>, download: &Arc<Download>) {
+        let server = &download.server;
         {
             let mut queues = self.by_server.lock().unwrap();
             let queue = queues.entry(server.clone()).or_default();
@@ -146,8 +190,8 @@ impl Queues {
             queue.running += 1;
         }
         download.start(Turn {
-            queues: self.clone(),
-            server,
+            shared: self.clone(),
+            server: server.clone(),
         });
     }
 
@@ -171,9 +215,9 @@ impl Queues {
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        if let Some(download) = self.queues.next(&self.server) {
+        if let Some(download) = self.shared.next(&self.server) {
             download.start(Self {
-                queues: self.queues.clone(),
+                shared: self.shared.clone(),
                 server: mem::take(&mut self.server),
             });
         }
@@ -181,38 +225,74 @@ impl Drop for Turn {
 }
 
 impl Download {
-    /// Nothing until it's done.
-    pub fn result(&self) -> Option<&Result<Bytes, Failure>> {
-        self.result.get()
-    }
-
     /// Nothing before it starts, or if the server doesn't say how much there is.
     pub fn progress(&self) -> Option<Progress> {
         *self.progress.lock().unwrap()
     }
 
     fn has_failed(&self) -> bool {
-        self.result().is_some_and(Result::is_err)
+        matches!(*self.state.lock().unwrap(), State::InMemory(Err(_)))
     }
 
-    /// Runs a job once there's a result, maybe on another thread.
-    pub fn then(&self, job: impl FnOnce() + Send + 'static) {
-        let mut unfinished = self.unfinished.lock().unwrap();
-        if self.result().is_none() {
-            unfinished.waiting.push(Box::new(job));
-            return;
+    /// Runs a job with the file, or why there's none, maybe on another thread.
+    pub fn then(self: &Arc<Self>, job: impl FnOnce(Result<Bytes, Failure>) + Send + 'static) {
+        let mut state = self.state.lock().unwrap();
+        match &mut *state {
+            State::Unfinished(unfinished) => unfinished.waiting.push(Box::new(job)),
+            State::InMemory(result) => {
+                let result = result.clone();
+                drop(state);
+                job(result);
+            }
+            State::OnDisk => {
+                *state = State::Unfinished(Unfinished {
+                    waiting: vec![Box::new(job)],
+                    ..Unfinished::default()
+                });
+                drop(state);
+                // It was good enough to be shown, and still is.
+                self.look_up(true);
+            }
         }
-        drop(unfinished);
-        job();
+    }
+
+    /// Looks for the file on disk before it's downloaded.
+    fn look_up(self: &Arc<Self>, accepts_expired: bool) {
+        let (Some(cache), Some(key)) = (&self.shared.cache, &self.key) else {
+            return self.shared.add(self);
+        };
+        let (cache, key) = (cache.clone(), key.clone());
+        let download = Arc::downgrade(self);
+        self.shared.disk.run(move || {
+            // Maybe nobody needs it any more.
+            let Some(download) = download.upgrade() else {
+                return;
+            };
+            match cache.find(&key, SystemTime::now()) {
+                Some(found) if found.is_fresh || accepts_expired => {
+                    download.finish(Ok(found.file), true);
+                }
+                found => {
+                    if let State::Unfinished(state) = &mut *download.state.lock().unwrap() {
+                        state.expired = found.filter(|found| !found.validators.is_empty());
+                    }
+                    download.shared.add(&download);
+                }
+            }
+        });
     }
 
     fn start(self: &Arc<Self>, turn: Turn) {
         // It can finish before `running` is set, and waits for that.
-        let mut unfinished = self.unfinished.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        let State::Unfinished(unfinished) = &mut *state else {
+            unreachable!("nothing else finishes it");
+        };
+        let expired = unfinished.expired.take();
+        let request = self.request(expired.as_ref());
+        let mut receiver = Receiver::new(&request.url, expired);
         let download = Arc::downgrade(self);
-        let queues = turn.queues.clone();
-        let mut receiver = Receiver::new();
-        let sending = turn.queues.client.send(self.request(), move |event| {
+        let sending = turn.shared.client.send(request, move |event| {
             let received = receiver.receive(event);
             let Some(download) = download.upgrade() else {
                 return;
@@ -221,79 +301,143 @@ impl Download {
                 Received::Nothing => {}
                 Received::Part(progress) => {
                     *download.progress.lock().unwrap() = Some(progress);
-                    (queues.on_progress)();
+                    (download.shared.on_progress)();
                 }
-                Received::All(result) => download.finish(result),
+                Received::Failed(failure) => download.finish(Err(failure), false),
+                Received::All(file, answer) => {
+                    download.finish(Ok(file.clone()), false);
+                    if let Some(answer) = answer {
+                        download.store(file, answer);
+                    }
+                }
             }
         });
         unfinished.running = Some((sending, turn));
     }
 
-    fn request(&self) -> Request {
+    fn request(&self, expired: Option<&Found>) -> Request {
         let source = &*self.source;
         let mut request = Request::get(source.uri.as_str());
         if !source.method.is_empty() {
             request.method.clone_from(&source.method);
         }
-        request.headers = source
-            .headers
-            .iter()
-            .map(|header| (header.name.clone(), header.value.clone()))
-            .collect();
+        request.headers = headers(source);
+        if let Some(expired) = expired {
+            request.headers.extend_from_slice(&expired.validators);
+        }
         request.body = source.body.clone().into();
         request
     }
 
-    fn finish(&self, result: Result<Bytes, Failure>) {
-        let mut unfinished = self.unfinished.lock().unwrap();
+    fn finish(&self, result: Result<Bytes, Failure>, is_on_disk: bool) {
+        let mut state = self.state.lock().unwrap();
         // What still arrives of a file that failed doesn't matter.
-        if self.result.set(result).is_err() {
+        if !matches!(*state, State::Unfinished(_)) {
             return;
         }
-        let Unfinished { running, waiting } = mem::take(&mut *unfinished);
-        drop(unfinished);
+        let finished = if is_on_disk {
+            State::OnDisk
+        } else {
+            State::InMemory(result.clone())
+        };
+        let State::Unfinished(Unfinished {
+            running, waiting, ..
+        }) = mem::replace(&mut *state, finished)
+        else {
+            return;
+        };
+        drop(state);
         // The next one can start while this one is decoded.
         drop(running);
         for job in waiting {
-            job();
+            job(result.clone());
         }
+    }
+
+    /// Puts it on disk if that's allowed, and then lets go of what's in memory.
+    fn store(self: &Arc<Self>, file: Bytes, answer: Answer) {
+        let (Some(cache), Some(key)) = (&self.shared.cache, &self.key) else {
+            return;
+        };
+        let (cache, key) = (cache.clone(), key.clone());
+        let download = Arc::downgrade(self);
+        self.shared.disk.run(move || {
+            let is_on_disk = match &answer.expired {
+                Some(expired) => {
+                    cache.renew(&key, expired, &answer.headers, answer.time);
+                    true
+                }
+                None => cache.store(&key, &answer.headers, &file, answer.time),
+            };
+            if is_on_disk && let Some(download) = download.upgrade() {
+                let mut state = download.state.lock().unwrap();
+                if matches!(*state, State::InMemory(Ok(_))) {
+                    *state = State::OnDisk;
+                }
+            }
+        });
     }
 }
 
 /// Collects a file.
 struct Receiver {
+    url: String,
     file: Vec<u8>,
     total: Option<u64>,
     reported: Instant,
+    expired: Option<Found>,
+    answer: Option<Answer>,
+}
+
+/// What a server said about a file that can be on disk.
+struct Answer {
+    headers: Vec<(String, String)>,
+    time: SystemTime,
+    /// The file that's on disk, if it's still the same.
+    expired: Option<Found>,
 }
 
 enum Received {
     Nothing,
     /// It's time to tell the app.
     Part(Progress),
-    /// The file, or why there's none.
-    All(Result<Bytes, Failure>),
+    All(Bytes, Option<Answer>),
+    Failed(Failure),
 }
 
 impl Receiver {
-    fn new() -> Self {
+    fn new(url: &str, expired: Option<Found>) -> Self {
         Self {
+            url: url.to_owned(),
             file: Vec::new(),
             total: None,
             reported: Instant::now(),
+            expired,
+            answer: None,
         }
     }
 
     fn receive(&mut self, event: Event) -> Received {
         match event {
             Event::Sent { .. } => Received::Nothing,
-            Event::Response(response) if !(200..300).contains(&response.status) => {
-                Received::All(Err(Failure {
-                    reason: format!("the server answered with {}", response.status),
-                    status: response.status,
-                }))
-            }
             Event::Response(response) => {
+                let expired = self.expired.take().filter(|_| response.status == 304);
+                if !(200..300).contains(&response.status) && expired.is_none() {
+                    return Received::Failed(Failure {
+                        reason: format!("the server answered with {}", response.status),
+                        status: response.status,
+                    });
+                }
+                // The headers are about where a redirect led, and the redirect
+                // itself can change at any time.
+                let is_about_it = response.status == 200 && is_same(&self.url, &response.url);
+                if is_about_it || expired.is_some() {
+                    self.answer = Some(Answer {
+                        headers: response.headers,
+                        time: SystemTime::now(),
+                        expired,
+                    });
+                }
                 self.total = response.length;
                 self.reported = Instant::now();
                 limit(response.length.unwrap_or(0))
@@ -312,17 +456,34 @@ impl Receiver {
                 }
             }
             Event::Done => {
-                self.file.shrink_to_fit();
-                Received::All(Ok(mem::take(&mut self.file).into()))
+                let answer = self.answer.take();
+                let expired = answer.as_ref().and_then(|answer| answer.expired.as_ref());
+                let file = if let Some(expired) = expired {
+                    expired.file.clone()
+                } else {
+                    self.file.shrink_to_fit();
+                    mem::take(&mut self.file).into()
+                };
+                Received::All(file, answer)
             }
-            Event::Failed(error) => Received::All(Err(error.to_string().into())),
+            Event::Failed(error) => Received::Failed(error.to_string().into()),
         }
     }
 }
 
+/// Whether two addresses are the same for a server.
+fn is_same(first: &str, second: &str) -> bool {
+    let parse = |url| {
+        let mut url = Url::parse(url).ok()?;
+        url.set_fragment(None);
+        Some(url)
+    };
+    parse(first) == parse(second)
+}
+
 fn limit(bytes: u64) -> Received {
     if bytes > MAX_FILE_BYTES {
-        return Received::All(Err("the file is too large".into()));
+        return Received::Failed("the file is too large".into());
     }
     Received::Nothing
 }
@@ -330,8 +491,10 @@ fn limit(bytes: u64) -> Received {
 #[cfg(test)]
 mod tests {
     use std::{
+        fs,
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
+        path::Path,
         sync::mpsc::{self, Sender, channel},
         thread,
         time::Duration,
@@ -399,14 +562,13 @@ mod tests {
     }
 
     fn downloads() -> Downloads {
-        Downloads::new(Arc::default(), Blobs::default(), || {})
+        Downloads::new(Arc::default(), Blobs::default(), None, || {})
     }
 
     fn wait(download: &Arc<Download>) -> Result<Bytes, Failure> {
         let (sender, done) = channel();
-        download.then(move || sender.send(()).unwrap());
-        done.recv_timeout(LONG).unwrap();
-        download.result().unwrap().clone()
+        download.then(move |result| sender.send(result).unwrap());
+        done.recv_timeout(LONG).unwrap()
     }
 
     #[test]
@@ -437,7 +599,7 @@ mod tests {
     fn reports_progress() {
         let (server, asked) = serve();
         let (sender, progressed) = channel();
-        let mut downloads = Downloads::new(Arc::default(), Blobs::default(), move || {
+        let mut downloads = Downloads::new(Arc::default(), Blobs::default(), None, move || {
             sender.send(()).unwrap()
         });
         let download = downloads.get(&source(server.clone())).unwrap();
@@ -574,10 +736,83 @@ mod tests {
     }
 
     #[test]
+    fn keeps_files_on_disk() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/downloads");
+        let _ = fs::remove_dir_all(&folder);
+        let new = || {
+            let cache = Cache::new(folder.clone(), 1_000_000);
+            Downloads::new(Arc::default(), Blobs::default(), Some(cache), || {})
+        };
+        // Once it's on disk, it isn't in memory any more.
+        let wait_for_disk = |download: &Arc<Download>| {
+            let start = Instant::now();
+            while !matches!(*download.state.lock().unwrap(), State::OnDisk) {
+                assert!(start.elapsed() < LONG);
+                thread::yield_now();
+            }
+        };
+        let (server, asked) = serve();
+        let get = |downloads: &mut Downloads, path| {
+            let source = source(format!("{server}/{path}"));
+            downloads.get(&source).unwrap()
+        };
+        let next = || asked.recv_timeout(LONG).unwrap();
+
+        let mut downloads = new();
+        let fresh = get(&mut downloads, "fresh");
+        next().answer("200 OK\r\nCache-Control: max-age=1000", "fresh");
+        assert_eq!(wait(&fresh), Ok("fresh".into()));
+        wait_for_disk(&fresh);
+        let checked = get(&mut downloads, "checked");
+        next().answer("200 OK\r\nETag: \"1\"", "checked");
+        wait_for_disk(&checked);
+        // It's read again while something shows it, without asking the server.
+        assert_eq!(wait(&checked), Ok("checked".into()));
+
+        // The app starts again.
+        let mut downloads = new();
+        assert_eq!(wait(&get(&mut downloads, "fresh")), Ok("fresh".into()));
+        let same = get(&mut downloads, "checked");
+        let request = next();
+        assert!(
+            request
+                .request
+                .to_lowercase()
+                .contains("if-none-match: \"1\""),
+            "{}",
+            request.request
+        );
+        request.answer("304 Not Modified", "");
+        assert_eq!(wait(&same), Ok("checked".into()));
+
+        let mut downloads = new();
+        let changed = get(&mut downloads, "checked");
+        next().answer("200 OK\r\nETag: \"2\"", "changed");
+        assert_eq!(wait(&changed), Ok("changed".into()));
+        wait_for_disk(&changed);
+        // It's downloaded again when it's gone from the disk.
+        fs::remove_dir_all(&folder).unwrap();
+        let (sender, done) = channel();
+        changed.then(move |result| sender.send(result).unwrap());
+        next().answer("200 OK", "again");
+        assert_eq!(done.recv_timeout(LONG).unwrap(), Ok("again".into()));
+        assert_eq!(wait(&changed), Ok("again".into()));
+
+        // The answer isn't about the address that was asked for.
+        let moved = get(&mut downloads, "moved");
+        next().answer("302 Found\r\nLocation: /elsewhere", "");
+        next().answer("200 OK\r\nCache-Control: max-age=1000", "moved");
+        assert_eq!(wait(&moved), Ok("moved".into()));
+        let mut downloads = new();
+        let _moved = get(&mut downloads, "moved");
+        next();
+    }
+
+    #[test]
     fn opens_blobs() {
         let blobs = Blobs::default();
         let id = blobs.add(b"<file>".to_vec());
-        let mut downloads = Downloads::new(Arc::default(), blobs.clone(), || {});
+        let mut downloads = Downloads::new(Arc::default(), blobs.clone(), None, || {});
         let slice = source(format!("blob:{id}?offset=1&size=4"));
         let download = downloads.get(&slice).unwrap();
         // It stays while something shows it, also at other sizes.

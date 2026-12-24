@@ -680,6 +680,10 @@ function ImageEvents() {
   );
 }
 
+function WebImage() {
+  return <Image source={{uri: `${global.server}/image`}} style={{flex: 1}} />;
+}
+
 function WebImages() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   useEffect(() => {
@@ -853,6 +857,7 @@ AppRegistry.registerComponent('History', () => History);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('ImageEffects', () => ImageEffects);
 AppRegistry.registerComponent('ImageEvents', () => ImageEvents);
+AppRegistry.registerComponent('WebImage', () => WebImage);
 AppRegistry.registerComponent('WebImages', () => WebImages);
 AppRegistry.registerComponent('Lists', () => Lists);
 AppRegistry.registerComponent('LongList', () => LongList);

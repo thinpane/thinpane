@@ -6,35 +6,41 @@ use std::{
     thread,
 };
 
-/// Decoding takes a lot of memory, so only this many images are read at once.
-const COUNT: usize = 2;
-
 type Job = Box<dyn FnOnce() + Send>;
 
-/// Threads that read images. They start with the first job, and end once this is
-/// gone.
-#[derive(Default)]
+/// Threads for work that takes long. They start with the first job, and end once
+/// this is gone.
 pub struct Workers {
+    name: &'static str,
+    count: usize,
     queue: OnceLock<Sender<Job>>,
 }
 
 impl Workers {
+    pub fn new(name: &'static str, count: usize) -> Self {
+        Self {
+            name,
+            count,
+            queue: OnceLock::new(),
+        }
+    }
+
     /// Runs a job after those that came before it.
     pub fn run(&self, job: impl FnOnce() + Send + 'static) {
-        let queue = self.queue.get_or_init(start);
+        let queue = self.queue.get_or_init(|| start(self.name, self.count));
         queue
             .send(Box::new(job))
             .expect("the threads run as long as there's a queue");
     }
 }
 
-fn start() -> Sender<Job> {
+fn start(name: &str, count: usize) -> Sender<Job> {
     let (queue, waiting) = channel();
     let waiting = Arc::new(Mutex::new(waiting));
-    for _ in 0..COUNT {
+    for _ in 0..count {
         let waiting = waiting.clone();
         thread::Builder::new()
-            .name("images".to_owned())
+            .name(name.to_owned())
             .spawn(move || work(&waiting))
             .expect("failed to start a thread");
     }

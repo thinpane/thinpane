@@ -6,22 +6,18 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     process::Command,
+    sync::mpsc::channel,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use test_compositor::App;
+use test_compositor::{App, Picture};
 
 use crate::{BUNDLE, output};
 
-/// Opens an app that finds the server's address in `global.server`. Each request
-/// is answered on a thread of its own, and is its first line and headers in lowercase.
-fn open(
-    name: &str,
-    width: i32,
-    height: i32,
-    answer: impl Fn(&str, TcpStream) + Clone + Send + 'static,
-) -> App {
+/// Answers each request on a thread of its own. A request is its first line and
+/// headers in lowercase. Returns the server's address.
+fn serve(answer: impl Fn(&str, TcpStream) + Clone + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     thread::spawn(move || {
@@ -39,17 +35,27 @@ fn open(
             });
         }
     });
+    format!("http://{address}")
+}
 
+/// Opens an app that finds the server's address in `global.server`.
+fn open(name: &str, width: i32, height: i32, server: &str) -> App {
     let bundle = output(&format!("{name}.js"));
     let script = fs::read_to_string(&*BUNDLE).unwrap();
     fs::write(
         &bundle,
-        format!("globalThis.server = 'http://{address}';\n{script}"),
+        format!("globalThis.server = '{server}';\n{script}"),
     )
     .unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
     command.arg(&bundle).arg(name);
+    // Its images stay out of the user's folder.
+    command.env("XDG_CACHE_HOME", output(&format!("{name}-cache")));
     App::launch(command, width, height, 1.0)
+}
+
+fn small_image() -> Vec<u8> {
+    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("app/images/small.png")).unwrap()
 }
 
 fn write(mut connection: TcpStream, headers: &str, body: &[u8]) {
@@ -64,17 +70,16 @@ fn write(mut connection: TcpStream, headers: &str, body: &[u8]) {
 
 #[test]
 fn shows_what_it_fetches() {
-    open("Fetching", 100, 100, |_, connection| {
+    let server = serve(|_, connection| {
         write(connection, "200 OK", br##"{"color": "#00ff00"}"##);
-    })
-    .wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
+    });
+    open("Fetching", 100, 100, &server).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
 }
 
 #[test]
 fn shows_images_from_the_web() {
-    let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("app/images/small.png");
-    let image = fs::read(image).unwrap();
-    let mut app = open("WebImages", 650, 50, move |request, mut connection| {
+    let image = small_image();
+    let server = serve(move |request, mut connection| {
         let has = |header| request.lines().any(|line| line == header);
         let path = request.split(' ').nth(1).unwrap();
         let (headers, body) = match path {
@@ -102,9 +107,37 @@ fn shows_images_from_the_web() {
         };
         write(connection, headers, body);
     });
-    app.wait_for(|picture| {
+    open("WebImages", 650, 50, &server).wait_for(|picture| {
         // One square for each thing the app expects, and one with an image.
         (1..12).all(|index| picture.pixel(index * 50 + 40, 40) == [0, 255, 0])
             && picture.pixel(615, 15) != [255; 3]
     });
+}
+
+#[test]
+fn shows_images_again_without_the_server() {
+    let (sender, requests) = channel();
+    let server = serve(move |request, connection| {
+        sender.send(request.to_owned()).unwrap();
+        let headers = "200 OK\r\nCache-Control: max-age=1000";
+        write(connection, headers, &small_image());
+    });
+    let is_shown = |picture: &Picture| !picture.is_blank() && picture.pixel(10, 10) != [255; 3];
+    let _ = fs::remove_dir_all(output("WebImage-cache"));
+    let mut app = open("WebImage", 100, 100, &server);
+    app.wait_for(is_shown);
+    // It's stored after it's shown.
+    let folder = output("WebImage-cache/org.thinpane.window-tests/images");
+    let is_stored = || {
+        let mut files = fs::read_dir(&folder).into_iter().flatten().flatten();
+        files.any(|file| file.path().extension().is_none())
+    };
+    let start = Instant::now();
+    while !is_stored() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        thread::sleep(Duration::from_millis(10));
+    }
+    app.close();
+    open("WebImage", 100, 100, &server).wait_for(is_shown);
+    assert_eq!(requests.try_iter().count(), 1);
 }
