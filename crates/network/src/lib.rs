@@ -1,7 +1,8 @@
-//! Sends HTTP requests, on a thread of its own.
+//! Sends HTTP requests and opens WebSockets, on a thread of its own.
 
 mod body;
 mod cookies;
+mod socket;
 
 use std::{
     error::Error as _,
@@ -25,8 +26,11 @@ use tokio::{
     task::AbortHandle,
 };
 
-pub use crate::body::Body;
 use crate::cookies::Cookies;
+pub use crate::{
+    body::Body,
+    socket::{Message, Socket, SocketEvent, SocketRequest},
+};
 
 /// As many as browsers follow.
 const MAX_REDIRECTS: usize = 20;
@@ -124,7 +128,7 @@ impl From<reqwest::Error> for Error {
     }
 }
 
-/// Sends requests. They share connections and cookies.
+/// Sends requests. They share connections and cookies, and WebSockets the cookies.
 #[derive(Default)]
 pub struct Client {
     /// Starts with the first request.
@@ -137,6 +141,8 @@ struct Running {
     runtime: Option<Runtime>,
     with_cookies: reqwest::Client,
     without_cookies: reqwest::Client,
+    /// Few apps have any.
+    for_sockets: OnceLock<reqwest::Client>,
 }
 
 impl Client {
@@ -164,6 +170,24 @@ impl Client {
         Sending(task.abort_handle())
     }
 
+    /// Opens a WebSocket. `on_event` is the same as for [`Client::send`].
+    pub fn connect(
+        &self,
+        request: SocketRequest,
+        on_event: impl FnMut(SocketEvent) + Send + 'static,
+    ) -> Socket {
+        let running = self.running.get_or_init(|| Running::start(&self.cookies));
+        let client = running.for_sockets.get_or_init(|| {
+            let builder = reqwest::Client::builder()
+                .cookie_provider(self.cookies.clone())
+                // Only this version of HTTP can turn into a socket.
+                .http1_only();
+            // Browsers don't follow redirects here.
+            build(builder, Policy::none())
+        });
+        Socket::new(client.clone(), running.runtime(), request, on_event)
+    }
+
     /// Forgets all cookies. Returns whether there were any.
     pub fn clear_cookies(&self) -> bool {
         self.cookies.clear()
@@ -178,25 +202,31 @@ impl Running {
             .enable_all()
             .build()
             .expect("failed to start a thread");
-        let build = |builder: reqwest::ClientBuilder| {
-            builder
-                .user_agent(USER_AGENT)
-                .redirect(Policy::limited(MAX_REDIRECTS))
-                // Servers don't have to know where a redirect came from.
-                .referer(false)
-                .build()
-                .expect("the options are always the same")
-        };
+        let redirects = || Policy::limited(MAX_REDIRECTS);
         Self {
             runtime: Some(runtime),
-            with_cookies: build(reqwest::Client::builder().cookie_provider(cookies.clone())),
-            without_cookies: build(reqwest::Client::builder()),
+            with_cookies: build(
+                reqwest::Client::builder().cookie_provider(cookies.clone()),
+                redirects(),
+            ),
+            without_cookies: build(reqwest::Client::builder(), redirects()),
+            for_sockets: OnceLock::new(),
         }
     }
 
     fn runtime(&self) -> &Runtime {
         self.runtime.as_ref().expect("it's only taken by `drop`")
     }
+}
+
+fn build(builder: reqwest::ClientBuilder, redirects: Policy) -> reqwest::Client {
+    builder
+        .user_agent(USER_AGENT)
+        .redirect(redirects)
+        // Servers don't have to know where a redirect came from.
+        .referer(false)
+        .build()
+        .expect("the options are always the same")
 }
 
 impl Drop for Running {

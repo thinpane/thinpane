@@ -13,6 +13,7 @@ struct Blobs;
 struct Events;
 struct Offset;
 struct Requests;
+struct Sockets;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -24,6 +25,7 @@ class Instance {
   Instance(
       rust::Box<Events> events,
       rust::Box<Requests> requests,
+      rust::Box<Sockets> sockets,
       rust::Box<Blobs> blobs,
       const WindowMetrics& metrics,
       ColorScheme color_scheme);
@@ -54,6 +56,7 @@ class Instance {
 std::unique_ptr<Instance> new_instance(
     rust::Box<Events> events,
     rust::Box<Requests> requests,
+    rust::Box<Sockets> sockets,
     rust::Box<Blobs> blobs,
     const WindowMetrics& metrics,
     ColorScheme color_scheme);

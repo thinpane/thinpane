@@ -1,6 +1,6 @@
 [package]
 name = "network"
-description = "Sends HTTP requests"
+description = "Sends HTTP requests, and opens WebSockets"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 bytes = "1"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 http-body = "1"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "brotli",
@@ -18,9 +19,11 @@ reqwest = { version = "0.13.5", default-features = false, features = [
     "rustls",
     "system-proxy",
 ] }
-tokio = { version = "1.55", features = ["fs", "macros", "rt-multi-thread", "sync"] }
+tokio = { version = "1.55", features = ["fs", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 flate2 = "1"
 rcgen = "0.14"
 rustls = "0.23"
+tungstenite = "0.30"

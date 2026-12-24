@@ -111,7 +111,8 @@ add_library(host STATIC
   native_modules.cpp
   networking.cpp
   text_layouts.cpp
-  view_data.cpp)
+  view_data.cpp
+  web_sockets.cpp)
 target_compile_reactnative_options(host PRIVATE)
 target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
 target_compile_options(host PRIVATE -Wall -Wextra -Werror)

@@ -15,6 +15,7 @@
 #include "promises.h"
 #include "runtime/src/lib.rs.h"
 #include "settler.h"
+#include "web_sockets.h"
 
 namespace host {
 
@@ -207,6 +208,7 @@ void installNativeModules(
     std::shared_ptr<react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const rust::Box<Requests>> requests,
+    std::shared_ptr<const WebSockets> webSockets,
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
@@ -216,6 +218,7 @@ void installNativeModules(
       [jsInvoker = std::move(jsInvoker),
        events = std::move(events),
        requests = std::move(requests),
+       webSockets = std::move(webSockets),
        blobs = std::move(blobs),
        dimensions = std::move(dimensions),
        environment = std::move(environment),
@@ -234,7 +237,7 @@ void installNativeModules(
           return makeAppState(jsInvoker, environment);
         }
         if (name == "BlobModule") {
-          return makeBlobModule(runtime, jsInvoker, blobs);
+          return makeBlobModule(runtime, jsInvoker, blobs, webSockets);
         }
         if (name == "FileReaderModule") {
           return makeFileReader(jsInvoker, blobs);
@@ -247,6 +250,9 @@ void installNativeModules(
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);
+        }
+        if (name == "WebSocketModule") {
+          return makeWebSocketModule(jsInvoker, webSockets, blobs);
         }
         return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
       });

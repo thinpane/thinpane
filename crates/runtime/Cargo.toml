@@ -20,6 +20,7 @@ url = "2.5.9"
 
 [dev-dependencies]
 test-bundle = { path = "../test-bundle" }
+tungstenite = "0.30"
 
 [build-dependencies]
 cmake = "0.1.58"

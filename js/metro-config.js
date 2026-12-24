@@ -24,7 +24,6 @@ const overrides = {
   [`${SPECS}/NativeDevSettings.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerAndroid.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerIOS.js`]: path.join(OVERRIDES, 'Unused.js'),
-  [`${SPECS}/NativeWebSocketModule.js`]: path.join(OVERRIDES, 'NativeWebSocketModule.js'),
   'src/private/devsupport/devmenu/specs/NativeDevMenu.js': path.join(OVERRIDES, 'Unused.js'),
 };
 

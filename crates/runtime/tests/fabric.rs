@@ -630,7 +630,6 @@ fn has_all_of_react_native() {
         &component("Switch"),
         &component("TextInput"),
         "ToastAndroid is not supported on this platform.",
-        "WebSockets aren't supported yet.",
         "focused: false, state: active",
         // Its Babel preset drops exported enums.
         "missing: VirtualViewMode",

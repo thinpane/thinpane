@@ -13,6 +13,7 @@ namespace host {
 
 struct BlobSlice;
 struct Blobs;
+struct WebSockets;
 
 using SharedBlobs = std::shared_ptr<const rust::Box<Blobs>>;
 
@@ -31,7 +32,8 @@ facebook::jsi::Object storeBlob(
 std::shared_ptr<facebook::react::TurboModule> makeBlobModule(
     facebook::jsi::Runtime& runtime,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-    SharedBlobs blobs);
+    SharedBlobs blobs,
+    std::shared_ptr<const WebSockets> webSockets);
 
 // The native module behind `FileReader`.
 std::shared_ptr<facebook::react::TurboModule> makeFileReader(

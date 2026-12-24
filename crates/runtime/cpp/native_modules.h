@@ -16,6 +16,7 @@ namespace host {
 class Environment;
 struct Events;
 struct Requests;
+struct WebSockets;
 struct WindowMetrics;
 
 // The window's size as JavaScript's `Dimensions` knows it. JavaScript reads it
@@ -39,6 +40,7 @@ void installNativeModules(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,
     std::shared_ptr<const rust::Box<Requests>> requests,
+    std::shared_ptr<const WebSockets> webSockets,
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,

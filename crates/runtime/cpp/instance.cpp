@@ -18,6 +18,7 @@
 #include "js_thread.h"
 #include "native_modules.h"
 #include "runtime/src/lib.rs.h"
+#include "web_sockets.h"
 
 namespace host {
 
@@ -86,6 +87,7 @@ JsError toRust(const react::JsErrorHandler::ProcessedError& error) {
 Instance::Instance(
     rust::Box<Events> boxedEvents,
     rust::Box<Requests> requests,
+    rust::Box<Sockets> sockets,
     rust::Box<Blobs> blobs,
     const WindowMetrics& metrics,
     ColorScheme colorScheme)
@@ -123,6 +125,8 @@ Instance::Instance(
                                         jsInvoker = std::move(jsInvoker),
                                         requests = std::make_shared<const rust::Box<Requests>>(
                                             std::move(requests)),
+                                        webSockets = std::make_shared<const WebSockets>(
+                                            WebSockets{.sockets = std::move(sockets)}),
                                         blobs = std::make_shared<const rust::Box<Blobs>>(
                                             std::move(blobs)),
                                         dimensions = state_->dimensions,
@@ -134,7 +138,15 @@ Instance::Instance(
       (*events)->log(level, toRust(message));
     });
     installNativeModules(
-        runtime, jsInvoker, events, requests, blobs, dimensions, environment, scriptUrl);
+        runtime,
+        jsInvoker,
+        events,
+        requests,
+        webSockets,
+        blobs,
+        dimensions,
+        environment,
+        scriptUrl);
     react::bindHasComponentProvider(runtime, Fabric::hasComponent);
     frames->install(runtime);
   });
@@ -227,11 +239,17 @@ void Instance::start_frame() const {
 std::unique_ptr<Instance> new_instance(
     rust::Box<Events> events,
     rust::Box<Requests> requests,
+    rust::Box<Sockets> sockets,
     rust::Box<Blobs> blobs,
     const WindowMetrics& metrics,
     ColorScheme color_scheme) {
   return std::make_unique<Instance>(
-      std::move(events), std::move(requests), std::move(blobs), metrics, color_scheme);
+      std::move(events),
+      std::move(requests),
+      std::move(sockets),
+      std::move(blobs),
+      metrics,
+      color_scheme);
 }
 
 } // namespace host

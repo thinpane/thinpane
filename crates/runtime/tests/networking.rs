@@ -222,6 +222,101 @@ fn sends_methods_headers_and_bodies() {
     assert!(received.ends_with("\r\n\r\n"), "{received}");
 }
 
+/// Sends back the messages it gets.
+fn echo_messages() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let mut socket = tungstenite::accept(connection.unwrap()).unwrap();
+            thread::spawn(move || {
+                while let Ok(message) = socket.read() {
+                    if message.is_text() || message.is_binary() {
+                        socket.send(message).unwrap();
+                    }
+                }
+            });
+        }
+    });
+    format!("ws://{address}")
+}
+
+/// Opens a WebSocket, and logs what happens to it.
+const OPEN_SOCKET: &str = "
+    function open(url) {
+        const socket = new WebSocket(url, 'chat');
+        socket.onopen = () => console.log(`open ${socket.readyState}`);
+        socket.onerror = () => console.log('error');
+        socket.onclose = ({code, reason}) =>
+            console.log(`close ${code} ${reason} ${socket.readyState}`);
+        socket.onmessage = ({data}) => {
+            if (data instanceof Blob) {
+                const reader = new FileReader();
+                reader.onload = () => console.log(`blob ${data.size} ${reader.result}`);
+                reader.readAsText(data);
+            } else if (data instanceof ArrayBuffer) {
+                console.log(`bytes ${new Uint8Array(data)}`);
+            } else {
+                console.log(`text ${data}`);
+            }
+        };
+        return socket;
+    }
+";
+
+#[test]
+fn talks_over_web_sockets() {
+    let app = App::run(
+        &echo_messages(),
+        &format!("{OPEN_SOCKET} globalThis.socket = open(server);"),
+    );
+    assert_eq!(app.next(), "open 1");
+    app.then(
+        "socket.send('ciào \\ud83d');
+        socket.send(new Uint8Array([0, 255, 65]).subarray(1));
+        socket.send(new Blob(['a blob']));
+        socket.ping();",
+    );
+    assert_eq!(app.next(), "text ciào \u{fffd}");
+    assert_eq!(app.next(), "bytes 255,65");
+    assert_eq!(app.next(), "bytes 97,32,98,108,111,98");
+
+    app.then("socket.binaryType = 'blob'; socket.send(new Blob(['a blob']).slice(2));");
+    assert_eq!(app.next(), "blob 4 blob");
+    app.then("socket.binaryType = 'arraybuffer'; socket.send(new Uint8Array([1]));");
+    assert_eq!(app.next(), "bytes 1");
+
+    app.then("socket.close(4001, 'done'); console.log(`closing ${socket.readyState}`);");
+    assert_eq!(app.next(), "closing 2");
+    assert_eq!(app.next(), "close 4001 done 3");
+    // Nothing happens to it any more.
+    app.then("socket.send('text'); socket.close(); console.log('fine');");
+    assert_eq!(app.next(), "fine");
+}
+
+#[test]
+fn says_why_web_sockets_fail() {
+    let server = serve(|_, connection| write(&connection, "404 Not Found", b""));
+    let app = App::run(
+        &server.replace("http", "ws"),
+        &format!("{OPEN_SOCKET} open(server);"),
+    );
+    assert_eq!(app.next(), "error");
+    assert_eq!(
+        app.next(),
+        "close 1006 the server didn't open a WebSocket, but answered 404 Not Found 3"
+    );
+    app.then("open(server).close();");
+    assert_eq!(app.next(), "error");
+    assert_eq!(app.next(), "close 1006 closed before it was connected 3");
+    app.then(&format!(
+        "const other = open('{}'); other.onopen = () => other.close(5);",
+        echo_messages()
+    ));
+    assert_eq!(app.next(), "error");
+    assert_eq!(app.next(), "close 1006 a socket can't be closed with 5 3");
+}
+
 /// Makes a file for a test, and returns its address.
 fn file(name: &str, content: &[u8]) -> String {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);

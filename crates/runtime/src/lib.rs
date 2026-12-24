@@ -3,6 +3,7 @@
 mod blobs;
 mod form;
 mod requests;
+mod sockets;
 mod text;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use cxx::UniquePtr;
 use network::Client;
 
 use requests::Requests;
+use sockets::{Sockets, encode_base64};
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use blobs::Blobs;
@@ -569,6 +571,22 @@ mod ffi {
         fn cancel(self: &Requests, id: i32);
         fn clear_cookies(self: &Requests) -> bool;
 
+        type Sockets;
+        fn connect(
+            self: &Sockets,
+            id: i32,
+            url: String,
+            protocols: Vec<String>,
+            headers: Vec<HttpHeader>,
+            listener: UniquePtr<SocketListener>,
+        );
+        fn send_text(self: &Sockets, id: i32, text: String);
+        fn send_base64(self: &Sockets, id: i32, data: &str) -> Result<()>;
+        fn send_blob(self: &Sockets, id: i32, blobs: &Blobs, blob: &BlobSlice) -> Result<()>;
+        fn ping(self: &Sockets, id: i32);
+        fn close(self: &Sockets, id: i32, code: u16, reason: String);
+        fn encode_base64(data: &[u8]) -> String;
+
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
         fn delete_view(self: &mut Transaction, tag: i32);
@@ -603,6 +621,7 @@ mod ffi {
         fn new_instance(
             events: Box<Events>,
             requests: Box<Requests>,
+            sockets: Box<Sockets>,
             blobs: Box<Blobs>,
             metrics: &WindowMetrics,
             color_scheme: ColorScheme,
@@ -637,6 +656,16 @@ mod ffi {
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
+    }
+
+    unsafe extern "C++" {
+        include!("socket_listener.h");
+        type SocketListener;
+        fn opened(self: Pin<&mut SocketListener>, protocol: String);
+        fn received_text(self: Pin<&mut SocketListener>, text: String);
+        fn received_data(self: Pin<&mut SocketListener>, data: Vec<u8>);
+        fn closed(self: Pin<&mut SocketListener>, code: u16, reason: String);
+        fn failed(self: Pin<&mut SocketListener>, reason: String);
     }
 
     unsafe extern "C++" {
@@ -940,7 +969,8 @@ impl Runtime {
         let blobs = Blobs::default();
         let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
-            Box::new(Requests::new(client)),
+            Box::new(Requests::new(client.clone())),
+            Box::new(Sockets::new(client)),
             Box::new(blobs.clone()),
             &metrics,
             color_scheme,

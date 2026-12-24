@@ -5,6 +5,7 @@
 
 #include "js_strings.h"
 #include "runtime/src/lib.rs.h"
+#include "web_sockets.h"
 
 namespace host {
 
@@ -39,8 +40,13 @@ jsi::Object makeCollector(jsi::Runtime& runtime, const SharedBlobs& blobs, rust:
 
 class BlobModule final : public react::NativeBlobModuleCxxSpec<BlobModule> {
  public:
-  BlobModule(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
-      : NativeBlobModuleCxxSpec(std::move(jsInvoker)), blobs_(std::move(blobs)) {}
+  BlobModule(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      SharedBlobs blobs,
+      std::shared_ptr<const WebSockets> webSockets)
+      : NativeBlobModuleCxxSpec(std::move(jsInvoker)),
+        blobs_(std::move(blobs)),
+        webSockets_(std::move(webSockets)) {}
 
   // `URL.createObjectURL` makes addresses with it.
   jsi::Object getConstants(jsi::Runtime& runtime) {
@@ -78,24 +84,27 @@ class BlobModule final : public react::NativeBlobModuleCxxSpec<BlobModule> {
   // Requests can always be answered with blobs.
   void addNetworkingHandler(jsi::Runtime&) {}
 
-  void addWebSocketHandler(jsi::Runtime& runtime, double) {
-    refuseWebSockets(runtime);
+  // From here on, this WebSocket gets binary messages as blobs.
+  void addWebSocketHandler(jsi::Runtime&, double id) {
+    webSockets_->withBlobs->insert(static_cast<int32_t>(id));
   }
 
-  void removeWebSocketHandler(jsi::Runtime& runtime, double) {
-    refuseWebSockets(runtime);
+  void removeWebSocketHandler(jsi::Runtime&, double id) {
+    webSockets_->withBlobs->erase(static_cast<int32_t>(id));
   }
 
-  void sendOverSocket(jsi::Runtime& runtime, jsi::Object, double) {
-    refuseWebSockets(runtime);
+  void sendOverSocket(jsi::Runtime& runtime, jsi::Object blob, double id) {
+    try {
+      webSockets_->sockets->send_blob(
+          static_cast<int32_t>(id), **blobs_, toSlice(runtime, blob));
+    } catch (const rust::Error& error) {
+      throw jsi::JSError(runtime, error.what());
+    }
   }
 
  private:
-  [[noreturn]] static void refuseWebSockets(jsi::Runtime& runtime) {
-    throw jsi::JSError(runtime, "WebSockets aren't supported yet.");
-  }
-
   SharedBlobs blobs_;
+  std::shared_ptr<const WebSockets> webSockets_;
 };
 
 class FileReader final : public react::NativeFileReaderModuleCxxSpec<FileReader> {
@@ -160,7 +169,10 @@ jsi::Object storeBlob(
 }
 
 std::shared_ptr<react::TurboModule> makeBlobModule(
-    jsi::Runtime& runtime, std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs) {
+    jsi::Runtime& runtime,
+    std::shared_ptr<react::CallInvoker> jsInvoker,
+    SharedBlobs blobs,
+    std::shared_ptr<const WebSockets> webSockets) {
   // `BlobManager` calls this for each blob it makes.
   constexpr const char* name = "__blobCollectorProvider";
   runtime.global().setProperty(
@@ -178,7 +190,8 @@ std::shared_ptr<react::TurboModule> makeBlobModule(
             return makeCollector(
                 runtime, blobs, toRust(args[0].asString(runtime).utf8(runtime)));
           }));
-  return std::make_shared<BlobModule>(std::move(jsInvoker), std::move(blobs));
+  return std::make_shared<BlobModule>(
+      std::move(jsInvoker), std::move(blobs), std::move(webSockets));
 }
 
 std::shared_ptr<react::TurboModule> makeFileReader(

@@ -74,11 +74,6 @@ function Everything() {
     ToastAndroid.show('text', ToastAndroid.SHORT);
     Vibration.vibrate([1, 2], true);
     Vibration.cancel();
-    try {
-      new WebSocket('ws://127.0.0.1:1');
-    } catch (error) {
-      console.log(error.message);
-    }
     input.current.focus();
     input.current.clear();
     console.log(`focused: ${input.current.isFocused()}, state: ${AppState.currentState}`);
