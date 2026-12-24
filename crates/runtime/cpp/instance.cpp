@@ -276,6 +276,15 @@ void Instance::press(int32_t tag) const {
   state_->fabric->press(tag);
 }
 
+void Instance::key(int32_t tag, const KeyPress& key) const {
+  state_->fabric->key(tag, key);
+}
+
+void Instance::shortcut(int32_t id) const {
+  state_->react->callFunctionOnModule(
+      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
+}
+
 void Instance::scrolled(int32_t tag, Offset offset) const {
   state_->fabric->scrolled(tag, offset);
 }

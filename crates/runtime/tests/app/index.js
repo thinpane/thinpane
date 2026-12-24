@@ -152,6 +152,19 @@ function Hovered() {
   );
 }
 
+function Keys() {
+  const log = name => ({nativeEvent}) => {
+    const {key, code, ctrlKey, repeat} = nativeEvent;
+    const extra = `${ctrlKey ? ' with Ctrl' : ''}${repeat ? ' again' : ''}`;
+    console.log(`${name} ${key} at ${code}${extra}`);
+  };
+  return (
+    <View onKeyDown={log('outer down')} onKeyUp={log('outer up')}>
+      <View focusable onKeyDown={log('down')} onKeyDownCapture={log('capture')} style={styles.button} />
+    </View>
+  );
+}
+
 function ViewsInText() {
   const [size, setSize] = useState(20);
   global.setSize = setSize;
@@ -379,6 +392,7 @@ AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('Everything', () => Everything);
+AppRegistry.registerComponent('Keys', () => Keys);
 AppRegistry.registerComponent('Hovered', () => Hovered);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('NestedText', () => NestedText);

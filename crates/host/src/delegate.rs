@@ -3,12 +3,17 @@ use std::{
     fmt::Write as _,
     io::{self, IsTerminal},
     path::Path,
+    sync::{Arc, Mutex},
 };
 
 use runtime::{ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, StackFrame};
 use winit::event_loop::EventLoopProxy;
 
-use crate::{development::Sources, links};
+use crate::{
+    development::Sources,
+    links,
+    shortcuts::{Shortcut, Shortcuts},
+};
 
 /// What other threads ask of the main one.
 pub enum Wake {
@@ -31,6 +36,7 @@ pub struct HostDelegate {
     pub proxy: EventLoopProxy<Wake>,
     /// In development mode.
     pub sources: Option<Sources>,
+    pub shortcuts: Arc<Mutex<Shortcuts>>,
 }
 
 impl Delegate for HostDelegate {
@@ -101,6 +107,17 @@ impl Delegate for HostDelegate {
 
     fn reload_requested(&self) {
         let _ = self.proxy.send_event(Wake::Reload);
+    }
+
+    fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String> {
+        let shortcut = Shortcut::parse(keys)
+            .map_err(|reason| format!("`{keys}` isn't a shortcut: {reason}"))?;
+        self.shortcuts.lock().unwrap().insert(id, shortcut);
+        Ok(())
+    }
+
+    fn remove_shortcut(&self, id: i32) {
+        self.shortcuts.lock().unwrap().remove(&id);
     }
 }
 

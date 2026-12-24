@@ -1,4 +1,4 @@
-//! Checks how views respond to the mouse.
+//! Checks how views respond to the mouse and the keyboard.
 
 use test_compositor::{Key, Picture};
 
@@ -177,4 +177,37 @@ fn clicks_focus_without_a_mark() {
     app.wait_for(|picture| is_even(picture, RED));
     app.press_key(&[], Key::Tab);
     app.wait_for(|picture| picture.pixel(50, 25) == PRESSED && picture.pixel(50, 1) != PRESSED);
+}
+
+#[test]
+fn runs_shortcuts() {
+    let mut app = open("Shortcuts", 200, 200);
+    app.wait_for(|picture| picture.pixel(25, 175) == [0, 255, 0]);
+    let count = |picture: &Picture| {
+        let is_red = |index: &u32| picture.pixel(index * 50 + 25, 25) == RED;
+        (0..4).filter(is_red).count()
+    };
+    let is_open = |picture: &Picture| picture.pixel(25, 125) == YELLOW;
+    // The button gets the focus, but not what shortcuts take.
+    app.press_key(&[], Key::Tab);
+    app.press_key(&[Key::Ctrl], Key::K);
+    app.wait_for(|picture| count(picture) == 1);
+    app.hold_key(&[Key::Ctrl], Key::K);
+    app.wait_for(|picture| count(picture) == 2);
+    app.press_key(&[Key::Ctrl], Key::K);
+    let picture = app.wait_for(|picture| count(picture) == 3);
+    assert_eq!(picture.pixel(100, 75), BLUE);
+    // It's switched off now.
+    app.press_key(&[Key::Ctrl], Key::K);
+    let picture = app.wait_for(|picture| picture.pixel(100, 75) == [0, 255, 0]);
+    assert_eq!(count(&picture), 3);
+
+    // The dialog gets Escape first.
+    app.press_key(&[Key::Shift], Key::Slash);
+    app.wait_for(is_open);
+    app.press_key(&[], Key::Escape);
+    let picture = app.wait_for(|picture| !is_open(picture));
+    assert_eq!(count(&picture), 3);
+    app.press_key(&[], Key::Escape);
+    app.wait_for(|picture| count(picture) == 0);
 }

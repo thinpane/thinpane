@@ -115,6 +115,7 @@ add_library(host STATIC
   native_modules.cpp
   networking.cpp
   platform/react/renderer/components/view/HostPlatformViewProps.cpp
+  shortcuts.cpp
   text_layouts.cpp
   view_data.cpp
   web_sockets.cpp)

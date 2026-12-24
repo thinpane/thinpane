@@ -15,6 +15,7 @@
 #include "promises.h"
 #include "runtime/src/lib.rs.h"
 #include "settler.h"
+#include "shortcuts.h"
 #include "web_sockets.h"
 
 namespace host {
@@ -281,6 +282,9 @@ void installNativeModules(
         }
         if (name == "Networking") {
           return makeNetworking(jsInvoker, requests, blobs);
+        }
+        if (name == "Shortcuts") {
+          return makeShortcuts(jsInvoker, events);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

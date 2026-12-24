@@ -6,7 +6,8 @@
   },
   "dependencies": {
     "react": "19.3.1",
-    "react-native": "0.89.1"
+    "react-native": "0.89.1",
+    "thinpane": "workspace:*"
   },
   "devDependencies": {
     "@react-native/babel-preset": "0.89.1",

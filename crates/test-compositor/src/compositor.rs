@@ -54,7 +54,7 @@ use smithay::{
     },
 };
 
-use crate::{Key, Picture};
+use crate::{Key, Picture, REPEAT_DELAY};
 
 /// The code Linux gives the main mouse button, `BTN_LEFT`.
 pub const MAIN_BUTTON: u32 = 0x110;
@@ -112,9 +112,9 @@ impl Compositor {
         let mut seats = SeatState::new();
         let mut seat = seats.new_wl_seat(display, "test");
         let mouse = seat.add_pointer();
-        // Keys aren't held long enough to repeat.
+        // Keys that are only pressed aren't held long enough to repeat.
         let keyboard = seat
-            .add_keyboard(XkbConfig::default(), 1000, 1)
+            .add_keyboard(XkbConfig::default(), REPEAT_DELAY.as_millis() as i32, 20)
             .expect("failed to make a keyboard");
         Self {
             compositor: CompositorState::new::<Self>(display),

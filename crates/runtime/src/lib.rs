@@ -21,9 +21,9 @@ pub use blobs::Blobs;
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorScheme, ColorStop,
     CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame,
-    Gradient, GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Modifiers,
-    MouseAction, MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode,
-    Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    Gradient, GradientDirection, HttpHeader, Image, ImageSource, JsError, KeyPress, Length,
+    Modifiers, MouseAction, MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat,
+    ResizeMode, Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -518,6 +518,18 @@ mod ffi {
         meta: bool,
     }
 
+    /// A key that went down or up, with the names the web has for it.
+    struct KeyPress {
+        is_down: bool,
+        /// What it types, or its name.
+        key: String,
+        /// Where it is, as the name it has on an American keyboard.
+        code: String,
+        modifiers: Modifiers,
+        /// Whether it's still held since the last time.
+        is_repeated: bool,
+    }
+
     /// Text with a single style, or a view in it.
     #[derive(Debug, Clone, PartialEq)]
     struct TextRun {
@@ -754,6 +766,8 @@ mod ffi {
         );
         fn color_scheme_chosen(self: &Events, is_chosen: bool, color_scheme: ColorScheme);
         fn reload_requested(self: &Events);
+        fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
+        fn remove_shortcut(self: &Events, id: i32);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
         fn link_check_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
 
@@ -848,6 +862,8 @@ mod ffi {
         fn mouse(&self, event: &MouseEvent);
         fn focus_changed(&self, tag: i32, is_focused: bool);
         fn press(&self, tag: i32);
+        fn key(&self, tag: i32, key: &KeyPress);
+        fn shortcut(&self, id: i32);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
@@ -917,6 +933,10 @@ pub trait Delegate: Send + Sync {
     fn link_requested(&self, request: LinkRequest);
     /// The app wants to start again. It only does in development mode.
     fn reload_requested(&self);
+    /// The app wants to hear of some keys, like `Mod+K`, with [`Runtime::shortcut`].
+    /// Fails if they don't make sense. A greater `id` is newer.
+    fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String>;
+    fn remove_shortcut(&self, id: i32);
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -1177,6 +1197,14 @@ impl Events {
         self.0.reload_requested();
     }
 
+    fn add_shortcut(&self, id: i32, keys: String) -> Result<(), String> {
+        self.0.add_shortcut(id, &keys)
+    }
+
+    fn remove_shortcut(&self, id: i32) {
+        self.0.remove_shortcut(id);
+    }
+
     fn link_open_requested(&self, url: String, promise: UniquePtr<ffi::BooleanPromise>) {
         let request = LinkRequest::Open(url, BooleanPromise(promise));
         self.0.link_requested(request);
@@ -1288,6 +1316,16 @@ impl Runtime {
     /// Presses a view without touching it, as with a key.
     pub fn press(&self, tag: i32) {
         self.instance.press(tag);
+    }
+
+    /// Tells the app about a key, for the view that has the focus.
+    pub fn key(&self, tag: i32, key: &KeyPress) {
+        self.instance.key(tag, key);
+    }
+
+    /// Tells the app that the keys of a shortcut were pressed.
+    pub fn shortcut(&self, id: i32) {
+        self.instance.shortcut(id);
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where

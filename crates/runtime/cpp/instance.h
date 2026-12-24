@@ -11,6 +11,7 @@ enum class ColorScheme : uint8_t;
 enum class DragPhase : uint8_t;
 struct Blobs;
 struct Events;
+struct KeyPress;
 struct MouseEvent;
 struct Offset;
 struct Requests;
@@ -46,6 +47,8 @@ class Instance {
   void mouse(const MouseEvent& event) const;
   void focus_changed(int32_t tag, bool is_focused) const;
   void press(int32_t tag) const;
+  void key(int32_t tag, const KeyPress& key) const;
+  void shortcut(int32_t id) const;
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;

@@ -35,13 +35,27 @@ pub use picture::Picture;
 /// How long the app has to do what a test waits for.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long a key is held before it repeats.
+const REPEAT_DELAY: Duration = Duration::from_secs(1);
+
 /// A key, with the code Linux gives it.
 #[derive(Clone, Copy)]
 pub enum Key {
+    Escape = 1,
     Tab = 15,
     Enter = 28,
+    Ctrl = 29,
+    K = 37,
     Shift = 42,
+    Slash = 53,
     Space = 57,
+    Home = 102,
+    Up = 103,
+    PageUp = 104,
+    Right = 106,
+    End = 107,
+    Down = 108,
+    PageDown = 109,
 }
 
 /// An app running in a window of its own. It's killed if it's still running
@@ -267,10 +281,21 @@ impl App {
 
     /// Presses a key and lets go of it, while others are held.
     pub fn press_key(&mut self, held: &[Key], key: Key) {
+        self.press_key_for(held, key, |_| {});
+    }
+
+    /// The same, but it's held for long enough to repeat about ten times.
+    pub fn hold_key(&mut self, held: &[Key], key: Key) {
+        let duration = REPEAT_DELAY + Duration::from_millis(500);
+        self.press_key_for(held, key, |app| app.play(duration, 60, |_| {}, |_| {}));
+    }
+
+    fn press_key_for<T>(&mut self, held: &[Key], key: Key, wait: impl FnOnce(&mut Self) -> T) {
         for key in held {
             self.compositor.key(*key, KeyState::Pressed);
         }
         self.compositor.key(key, KeyState::Pressed);
+        wait(self);
         self.compositor.key(key, KeyState::Released);
         for key in held {
             self.compositor.key(*key, KeyState::Released);

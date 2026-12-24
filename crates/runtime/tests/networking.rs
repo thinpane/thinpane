@@ -73,6 +73,12 @@ impl Delegate for Recorder {
 
     fn reload_requested(&self) {}
 
+    fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
+        unreachable!("no app here asks for one");
+    }
+
+    fn remove_shortcut(&self, _: i32) {}
+
     fn link_requested(&self, _: LinkRequest) {
         unreachable!("no app here asks for one");
     }

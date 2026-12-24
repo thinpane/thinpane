@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use test_compositor::{App, Picture};
+use test_compositor::{App, Key, Picture};
 
 use crate::open;
 
@@ -32,6 +32,26 @@ fn shows_rows_wherever_it_is_scrolled() {
     app.wait_for(|picture| shows_rows_from(picture, 5030) && row(picture, 225, 100) == Some(5030));
     app.swipe(0.0, -200_000.0);
     app.wait_for(|picture| shows_rows_from(picture, 0));
+}
+
+#[test]
+fn scrolls_by_pages() {
+    let mut app = open("LongList", 250, 200);
+    app.wait_for(|picture| shows_rows_from(picture, 0));
+    for (held, key, first) in [
+        (None, Key::PageDown, 9),
+        (None, Key::Space, 18),
+        (Some(Key::Shift), Key::Space, 9),
+        (None, Key::PageUp, 0),
+        (None, Key::End, 9990),
+        (None, Key::Home, 0),
+    ] {
+        app.press_key(held.as_slice(), key);
+        app.wait_for(|picture| shows_rows_from(picture, first));
+    }
+    app.hold_key(&[], Key::Down);
+    // One step is two and a half rows.
+    app.wait_for(|picture| row(picture, 50, 10) >= Some(10));
 }
 
 #[test]
@@ -151,4 +171,20 @@ fn headers_stick_in_inverted_lists() {
     app.watch(Duration::from_millis(100), 60, scroll, |picture| {
         assert!(is_at_top(picture))
     });
+}
+
+#[test]
+fn keys_scroll_inverted_lists_the_way_they_say() {
+    let mut app = open("InvertedSections", 100, 200);
+    app.wait_for(|picture| header(picture, 50, 190) == Some(0));
+    // Once there's enough to scroll.
+    app.watch(Duration::from_millis(500), 60, |_| {}, |_| {});
+    app.press_key(&[], Key::Up);
+    app.wait_for(|picture| header(picture, 50, 190) != Some(0));
+    app.press_key(&[], Key::PageDown);
+    app.wait_for(|picture| header(picture, 50, 190) == Some(0));
+    app.press_key(&[], Key::Home);
+    app.wait_for(|picture| header(picture, 50, 190) != Some(0));
+    app.press_key(&[], Key::End);
+    app.wait_for(|picture| header(picture, 50, 190) == Some(0));
 }

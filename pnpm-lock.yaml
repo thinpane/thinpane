@@ -18,6 +18,9 @@ importers:
       react-native:
         specifier: 0.89.1
         version: 0.89.1(patch_hash=c42679b01f71bae2acfdf0e4ef16732661702b4269760d9a7179d68df0148242)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+      thinpane:
+        specifier: workspace:*
+        version: link:js
     devDependencies:
       '@react-native/babel-preset':
         specifier: 0.89.1
@@ -31,6 +34,15 @@ importers:
       metro:
         specifier: 0.88.2
         version: 0.88.2(supports-color@8.1.1)
+
+  js:
+    dependencies:
+      react:
+        specifier: '*'
+        version: 19.3.1
+      react-native:
+        specifier: '*'
+        version: 0.89.1(patch_hash=c42679b01f71bae2acfdf0e4ef16732661702b4269760d9a7179d68df0148242)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
 packages:
 

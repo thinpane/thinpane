@@ -1,5 +1,7 @@
 //! Checks how views scroll.
 
+use test_compositor::Key;
+
 use crate::{assert_picture, open};
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -57,4 +59,33 @@ fn stays_in_place_and_scrolls_when_told() {
 
     app.click(300, 100);
     app.wait_for(|picture| picture.pixel(100, 30) == GRAY && picture.pixel(300, 100) == BLUE);
+}
+
+#[test]
+fn scrolls_with_keys() {
+    const YELLOW: [u8; 3] = [255, 255, 0];
+    let mut app = open("Scrolling", 460, 240);
+    app.wait_for(|picture| picture.pixel(120, 50) == RED);
+    // It's the first one until something is pressed.
+    app.press_key(&[], Key::End);
+    app.wait_for(|picture| picture.pixel(120, 50) == YELLOW);
+    app.press_key(&[], Key::Home);
+    app.wait_for(|picture| picture.pixel(120, 50) == RED);
+
+    // First the inner one, and then the one around it.
+    app.click(120, 50);
+    app.press_key(&[], Key::End);
+    app.wait_for(|picture| picture.pixel(120, 120) == PURPLE);
+    app.press_key(&[], Key::End);
+    app.wait_for(|picture| picture.pixel(120, 50) == YELLOW);
+
+    app.click(340, 100);
+    let picture = app.wait_for(|picture| picture.pixel(260, 100) == RED);
+    let second = picture.pixel(310, 100);
+    app.press_key(&[], Key::Right);
+    let picture = app.wait_for(|picture| picture.pixel(260, 100) == second);
+    assert_eq!(picture.pixel(120, 50), YELLOW);
+    app.press_key(&[], Key::PageDown);
+    app.press_key(&[], Key::PageDown);
+    app.wait_for(|picture| picture.pixel(400, 100) == GRAY);
 }

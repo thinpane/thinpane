@@ -27,6 +27,7 @@ namespace host {
 
 enum class DragPhase : uint8_t;
 struct Events;
+struct KeyPress;
 struct MouseEvent;
 struct Offset;
 struct TextContext;
@@ -52,6 +53,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void mouse(const MouseEvent& mouse);
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
+  void key(facebook::react::Tag tag, const KeyPress& key);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);

@@ -15,9 +15,9 @@ use anyrender::{Paint, Scene, recording::RenderCommand};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ColorScheme, CornerRadius, Delegate, DragPhase, Edges, Frame,
-    HttpHeader, Image, ImageRequest, ImageSource, JsError, LinkRequest, LogLevel, Modifiers,
-    MountOperation, MouseAction, MouseEvent, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime,
-    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LinkRequest, LogLevel,
+    Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents, ROOT_TAG,
+    ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -67,6 +67,12 @@ impl Delegate for Recorder {
     }
 
     fn reload_requested(&self) {}
+
+    fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
+        unreachable!("no app here asks for one");
+    }
+
+    fn remove_shortcut(&self, _: i32) {}
 
     fn link_requested(&self, request: LinkRequest) {
         let (kind, url, promise) = match request {
@@ -767,6 +773,47 @@ fn tells_what_the_mouse_does() {
     assert_eq!(
         app.log_until("out of first"),
         ["out of inside", "out of first"]
+    );
+}
+
+#[test]
+fn tells_which_keys_are_pressed() {
+    let mut app = App::start("Keys");
+    app.update_until(is_mounted);
+    // The outer one has nothing to draw, so only JavaScript knows it.
+    let inside = app.tree.tag(0);
+    let down = KeyPress {
+        is_down: true,
+        key: "k".to_owned(),
+        code: "KeyK".to_owned(),
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+        is_repeated: true,
+    };
+    app.runtime.key(inside, &down);
+    assert_eq!(
+        app.log_until("outer down k at KeyK with Ctrl again"),
+        [
+            "capture k at KeyK with Ctrl again",
+            "down k at KeyK with Ctrl again",
+            "outer down k at KeyK with Ctrl again",
+        ]
+    );
+    app.runtime.key(
+        inside,
+        &KeyPress {
+            is_down: false,
+            key: "Meta".to_owned(),
+            code: "MetaLeft".to_owned(),
+            modifiers: Modifiers::default(),
+            is_repeated: false,
+        },
+    );
+    assert_eq!(
+        app.log_until("outer up Meta at MetaLeft"),
+        ["outer up Meta at MetaLeft"]
     );
 }
 

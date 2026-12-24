@@ -1,6 +1,6 @@
 // The apps the tests in tests/ open, one for each.
 
-import {useEffect, useRef, useState} from 'react';
+import {Component, useEffect, useRef, useState} from 'react';
 import {
   Animated,
   AppRegistry,
@@ -19,6 +19,7 @@ import {
   useAnimatedValue,
   useColorScheme,
 } from 'react-native';
+import {useShortcut} from 'thinpane';
 
 // Two pairs of overlapping boxes. The red one is first in both, but in the pair
 // on the right it's raised.
@@ -425,6 +426,59 @@ function FocusedButton({onPress, style, ...props}) {
       style={[{width: 100, height: 50, backgroundColor: color}, style]}
     />
   );
+}
+
+// From top to bottom: how often Ctrl+K was pressed, which stops at 3 and goes back
+// with Escape, a button that's green once it hears K itself, a dialog that opens with ?
+// and closes with Escape, and whether a misspelled shortcut fails.
+function Shortcuts() {
+  const [count, setCount] = useState(0);
+  const [isOpen, setIsOpen] = useState(false);
+  const [color, setColor] = useState('#0000ff');
+  useShortcut('Mod+K', count < 3 ? () => setCount(count + 1) : null);
+  useShortcut('?', () => setIsOpen(true));
+  useShortcut('Escape', () => setCount(0));
+  return (
+    <View>
+      <View style={{width: 50 * count, height: 50, backgroundColor: '#ff0000'}} />
+      <Pressable
+        onKeyDown={event => event.nativeEvent.key === 'k' && setColor('#00ff00')}
+        style={{height: 50, backgroundColor: color}}
+      />
+      <View style={{height: 50}}>{isOpen && <Dialog close={() => setIsOpen(false)} />}</View>
+      <ErrorColor message="`Ctl+K` isn't a shortcut: `Ctl` isn't Mod, Ctrl, Alt, Shift or Meta">
+        <Misspelled />
+      </ErrorColor>
+    </View>
+  );
+}
+
+function Dialog({close}) {
+  useShortcut('Escape', close);
+  return <View style={{height: 50, backgroundColor: '#ffff00'}} />;
+}
+
+function Misspelled() {
+  useShortcut('Ctl+K', () => {});
+}
+
+// Green if what's inside failed with a message.
+class ErrorColor extends Component {
+  state = {};
+
+  static getDerivedStateFromError(error) {
+    return {error};
+  }
+
+  render() {
+    const {children, message} = this.props;
+    const {error} = this.state;
+    if (!error) {
+      return children;
+    }
+    const color = error.message === message ? '#00ff00' : '#ff0000';
+    return <View style={{height: 50, backgroundColor: color}} />;
+  }
 }
 
 // A button that's half cut off, in front of another that fills the window. Both
@@ -1242,4 +1296,5 @@ AppRegistry.registerComponent('Sections', () => Sections);
 AppRegistry.registerComponent('InvertedSections', () => () => <Sections inverted />);
 AppRegistry.registerComponent('Waiting', () => Waiting);
 AppRegistry.registerComponent('Transforms', () => Transforms);
+AppRegistry.registerComponent('Shortcuts', () => Shortcuts);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

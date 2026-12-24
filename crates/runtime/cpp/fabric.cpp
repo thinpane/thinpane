@@ -600,6 +600,18 @@ void Fabric::press(react::Tag tag) {
   }
 }
 
+void Fabric::key(react::Tag tag, const KeyPress& key) {
+  if (auto view = views_.find(tag); view != views_.end()) {
+    view->second.eventEmitter->dispatchEvent(
+        key.is_down ? "keyDown" : "keyUp",
+        folly::dynamic::object("key", std::string(key.key))("code", std::string(key.code))(
+            "ctrlKey", key.modifiers.ctrl)("shiftKey", key.modifiers.shift)(
+            "altKey", key.modifiers.alt)("metaKey", key.modifiers.meta)("repeat", key.is_repeated)(
+            "isComposing", false),
+        react::RawEvent::Category::Discrete);
+  }
+}
+
 void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
   if (view.componentHandle == react::ParagraphShadowNode::Handle()) {
     setText(transaction, view);

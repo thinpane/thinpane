@@ -6,6 +6,7 @@ use std::{
 };
 
 mod focus;
+mod key_scrolling;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
@@ -20,6 +21,7 @@ use crate::{
 };
 
 use focus::Focus;
+pub use key_scrolling::KeyScroll;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {

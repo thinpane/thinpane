@@ -14,6 +14,8 @@ pub struct Focus {
     uses_keyboard: bool,
     /// The one the app was told about.
     reported: Option<i32>,
+    /// The view that was pressed last, whether or not it can be focused.
+    pub pressed: Option<i32>,
 }
 
 impl ViewTree {
@@ -46,6 +48,7 @@ impl ViewTree {
     /// they can't be.
     pub fn focus_pressed(&mut self, pressed: Option<i32>) {
         self.focus.uses_keyboard = false;
+        self.focus.pressed = pressed;
         let mut next = pressed;
         while let Some(tag) = next
             && !self.can_focus(tag)
@@ -114,7 +117,7 @@ impl ViewTree {
     }
 
     /// Whether neither it nor a view around it is hidden.
-    fn is_shown(&self, mut tag: i32) -> bool {
+    pub(super) fn is_shown(&self, mut tag: i32) -> bool {
         while tag != ROOT_TAG {
             let Some(view) = self.views.get(&tag) else {
                 return false;

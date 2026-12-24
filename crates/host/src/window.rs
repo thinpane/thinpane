@@ -1,11 +1,16 @@
-use std::sync::Arc;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
 
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
-use runtime::{ColorScheme, DragPhase, ImageRequest, Modifiers, Offset, Runtime, WindowMetrics};
+use runtime::{
+    ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset, Runtime, WindowMetrics,
+};
 use text::FontFile;
 use url::Url;
 use winit::{
@@ -14,7 +19,8 @@ use winit::{
     error::EventLoopError,
     event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
-    keyboard::{Key, NamedKey},
+    keyboard::{Key, NamedKey, PhysicalKey},
+    platform::modifier_supplement::KeyEventExtModifierSupplement,
     window::{Window, WindowId},
 };
 
@@ -26,11 +32,13 @@ use crate::{
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
-    tree::ViewTree,
+    keys,
+    shortcuts::{self, Press, Shortcuts},
+    tree::{KeyScroll, ViewTree},
 };
 
-/// How far one click of a mouse wheel scrolls, in logical pixels.
-const WHEEL_STEP: f64 = 50.0;
+/// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
+const SCROLL_STEP: f64 = 50.0;
 
 /// How much space images from the web can take on disk.
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
@@ -84,6 +92,9 @@ struct OpenWindow {
     tree: ViewTree,
     images: ImageLoader,
     pointer: Pointer,
+    shortcuts: Arc<Mutex<Shortcuts>>,
+    /// The keys that are held after a shortcut, which nothing else hears of.
+    shortcut_keys: HashSet<PhysicalKey>,
     /// The view that fingers on a touchpad are scrolling.
     dragged: Option<i32>,
     renderer: SkiaWindowRenderer,
@@ -106,7 +117,7 @@ impl Host<'_> {
 
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window);
-        let (runtime, images) = self.start_app(script, metrics);
+        let (runtime, images, shortcuts) = self.start_app(script, metrics);
 
         let size = window.inner_size();
         let mut renderer = SkiaWindowRenderer::new();
@@ -120,6 +131,8 @@ impl Host<'_> {
             tree: ViewTree::new(),
             images,
             pointer: Pointer::default(),
+            shortcuts,
+            shortcut_keys: HashSet::new(),
             dragged: None,
             renderer,
             is_occluded: false,
@@ -134,6 +147,7 @@ impl Host<'_> {
             runtime,
             images,
             pointer,
+            shortcut_keys,
             renderer,
             is_occluded,
             window,
@@ -144,13 +158,15 @@ impl Host<'_> {
         window.set_theme(appearance::theme(self.color_scheme, None));
 
         let metrics = metrics(&window);
-        let (runtime, images) = self.start_app(script, metrics);
+        let (runtime, images, shortcuts) = self.start_app(script, metrics);
         let open = OpenWindow {
             runtime,
             metrics,
             tree: ViewTree::new(),
             images,
             pointer: pointer.for_new_app(),
+            shortcuts,
+            shortcut_keys,
             dragged: None,
             renderer,
             is_occluded,
@@ -162,11 +178,17 @@ impl Host<'_> {
         open
     }
 
-    fn start_app(&self, script: &[u8], metrics: WindowMetrics) -> (Runtime, ImageLoader) {
+    fn start_app(
+        &self,
+        script: &[u8],
+        metrics: WindowMetrics,
+    ) -> (Runtime, ImageLoader, Arc<Mutex<Shortcuts>>) {
         let client = Arc::new(Client::default());
+        let shortcuts = Arc::default();
         let delegate = HostDelegate {
             proxy: self.proxy.clone(),
             sources: self.server.as_ref().map(DevServer::sources),
+            shortcuts: Arc::clone(&shortcuts),
         };
         let runtime = Runtime::new(
             delegate,
@@ -196,7 +218,7 @@ impl Host<'_> {
             // It fails only once the event loop is gone, when nothing is shown.
             let _ = proxy.send_event(wake);
         });
-        (runtime, images)
+        (runtime, images, shortcuts)
     }
 }
 
@@ -252,7 +274,7 @@ impl OpenWindow {
     fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
         let (delta, is_drag) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
-                (Vec2::new(x.into(), y.into()) * WHEEL_STEP, false)
+                (Vec2::new(x.into(), y.into()) * SCROLL_STEP, false)
             }
             MouseScrollDelta::PixelDelta(delta) => {
                 let delta = delta.to_logical::<f64>(self.window.scale_factor());
@@ -286,28 +308,82 @@ impl OpenWindow {
     }
 
     fn press_key(&mut self, event: &KeyEvent) {
+        if self.press_shortcut(event) {
+            return;
+        }
+        self.report_key(event);
         let Modifiers {
             ctrl,
             shift,
             alt,
             meta,
         } = self.pointer.modifiers();
-        // Those are for shortcuts.
+        // With those, a key means something else.
         if ctrl || alt || meta {
             return;
         }
-        match event.logical_key {
-            Key::Named(NamedKey::Tab) => {
+        let Key::Named(key) = event.logical_key else {
+            return;
+        };
+        let focused = self.tree.focused();
+        match (key, focused) {
+            (NamedKey::Tab, _) => {
                 self.tree.move_focus(shift);
                 self.report_focus();
                 self.window.request_redraw();
             }
-            Key::Named(NamedKey::Enter | NamedKey::Space) if !event.repeat => {
-                if let Some(tag) = self.tree.focused() {
+            (NamedKey::Enter | NamedKey::Space, Some(tag)) => {
+                if !event.repeat {
                     self.runtime.press(tag);
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(scroll) = key_scroll(key, shift)
+                    && self.tree.scroll_with_key(scroll)
+                {
+                    self.window.request_redraw();
+                }
+            }
+        }
+    }
+
+    fn release_key(&mut self, event: &KeyEvent) {
+        if !self.shortcut_keys.remove(&event.physical_key) {
+            self.report_key(event);
+        }
+    }
+
+    /// Returns whether the key belongs to a shortcut, which then ran if it wasn't held
+    /// already.
+    fn press_shortcut(&mut self, event: &KeyEvent) -> bool {
+        if event.repeat {
+            return self.shortcut_keys.contains(&event.physical_key);
+        }
+        let press = Press {
+            logical: &event.logical_key,
+            unmodified: &event.key_without_modifiers(),
+            physical: event.physical_key,
+            modifiers: self.pointer.modifiers(),
+        };
+        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), &press);
+        if let Some(id) = shortcut {
+            self.shortcut_keys.insert(event.physical_key);
+            self.runtime.shortcut(id);
+        }
+        shortcut.is_some()
+    }
+
+    /// Tells the view that has the focus.
+    fn report_key(&self, event: &KeyEvent) {
+        if let Some(tag) = self.tree.focused() {
+            let key = KeyPress {
+                is_down: event.state == ElementState::Pressed,
+                key: keys::key(&event.logical_key),
+                code: keys::code(event.physical_key),
+                modifiers: self.pointer.modifiers(),
+                is_repeated: event.repeat,
+            };
+            self.runtime.key(tag, &key);
         }
     }
 
@@ -341,6 +417,29 @@ impl OpenWindow {
             }
         }
     }
+}
+
+/// How a key scrolls, if it does.
+fn key_scroll(key: NamedKey, shift: bool) -> Option<KeyScroll> {
+    let by = |x, y| KeyScroll::By(Vec2::new(x, y) * SCROLL_STEP);
+    Some(match key {
+        NamedKey::ArrowUp => by(0.0, -1.0),
+        NamedKey::ArrowDown => by(0.0, 1.0),
+        NamedKey::ArrowLeft => by(-1.0, 0.0),
+        NamedKey::ArrowRight => by(1.0, 0.0),
+        NamedKey::PageUp => KeyScroll::Page { is_backwards: true },
+        NamedKey::PageDown => KeyScroll::Page {
+            is_backwards: false,
+        },
+        NamedKey::Space => KeyScroll::Page {
+            is_backwards: shift,
+        },
+        NamedKey::Home => KeyScroll::All { is_backwards: true },
+        NamedKey::End => KeyScroll::All {
+            is_backwards: false,
+        },
+        _ => return None,
+    })
 }
 
 fn offset(scroll: Vec2) -> Offset {
@@ -476,12 +575,16 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 // Those only repeat what was already pressed.
                 is_synthetic: false,
                 ..
-            } if event.state == ElementState::Pressed => open.press_key(&event),
+            } => match event.state {
+                ElementState::Pressed => open.press_key(&event),
+                ElementState::Released => open.release_key(&event),
+            },
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {
                     // The release may never come.
                     open.pointer.cancel(&open.tree, &open.runtime);
+                    open.shortcut_keys.clear();
                 }
                 open.runtime.set_focused(is_focused);
             }
