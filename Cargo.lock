@@ -4034,6 +4034,7 @@ version = "0.0.0"
 dependencies = [
  "anyrender",
  "bytemuck",
+ "icu_properties",
  "kurbo",
  "parley",
  "peniko",

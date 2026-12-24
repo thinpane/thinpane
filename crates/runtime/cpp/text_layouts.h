@@ -29,11 +29,16 @@ class TextLayouts final : public facebook::react::TextLayoutManager {
       const facebook::react::TextLayoutContext& context,
       const facebook::react::LayoutConstraints& constraints) const override;
 
-  // The layout to draw a paragraph with, given the width it ended up with.
+  facebook::react::LinesMeasurements measureLines(
+      const facebook::react::AttributedStringBox& text,
+      const facebook::react::ParagraphAttributes& paragraph,
+      const facebook::react::Size& size) const override;
+
+  // The layout to draw a paragraph with, given the size it ended up with.
   Layout get(
       const facebook::react::AttributedString& text,
       const facebook::react::ParagraphAttributes& paragraph,
-      float width,
+      const facebook::react::Size& size,
       float scale) const;
 
  private:

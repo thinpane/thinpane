@@ -6,8 +6,8 @@ use std::{
 };
 
 use ::text::{
-    Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style, TextLayout,
-    Transform,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, LineBreak, LineStyle, Paragraph, Run,
+    Shadow, Style, TextLayout, Transform, VerticalAlignment,
 };
 use peniko::{
     Color,
@@ -15,8 +15,8 @@ use peniko::{
 };
 
 use crate::ffi::{
-    EllipsizeMode, TextAlignment, TextDecorationStyle, TextParagraph, TextRun, TextTransform,
-    TextView,
+    self, EllipsizeMode, TextAlignment, TextAlignmentVertical, TextBounds, TextDecorationStyle,
+    TextLine, TextParagraph, TextRun, TextTransform, TextView, WritingDirection,
 };
 
 /// React Native measures text on any thread.
@@ -34,10 +34,17 @@ impl TextContext {
         &self,
         runs: &[TextRun],
         paragraph: TextParagraph,
-        min_width: f32,
-        max_width: f32,
-        scale: f32,
+        bounds: TextBounds,
     ) -> Box<LayoutHandle> {
+        let largest = runs.iter().map(|run| run.font_size).fold(0.0, f32::max);
+        let min_font_size = paragraph
+            .min_font_size
+            .max(paragraph.min_font_scale * largest);
+        let min_scale = if paragraph.fits && min_font_size < largest {
+            min_font_size / largest
+        } else {
+            1.0
+        };
         let runs: Vec<_> = runs.iter().map(to_run).collect();
         let alignment = match paragraph.alignment {
             TextAlignment::End => Alignment::End,
@@ -55,13 +62,31 @@ impl TextContext {
         };
         let paragraph = Paragraph {
             alignment,
+            vertical_alignment: match paragraph.vertical_alignment {
+                TextAlignmentVertical::Center => VerticalAlignment::Center,
+                TextAlignmentVertical::Bottom => VerticalAlignment::Bottom,
+                _ => VerticalAlignment::Top,
+            },
+            direction: match paragraph.direction {
+                WritingDirection::LeftToRight => BaseDirection::Ltr,
+                WritingDirection::RightToLeft => BaseDirection::Rtl,
+                _ => BaseDirection::Auto,
+            },
+            line_break: match paragraph.line_break {
+                ffi::LineBreak::Normal => LineBreak::Normal,
+                ffi::LineBreak::Loose => LineBreak::Loose,
+                _ => LineBreak::Strict,
+            },
             max_lines: NonZeroUsize::new(paragraph.max_lines),
             ellipsize,
+            min_scale,
         };
         let bounds = Bounds {
-            min_width,
-            max_width,
-            scale,
+            min_width: bounds.min_width,
+            max_width: bounds.max_width,
+            min_height: bounds.min_height,
+            max_height: bounds.max_height,
+            scale: bounds.scale,
         };
         let layout = self.0.lock().unwrap().layout(&runs, paragraph, bounds);
         Box::new(LayoutHandle(Arc::new(layout)))
@@ -75,6 +100,23 @@ impl LayoutHandle {
 
     pub fn height(&self) -> f32 {
         self.0.height()
+    }
+
+    pub fn lines(&self) -> Vec<TextLine> {
+        let lines = self.0.lines().into_iter();
+        lines
+            .map(|line| TextLine {
+                text: line.text.to_owned(),
+                x: line.frame.x0 as f32,
+                y: line.frame.y0 as f32,
+                width: line.frame.width() as f32,
+                height: line.frame.height() as f32,
+                ascender: line.ascender as f32,
+                descender: line.descender as f32,
+                cap_height: line.cap_height as f32,
+                x_height: line.x_height as f32,
+            })
+            .collect()
     }
 
     pub fn views(&self) -> Vec<TextView> {

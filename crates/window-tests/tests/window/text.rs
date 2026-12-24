@@ -8,6 +8,11 @@ fn cut_text() {
 }
 
 #[test]
+fn text_layouts() {
+    assert_screenshot("TextLayouts", 420, 320);
+}
+
+#[test]
 fn text_lines() {
     assert_screenshot("TextLines", 420, 300);
 }

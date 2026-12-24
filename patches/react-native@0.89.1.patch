@@ -146,6 +146,43 @@ index 9054157d3b9c27d8881fe0687fd5a1880ed78e9c..8298539c5ef8085a7ecb418322f671ac
    bool performingMicrotaskCheckpoint_{false};
    void performMicrotaskCheckpoint(jsi::Runtime &runtime);
  
+diff --git a/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.cpp b/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.cpp
+index 0444a94b25cc2c173735bf6ef8b0c8a2c35a0485..cb88a07c89cf2f5546822a8f0d112e5d748e59bc 100644
+--- a/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.cpp
++++ b/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.cpp
+@@ -36,4 +36,11 @@ TextMeasurement TextLayoutManager::measure(
+       .attachments = attachments};
+ }
+ 
++LinesMeasurements TextLayoutManager::measureLines(
++    const AttributedStringBox& /*attributedStringBox*/,
++    const ParagraphAttributes& /*paragraphAttributes*/,
++    const Size& /*size*/) const {
++  return {};
++}
++
+ } // namespace facebook::react
+diff --git a/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.h b/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.h
+index 9cf9543b6282134a66432757bdd40f16dfc371d8..6fdd865ecafaac642ec32ab31dcdc279c6dcb572 100644
+--- a/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.h
++++ b/ReactCommon/react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager/TextLayoutManager.h
+@@ -51,6 +51,16 @@ class TextLayoutManager {
+       const TextLayoutContext &layoutContext,
+       const LayoutConstraints &layoutConstraints) const;
+ 
++  /*
++   * Measures the lines of `attributedStringBox` laid out at `size`. This
++   * implementation does not lay text out and returns no lines; a subclass that
++   * does, such as Fantom's `FantomTextLayoutManager`, overrides it.
++   */
++  virtual LinesMeasurements measureLines(
++      const AttributedStringBox &attributedStringBox,
++      const ParagraphAttributes &paragraphAttributes,
++      const Size &size) const;
++
+  protected:
+   std::shared_ptr<const ContextContainer> contextContainer_;
+   TextMeasureCache textMeasureCache_;
 diff --git a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp b/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp
 index e84624567aadff3659695a9e85deb37fb0894567..a3fcfa76cf81ee3addebbdf21bf4b34176821d2a 100644
 --- a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp

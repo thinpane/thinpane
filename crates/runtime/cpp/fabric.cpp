@@ -499,10 +499,12 @@ void Fabric::setText(Transaction& transaction, const react::ShadowView& view) co
 
 TextLayouts::Layout Fabric::getTextLayout(const react::ShadowView& view) const {
   const auto& paragraph = getParagraph(view);
+  // The state keeps old attributes if nothing else changes.
+  const auto& props = static_cast<const react::ParagraphProps&>(*view.props);
   return textLayouts_->get(
       paragraph.attributedString,
-      paragraph.paragraphAttributes,
-      paragraph.layoutSize.width,
+      props.paragraphAttributes,
+      paragraph.layoutSize,
       view.layoutMetrics.pointScaleFactor);
 }
 

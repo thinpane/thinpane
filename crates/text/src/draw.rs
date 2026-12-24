@@ -26,7 +26,8 @@ impl TextLayout {
     /// line.
     pub fn bounds(&self) -> Rect {
         let size = Size::new(self.width.into(), self.height.into());
-        let letters = size.to_rect().inflate(size.height, size.height);
+        let text = Rect::from_origin_size((0.0, f64::from(self.top)), size);
+        let letters = text.inflate(size.height, size.height);
         self.paints()
             .filter_map(|paint| paint.shadow)
             .fold(letters, |bounds, shadow| {
@@ -52,7 +53,10 @@ impl TextLayout {
     }
 
     fn draw_layer(&self, layer: Layer, scene: &mut impl PaintScene, transform: Affine) {
-        for Block { layout, breaks, y } in &self.blocks {
+        for Block {
+            layout, breaks, y, ..
+        } in &self.blocks
+        {
             let transform = transform * Affine::translate((0.0, f64::from(*y)));
             // Only the edges of the line cut it: letters can be taller than it.
             let is_clipped = matches!(breaks, Breaks::Never) && layout.width() > self.width;
@@ -90,6 +94,40 @@ impl TextLayout {
         Some(item.paint.run)
     }
 
+    pub fn lines(&self) -> Vec<LineInfo<'_>> {
+        let mut infos = Vec::with_capacity(self.line_count());
+        let mut starts = Vec::with_capacity(self.line_count());
+        for block in &self.blocks {
+            for (line, info) in block.layout.lines().zip(lines(&block.layout)) {
+                let baseline = f64::from(line.metrics().baseline);
+                let fonts = info.items.iter().filter_map(|item| item.glyphs.as_ref());
+                let fonts = fonts.map(|glyphs| glyphs.run().font_metrics());
+                let (cap_height, x_height) = fonts.fold((0.0, 0.0), |(cap, x), font| {
+                    (
+                        font.cap_height.unwrap_or(font.ascent).max(cap),
+                        font.x_height.unwrap_or(font.ascent / 2.0).max(x),
+                    )
+                });
+                let y = f64::from(block.y);
+                let x = info.visible;
+                starts.push(block.start + line.text_range().start);
+                infos.push(LineInfo {
+                    text: "",
+                    frame: Rect::new(x.start, y + info.top, x.end, y + info.bottom),
+                    ascender: baseline - info.top,
+                    descender: info.bottom - baseline,
+                    cap_height: cap_height.into(),
+                    x_height: x_height.into(),
+                });
+            }
+        }
+        starts.push(self.text.len());
+        for (info, range) in infos.iter_mut().zip(starts.windows(2)) {
+            info.text = &self.text[range[0]..range[1]];
+        }
+        infos
+    }
+
     /// The runs that are views, and where they are. Those that were cut aren't
     /// there.
     pub fn views(&self) -> impl Iterator<Item = (usize, Rect)> {
@@ -112,6 +150,21 @@ impl Shadow {
         // The same as a box's.
         FilterEffect::blur(self.radius / 2.0)
     }
+}
+
+/// A line as it's shown. Lengths are in logical pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineInfo<'a> {
+    /// With the line break or space that it ends with.
+    pub text: &'a str,
+    /// Without the blank space that wrapping leaves at its end.
+    pub frame: Rect,
+    /// How far the line reaches over and under the letters' baseline.
+    pub ascender: f64,
+    pub descender: f64,
+    /// How tall capital letters and an "x" are, in the largest font.
+    pub cap_height: f64,
+    pub x_height: f64,
 }
 
 struct Line<'a> {

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use parley::{BaseDirection, Layout, Line};
 
-use crate::{Breaks, Ellipsize, Paint, Piece, TextContext, break_lines};
+use crate::{Breaks, Ellipsize, Paint, Paragraph, Part, Piece, TextContext, break_lines};
 
 const ELLIPSIS: &str = "…";
 
@@ -25,29 +25,31 @@ pub struct LastLine {
 
 impl TextContext {
     /// Makes the last line of a text that has been broken into more lines than
-    /// it may have. `line` is that line's index, and the text has no blank space
-    /// at its end.
+    /// it may have. `line` is that line's part and its index there, and the text has no
+    /// blank space at its end.
     pub(crate) fn cut(
         &mut self,
         pieces: &[Piece],
         text: &str,
-        layout: &Layout<Paint>,
-        line: usize,
-        ellipsize: Ellipsize,
+        parts: &[Part],
+        line: (usize, usize),
+        paragraph: &Paragraph,
         max_width: f32,
     ) -> LastLine {
-        let range = layout.get(line).unwrap().text_range().start..text.len();
+        let ellipsize = paragraph.ellipsize;
+        let Part { start, layout } = &parts[line.0];
+        let range = start + layout.get(line.1).unwrap().text_range().start..text.len();
         let direction = if layout.is_rtl() {
             BaseDirection::Rtl
         } else {
             BaseDirection::Ltr
         };
-        let cuts = cuts(layout, line, range.clone(), ellipsize, max_width);
+        let cuts = cuts(parts, line, range.clone(), ellipsize, max_width);
         let mut make = |kept: usize| {
             let Cut { start, end, .. } = cuts[kept];
             let pieces = line_pieces(pieces, text, &range, start..end, ellipsize);
             let text: String = pieces.iter().map(|piece| piece.text).collect();
-            let mut layout = self.shape(&pieces, &text, direction);
+            let mut layout = self.shape(&pieces, &text, direction, paragraph.line_break);
             break_lines(&mut layout, Breaks::Never, f32::MAX);
             LastLine { text, layout }
         };
@@ -86,23 +88,26 @@ impl TextContext {
 /// The order doesn't depend on the width, so that a line is cut in the same
 /// place when it's laid out again in the width it measured.
 fn cuts(
-    layout: &Layout<Paint>,
-    line: usize,
+    parts: &[Part],
+    line: (usize, usize),
     range: Range<usize>,
     ellipsize: Ellipsize,
     max_width: f32,
 ) -> Vec<Cut> {
-    let lines = (line..layout.len()).filter_map(|index| layout.get(index));
     // The line ends at the first line break, and what's kept of the text's end
-    // starts after the last one.
-    let mut from_start = lines
-        .clone()
-        .flat_map(|line| characters(&line))
+    // starts after the last one. Both are in a single part.
+    let mut from_start = lines(&parts[line.0], line.1)
+        .flat_map(|(start, line)| characters(start, &line))
         .take_while(|character| !character.breaks_line && character.range.start < range.end)
         .peekable();
-    let mut from_end = lines
+    let end = parts
+        .iter()
+        .rposition(|part| part.start < range.end)
+        .unwrap();
+    let first = if end == line.0 { line.1 } else { 0 };
+    let mut from_end = lines(&parts[end], first)
         .rev()
-        .flat_map(|line| characters(&line).into_iter().rev())
+        .flat_map(|(start, line)| characters(start, &line).into_iter().rev())
         .skip_while(|character| character.range.start >= range.end)
         .take_while(|character| !character.breaks_line)
         .peekable();
@@ -147,20 +152,26 @@ fn cuts(
     cuts
 }
 
+/// The lines of a part from an index on, and where it starts.
+fn lines(part: &Part, first: usize) -> impl DoubleEndedIterator<Item = (usize, Line<'_, Paint>)> {
+    let Part { start, layout } = part;
+    (first..layout.len()).filter_map(|index| Some((*start, layout.get(index)?)))
+}
+
 struct Character {
     range: Range<usize>,
     advance: f32,
     breaks_line: bool,
 }
 
-/// A line's characters, in the order of the text.
-fn characters(line: &Line<Paint>) -> Vec<Character> {
+/// A line's characters, in the order of the text. The part it's in starts at `start`.
+fn characters(start: usize, line: &Line<Paint>) -> Vec<Character> {
     let mut characters: Vec<_> = line
         .runs()
         .flat_map(|run| {
             run.clusters()
                 .map(|cluster| Character {
-                    range: cluster.text_range(),
+                    range: start + cluster.text_range().start..start + cluster.text_range().end,
                     advance: cluster.advance(),
                     breaks_line: cluster.is_hard_line_break(),
                 })
@@ -202,7 +213,7 @@ fn line_pieces<'a>(
 }
 
 /// The pieces in a range of the text.
-fn slice<'a>(pieces: &[Piece<'a>], range: Range<usize>) -> Vec<Piece<'a>> {
+pub fn slice<'a>(pieces: &[Piece<'a>], range: Range<usize>) -> Vec<Piece<'a>> {
     let mut offset = 0;
     pieces
         .iter()

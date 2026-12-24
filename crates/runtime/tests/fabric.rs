@@ -484,6 +484,61 @@ fn lays_out_views_in_text() {
 }
 
 #[test]
+fn describes_lines_to_apps() {
+    let lines = r#"lines [["one\n",0,0,20],["two",0,20,20]]"#;
+    App::start("TextLayouts").log_until(lines);
+}
+
+#[test]
+fn aligns_text() {
+    let mut app = App::start("TextLayouts");
+    app.update_until(is_mounted);
+    let frame = |index: usize| app.tree.views()[index].frame;
+    let lines = |index: usize| app.tree.text(index).layout.lines();
+
+    // Next to each other, on the same baseline.
+    let baseline = |index| f64::from(frame(index).y) + lines(index)[0].ascender;
+    assert!(frame(2).y > frame(1).y + 10.0);
+    assert!((baseline(1) - baseline(2)).abs() <= 1.0);
+
+    // At the bottom, where it's also pressed and has its views.
+    assert_eq!(lines(6)[0].frame.y0, 80.0);
+    let text = app.tree.tag(6);
+    let view = app.tree.nodes[&text].children[0];
+    let view = app.tree.nodes[&view].view.as_ref().unwrap().frame;
+    assert!(view.y > 80.0 && view.y + view.height <= 100.0, "{view:?}");
+
+    // On the right.
+    assert!((lines(7)[0].frame.x1 - 100.0).abs() < 1.0);
+
+    app.touch_at(TouchPhase::Start, text, 5.0, 90.0);
+    app.touch_at(TouchPhase::End, text, 5.0, 90.0);
+    app.log_until("pressed");
+}
+
+#[test]
+fn makes_text_smaller_to_fit() {
+    let mut app = App::start("TextLayouts");
+    app.update_until(is_mounted);
+    let text = &app.tree.text(4).layout;
+    assert_eq!(text.text(), "too long to fit");
+    assert!(text.width() <= 100.0);
+    // As little as possible.
+    assert!(text.width() > 90.0, "{}", text.width());
+    // This one can't get small enough.
+    assert!(app.tree.text(5).layout.text().ends_with('…'));
+}
+
+#[test]
+fn shows_more_lines_in_the_same_space() {
+    let mut app = App::start("TextLayouts");
+    app.update_until(is_mounted);
+    assert_eq!(app.tree.text(3).layout.text(), "one…");
+    app.run("setNumberOfLines(2)");
+    app.update_until(|tree| tree.text(3).layout.text() == "one\ntwo");
+}
+
+#[test]
 fn lays_out_again_when_resized() {
     let mut app = App::start("App");
     app.update_until(is_mounted);

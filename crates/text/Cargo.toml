@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 anyrender = "0.16.0"
 bytemuck = "1.25.2"
+icu_properties = "2.4"
 kurbo = "0.13.1"
 parley = { version = "0.14.0", features = ["bytemuck", "complex-scripts"] }
 peniko = "0.6"

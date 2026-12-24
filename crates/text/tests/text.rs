@@ -4,13 +4,15 @@ use anyrender::{Paint, Scene, recording::GlyphRunCommand, recording::RenderComma
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
 use text::{
-    Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style,
-    TextContext, TextLayout, Transform,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, LineBreak, LineStyle, Paragraph, Run,
+    Shadow, Style, TextContext, TextLayout, Transform, VerticalAlignment,
 };
 
 const UNBOUNDED: Bounds = Bounds {
     min_width: 0.0,
     max_width: f32::INFINITY,
+    min_height: 0.0,
+    max_height: f32::INFINITY,
     scale: 1.0,
 };
 
@@ -79,6 +81,7 @@ fn fits_in_its_own_width() {
                 min_width: natural.width(),
                 max_width: natural.width(),
                 scale,
+                ..UNBOUNDED
             };
             let again = context.layout(&runs, aligned(Alignment::Center), exact);
             assert_eq!(again.line_count(), 1, "{text} at {scale}");
@@ -344,6 +347,7 @@ fn cuts_the_same_in_its_own_width() {
                         min_width: layout.width(),
                         max_width: layout.width(),
                         scale,
+                        ..UNBOUNDED
                     };
                     let again = context.layout(&[plain(text)], paragraph, exact);
                     let case = format!("{text} {ellipsize:?} {lines} {max_width}");
@@ -592,7 +596,7 @@ fn fills_the_line_behind_text() {
     assert!((area.y0, (area.y1 - f64::from(layout.height())).abs() <= 1.0) == (0.0, true));
 
     // It leaves nothing between lines, and leaves out the space where they wrap.
-    let runs = [highlighted("aaaa bbbb", 14.0)];
+    let runs = [highlighted("aaaa aaaa", 14.0)];
     let word = context
         .layout(&[plain("aaaa")], Paragraph::default(), UNBOUNDED)
         .width();
@@ -762,4 +766,257 @@ fn styles_the_line_around_views() {
     // The background is behind it too, but there's no line under it.
     assert!(background.x0 == 0.0 && background.x1 > view.x1);
     assert!(before.x1 <= view.x0 + 0.01 && after.x0 >= view.x1 - 0.01);
+}
+
+/// Which side of a wide layout each line is on.
+fn sides(layout: &TextLayout) -> Vec<&'static str> {
+    let lines = layout.lines();
+    let side = |x0: f64, x1: f64| match (x0 < 1.0, x1 > f64::from(layout.width()) - 1.0) {
+        (true, false) => "left",
+        (false, true) => "right",
+        _ => "neither",
+    };
+    lines
+        .iter()
+        .map(|line| side(line.frame.x0, line.frame.x1))
+        .collect()
+}
+
+#[test]
+fn breaks_words_longer_than_a_line() {
+    let mut context = TextContext::default();
+    let runs = [plain("a wwwwwwwwwwwwwwwwwwww b")];
+    let layout = context.layout(&runs, Paragraph::default(), at_most(80.0));
+    assert!(layout.line_count() > 3);
+    for line in layout.lines() {
+        assert!(line.frame.x1 <= 80.0, "{line:?}");
+    }
+}
+
+#[test]
+fn each_paragraph_has_a_direction() {
+    let mut context = TextContext::default();
+    let bounds = Bounds {
+        min_width: 300.0,
+        ..at_most(300.0)
+    };
+    let mut sides_of = |text, direction, alignment| {
+        let paragraph = Paragraph {
+            direction,
+            ..aligned(alignment)
+        };
+        sides(&context.layout(&[plain(text)], paragraph, bounds))
+    };
+    let mixed = "one\nשלום\n12\nאחת one\none אחת";
+    let (auto, start) = (BaseDirection::Auto, Alignment::Start);
+    assert_eq!(
+        sides_of(mixed, auto, start),
+        ["left", "right", "left", "right", "left"]
+    );
+    assert_eq!(
+        sides_of(mixed, auto, Alignment::End),
+        ["right", "left", "right", "left", "right"]
+    );
+    assert_eq!(sides_of(mixed, auto, Alignment::Left), ["left"; 5]);
+    assert_eq!(sides_of(mixed, BaseDirection::Rtl, start), ["right"; 5]);
+    assert_eq!(sides_of(mixed, BaseDirection::Ltr, start), ["left"; 5]);
+    // The direction of what's inside an isolate doesn't count.
+    assert_eq!(
+        sides_of("\u{2067}שלום\u{2069} one\nשלום", auto, start),
+        ["left", "right"]
+    );
+}
+
+#[test]
+fn directions_dont_change_lines() {
+    let mut context = TextContext::default();
+    for text in [
+        "one\n\nשלום\r\n\none two three four\n",
+        "\n\nשלום\none\n\n",
+        "שלום\r\none",
+    ] {
+        let mut layout = |direction| {
+            let paragraph = Paragraph {
+                direction,
+                ..Paragraph::default()
+            };
+            context.layout(&[plain(text)], paragraph, at_most(60.0))
+        };
+        let (split, whole) = (layout(BaseDirection::Auto), layout(BaseDirection::Ltr));
+        let lines = |layout: &TextLayout| -> Vec<_> {
+            let lines = layout.lines().into_iter();
+            lines.map(|line| line.text.to_owned()).collect()
+        };
+        assert_eq!(lines(&split), lines(&whole));
+        assert_eq!(lines(&split).concat(), text);
+        assert_eq!(split.height(), whole.height(), "{text:?}");
+    }
+}
+
+#[test]
+fn cuts_paragraphs_with_directions() {
+    let mut context = TextContext::default();
+    let runs = [plain("one two\nשלום לכולם שלום לכולם\nthree four five")];
+    let mut lines = |max_lines, ellipsize| {
+        let layout = context.layout(&runs, cut(max_lines, ellipsize), at_most(80.0));
+        assert!(layout.width() <= 80.0);
+        let lines = layout.lines().into_iter();
+        lines.map(|line| line.text.to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(1, Ellipsize::Tail), ["one two…"]);
+    let two = lines(2, Ellipsize::Tail);
+    assert_eq!(two[0], "one two\n");
+    assert!(
+        two[1].starts_with("שלום") && two[1].ends_with('…'),
+        "{two:?}"
+    );
+    let head = lines(1, Ellipsize::Head);
+    assert!(
+        head[0].starts_with('…') && head[0].ends_with("five"),
+        "{head:?}"
+    );
+    let middle = lines(1, Ellipsize::Middle);
+    assert!(
+        middle[0].starts_with("one") && middle[0].ends_with("five"),
+        "{middle:?}"
+    );
+}
+
+#[test]
+fn describes_its_lines() {
+    let mut context = TextContext::default();
+    let large = Style {
+        font_size: 28.0,
+        ..Style::default()
+    };
+    let runs = [
+        plain("one two "),
+        Run::text("Three", large),
+        plain("\n\nfour"),
+    ];
+    let layout = context.layout(&runs, Paragraph::default(), at_most(90.0));
+    let lines = layout.lines();
+    let texts: Vec<_> = lines.iter().map(|line| line.text).collect();
+    assert_eq!(texts, ["one two ", "Three\n", "\n", "four"]);
+    assert_eq!(lines[0].frame.origin(), Point::ZERO);
+    assert!(lines[0].frame.width() > 0.0 && lines[2].frame.width() == 0.0);
+    for pair in lines.windows(2) {
+        assert!((pair[0].frame.y1 - pair[1].frame.y0).abs() < 0.01);
+    }
+    for (line, glyphs) in [(&lines[0], 0), (&lines[1], 1)] {
+        assert!((line.ascender + line.descender - line.frame.height()).abs() < 0.01);
+        assert!(line.ascender > line.cap_height && line.cap_height > line.x_height);
+        let baseline = f64::from(drawn(&layout)[glyphs].glyphs[0].y);
+        assert!((line.frame.y0 + line.ascender - baseline).abs() < 0.01);
+    }
+    assert!((lines[1].cap_height - lines[0].cap_height * 2.0).abs() < 0.01);
+}
+
+#[test]
+fn aligns_vertically() {
+    let mut context = TextContext::default();
+    let runs = [
+        plain("one\n"),
+        Run::view(Size::new(10.0, 10.0), Style::default()),
+    ];
+    let mut layout = |vertical_alignment, min_height| {
+        let paragraph = Paragraph {
+            vertical_alignment,
+            ..Paragraph::default()
+        };
+        let bounds = Bounds {
+            min_height,
+            ..UNBOUNDED
+        };
+        context.layout(&runs, paragraph, bounds)
+    };
+    let top = layout(VerticalAlignment::Top, 100.0);
+    let free = f64::from(100.0 - top.height());
+    for (alignment, moved) in [
+        (VerticalAlignment::Center, free / 2.0),
+        (VerticalAlignment::Bottom, free),
+    ] {
+        let layout_ = layout(alignment, 100.0);
+        assert_eq!(layout_.height(), top.height());
+        let y = |layout: &TextLayout| f64::from(drawn(layout)[0].glyphs[0].y);
+        let shift = drawn(&layout_)[0].transform.translation().y + y(&layout_)
+            - drawn(&top)[0].transform.translation().y
+            - y(&top);
+        assert!((shift - moved).abs() <= 0.5, "{shift} isn't {moved}");
+        let view = |layout: &TextLayout| layout.views().next().unwrap().1.y0;
+        assert!((view(&layout_) - view(&top) - moved).abs() < 0.01);
+        assert_eq!(layout_.run_at(Point::new(5.0, moved + 5.0)), Some(0));
+        // There's no room.
+        assert_eq!(drawn(&layout(alignment, 5.0)), drawn(&top));
+    }
+}
+
+#[test]
+fn makes_letters_smaller_to_fit() {
+    let mut context = TextContext::default();
+    let small = Style {
+        font_size: 10.0,
+        ..Style::default()
+    };
+    let large = Style {
+        font_size: 40.0,
+        ..Style::default()
+    };
+    let runs = [Run::text("one two ", large), Run::text("three", small)];
+    let mut fit = |max_lines, max_width, max_height, min_scale| {
+        let paragraph = Paragraph {
+            min_scale,
+            ..cut(max_lines, Ellipsize::Tail)
+        };
+        let bounds = Bounds {
+            max_height,
+            ..at_most(max_width)
+        };
+        let layout = context.layout(&runs, paragraph, bounds);
+        let sizes: Vec<_> = drawn(&layout).iter().map(|run| run.font_size).collect();
+        (layout, sizes)
+    };
+    let infinite = f32::INFINITY;
+    // It fits already.
+    assert_eq!(fit(1, 400.0, infinite, 0.1).1, [40.0, 10.0]);
+
+    let (layout, sizes) = fit(1, 100.0, infinite, 0.1);
+    assert_eq!((layout.line_count(), layout.text()), (1, "one two three"));
+    assert!((sizes[0] - sizes[1] * 4.0).abs() < 0.01);
+    assert!(
+        sizes[0] < 40.0 && layout.width() > 90.0,
+        "{layout:?} {sizes:?}"
+    );
+    // The same again in the size it measured.
+    let again = fit(1, layout.width(), layout.height(), 0.1);
+    assert_eq!(drawn(&again.0), drawn(&layout));
+
+    let (layout, sizes) = fit(0, 200.0, 30.0, 0.1);
+    assert!(layout.height() <= 30.0 && sizes[0] > 15.0, "{sizes:?}");
+
+    // They don't get smaller than this, and are cut then.
+    let (layout, sizes) = fit(1, 60.0, infinite, 0.5);
+    assert_eq!(sizes[0], 20.0);
+    assert!(layout.text().ends_with('…'));
+}
+
+#[test]
+fn line_breaks_can_be_strict() {
+    let mut context = TextContext::default();
+    // The small letter can't start a line when it's strict.
+    let runs = [plain("ああぁああ")];
+    let two = context
+        .layout(&[plain("ああ")], Paragraph::default(), UNBOUNDED)
+        .width();
+    let mut first_line = |line_break| {
+        let paragraph = Paragraph {
+            line_break,
+            ..Paragraph::default()
+        };
+        let layout = context.layout(&runs, paragraph, at_most(two));
+        layout.lines()[0].text.to_owned()
+    };
+    assert_eq!(first_line(LineBreak::Strict), "あ");
+    assert_eq!(first_line(LineBreak::Normal), "ああ");
+    assert_eq!(first_line(LineBreak::Loose), "ああ");
 }

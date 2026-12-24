@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -13,32 +14,43 @@ namespace react = facebook::react;
 
 namespace {
 
-// Lines depend on the width only, and the direction comes from the text.
+// Most lines depend on the width only, so the height isn't in the key then.
+bool usesHeight(const react::ParagraphAttributes& paragraph) {
+  auto alignment = paragraph.textAlignVertical.value_or(react::TextAlignmentVertical::Auto);
+  return paragraph.adjustsFontSizeToFit || alignment == react::TextAlignmentVertical::Center ||
+      alignment == react::TextAlignmentVertical::Bottom;
+}
+
 react::PreparedTextCacheKey makeKey(
     const react::AttributedString& text,
     const react::ParagraphAttributes& paragraph,
-    float minimumWidth,
-    float maximumWidth,
+    react::LayoutConstraints constraints,
     float scale) {
+  if (!usesHeight(paragraph)) {
+    constraints.minimumSize.height = 0;
+    constraints.maximumSize.height = std::numeric_limits<float>::infinity();
+  }
+  // The direction comes from the text.
+  constraints.layoutDirection = react::LayoutDirection::Undefined;
   return {
       .attributedString = text,
       .paragraphAttributes = paragraph,
-      .layoutConstraints =
-          {.minimumSize = {.width = minimumWidth, .height = 0},
-           .maximumSize = {.width = maximumWidth, .height = 0}},
+      .layoutConstraints = constraints,
       .pointScaleFactor = scale,
   };
 }
 
-// The key for a paragraph's final width. Rounded to physical pixels, because
+// The key for a paragraph's final size. Rounded to physical pixels, because
 // Yoga's own rounding leaves small errors that would make keys differ.
 react::PreparedTextCacheKey makeKey(
     const react::AttributedString& text,
     const react::ParagraphAttributes& paragraph,
-    float width,
+    const react::Size& size,
     float scale) {
-  auto rounded = std::round(width * scale) / scale;
-  return makeKey(text, paragraph, rounded, rounded, scale);
+  auto round = [scale](float length) { return std::round(length * scale) / scale; };
+  const react::Size rounded{.width = round(size.width), .height = round(size.height)};
+  return makeKey(
+      text, paragraph, react::LayoutConstraints{.minimumSize = rounded, .maximumSize = rounded}, scale);
 }
 
 TextAlignment toAlignment(const react::AttributedString& text) {
@@ -71,6 +83,66 @@ EllipsizeMode toEllipsizeMode(react::EllipsizeMode mode) {
     case react::EllipsizeMode::Clip:
       return EllipsizeMode::Clip;
   }
+}
+
+TextAlignmentVertical toVerticalAlignment(react::TextAlignmentVertical alignment) {
+  switch (alignment) {
+    case react::TextAlignmentVertical::Auto:
+    case react::TextAlignmentVertical::Top:
+      return TextAlignmentVertical::Top;
+    case react::TextAlignmentVertical::Center:
+      return TextAlignmentVertical::Center;
+    case react::TextAlignmentVertical::Bottom:
+      return TextAlignmentVertical::Bottom;
+  }
+}
+
+WritingDirection toDirection(react::WritingDirection direction) {
+  switch (direction) {
+    case react::WritingDirection::Natural:
+      return WritingDirection::Auto;
+    case react::WritingDirection::LeftToRight:
+      return WritingDirection::LeftToRight;
+    case react::WritingDirection::RightToLeft:
+      return WritingDirection::RightToLeft;
+  }
+}
+
+LineBreak toLineBreak(react::LineBreak lineBreak) {
+  switch (lineBreak) {
+    case react::LineBreak::Auto:
+    case react::LineBreak::Strict:
+      return LineBreak::Strict;
+    case react::LineBreak::Normal:
+      return LineBreak::Normal;
+    case react::LineBreak::Loose:
+      return LineBreak::Loose;
+  }
+}
+
+// The same as on iOS and Android.
+constexpr float MIN_FONT_SIZE = 4;
+
+TextParagraph toParagraph(
+    const react::AttributedString& text, const react::ParagraphAttributes& paragraph) {
+  // A paragraph has a single style for these.
+  auto direction = text.isEmpty()
+      ? std::nullopt
+      : text.getFragments().front().textAttributes.baseWritingDirection;
+  auto hasMinimumSize = !std::isnan(paragraph.minimumFontSize);
+  auto hasMinimumScale = !hasMinimumSize && !std::isnan(paragraph.minimumFontScale);
+  return {
+      .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
+      .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
+      .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
+      .vertical_alignment = toVerticalAlignment(
+          paragraph.textAlignVertical.value_or(react::TextAlignmentVertical::Auto)),
+      .direction = toDirection(direction.value_or(react::WritingDirection::Natural)),
+      .line_break = toLineBreak(paragraph.lineBreak),
+      .fits = paragraph.adjustsFontSizeToFit,
+      .min_font_size = hasMinimumSize ? paragraph.minimumFontSize : MIN_FONT_SIZE,
+      .min_font_scale = hasMinimumScale ? paragraph.minimumFontScale : 0,
+  };
 }
 
 TextTransform toTransform(react::TextTransform transform) {
@@ -180,12 +252,11 @@ react::TextMeasurement TextLayouts::measure(
     const react::LayoutConstraints& constraints) const {
   const auto& string = text.getValue();
   const auto scale = context.pointScaleFactor;
-  auto layout = layOut(makeKey(
-      string, paragraph, constraints.minimumSize.width, constraints.maximumSize.width, scale));
-  const react::Size size{.width = (*layout)->width(), .height = (*layout)->height()};
+  auto layout = layOut(makeKey(string, paragraph, constraints, scale));
+  const auto size = constraints.clamp({(*layout)->width(), (*layout)->height()});
 
-  // Yoga gives text the width it measured, if there's nothing else to go by.
-  layouts_.get(makeKey(string, paragraph, size.width, scale), [&] { return layout; });
+  // Yoga gives text the size it measured, if there's nothing else to go by.
+  layouts_.get(makeKey(string, paragraph, size, scale), [&] { return layout; });
 
   // React Native expects a frame for each view, also for those that were cut.
   const auto& fragments = string.getFragments();
@@ -205,35 +276,56 @@ react::TextMeasurement TextLayouts::measure(
       attachments.push_back(frames[index]);
     }
   }
-  return {.size = constraints.clamp(size), .attachments = std::move(attachments)};
+  return {.size = size, .attachments = std::move(attachments)};
+}
+
+react::LinesMeasurements TextLayouts::measureLines(
+    const react::AttributedStringBox& text,
+    const react::ParagraphAttributes& paragraph,
+    const react::Size& size) const {
+  // Lines don't depend on the scale, which React Native doesn't say here.
+  auto layout = layOut(makeKey(text.getValue(), paragraph, {size, size}, 1));
+  react::LinesMeasurements lines;
+  for (const auto& line : (*layout)->lines()) {
+    lines.emplace_back(
+        std::string(line.text),
+        react::Rect{
+            .origin = {.x = line.x, .y = line.y},
+            .size = {.width = line.width, .height = line.height}},
+        line.descender,
+        line.cap_height,
+        line.ascender,
+        line.x_height);
+  }
+  return lines;
 }
 
 TextLayouts::Layout TextLayouts::get(
     const react::AttributedString& text,
     const react::ParagraphAttributes& paragraph,
-    float width,
+    const react::Size& size,
     float scale) const {
-  return layOut(makeKey(text, paragraph, width, scale));
+  return layOut(makeKey(text, paragraph, size, scale));
 }
 
 TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) const {
   return layouts_.get(key, [&] {
     const auto& text = key.attributedString;
-    const auto& paragraph = key.paragraphAttributes;
+    const auto& [minimum, maximum, _] = key.layoutConstraints;
     std::vector<TextRun> runs;
     for (const auto& fragment : text.getFragments()) {
       runs.push_back(toRun(fragment));
     }
     return std::make_shared<const rust::Box<TextLayout>>(context_->layout(
         rust::Slice<const TextRun>(runs),
-        TextParagraph{
-            .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
-            .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
-            .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
-        },
-        key.layoutConstraints.minimumSize.width,
-        key.layoutConstraints.maximumSize.width,
-        key.pointScaleFactor));
+        toParagraph(text, key.paragraphAttributes),
+        TextBounds{
+            .min_width = minimum.width,
+            .max_width = maximum.width,
+            .min_height = minimum.height,
+            .max_height = maximum.height,
+            .scale = key.pointScaleFactor,
+        }));
   });
 }
 

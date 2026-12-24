@@ -478,6 +478,20 @@ mod ffi {
         Wavy,
     }
 
+    /// A line of text, as `onTextLayout` describes it.
+    #[derive(Debug, Clone)]
+    struct TextLine {
+        text: String,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        ascender: f32,
+        descender: f32,
+        cap_height: f32,
+        x_height: f32,
+    }
+
     /// Where a view in text is.
     #[derive(Debug, Clone, Copy)]
     struct TextView {
@@ -495,6 +509,46 @@ mod ffi {
         /// Zero for no limit.
         max_lines: usize,
         ellipsize_mode: EllipsizeMode,
+        vertical_alignment: TextAlignmentVertical,
+        direction: WritingDirection,
+        line_break: LineBreak,
+        /// Whether letters get smaller to fit.
+        fits: bool,
+        /// How small the largest letters may get.
+        min_font_size: f32,
+        /// The same as a part of their size. The larger of the two counts.
+        min_font_scale: f32,
+    }
+
+    /// The space a text has.
+    #[derive(Debug, Clone, Copy)]
+    struct TextBounds {
+        min_width: f32,
+        max_width: f32,
+        min_height: f32,
+        max_height: f32,
+        scale: f32,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum TextAlignmentVertical {
+        Top,
+        Center,
+        Bottom,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum WritingDirection {
+        Auto,
+        LeftToRight,
+        RightToLeft,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum LineBreak {
+        Strict,
+        Normal,
+        Loose,
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -666,15 +720,14 @@ mod ffi {
             self: &TextContext,
             runs: &[TextRun],
             paragraph: TextParagraph,
-            min_width: f32,
-            max_width: f32,
-            scale: f32,
+            bounds: TextBounds,
         ) -> Box<LayoutHandle>;
 
         #[cxx_name = "TextLayout"]
         type LayoutHandle;
         fn width(self: &LayoutHandle) -> f32;
         fn height(self: &LayoutHandle) -> f32;
+        fn lines(self: &LayoutHandle) -> Vec<TextLine>;
         /// The views that weren't cut.
         fn views(self: &LayoutHandle) -> Vec<TextView>;
         /// The index of the run whose letters are at a point, or -1.

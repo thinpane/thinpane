@@ -86,6 +86,44 @@ function NestedText() {
   );
 }
 
+function TextLayouts() {
+  const [numberOfLines, setNumberOfLines] = useState(1);
+  global.setNumberOfLines = setNumberOfLines;
+  const logLines = ({nativeEvent}) => {
+    const lines = nativeEvent.lines.map(({text, x, y, height}) => [text, x, y, height]);
+    console.log(`lines ${JSON.stringify(lines)}`);
+  };
+  return (
+    <>
+      <Text onTextLayout={logLines} style={{lineHeight: 20}}>
+        {'one\ntwo'}
+      </Text>
+      <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
+        <Text style={{fontSize: 40}}>large</Text>
+        <Text style={{fontSize: 10}}>small</Text>
+      </View>
+      <Text numberOfLines={numberOfLines} style={{height: 60}}>
+        {'one\ntwo'}
+      </Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={{fontSize: 40, width: 100}}>
+        too long to fit
+      </Text>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.9}
+        numberOfLines={1}
+        style={{fontSize: 40, width: 100}}>
+        too long to fit
+      </Text>
+      <Text style={{height: 100, lineHeight: 20, textAlignVertical: 'bottom'}}>
+        <Text onPress={() => console.log('pressed')}>one</Text>
+        <View style={{width: 10, height: 10, backgroundColor: '#ff0000'}} />
+      </Text>
+      <Text style={{width: 100, writingDirection: 'rtl'}}>one</Text>
+    </>
+  );
+}
+
 function ViewsInText() {
   const [size, setSize] = useState(20);
   global.setSize = setSize;
@@ -320,6 +358,7 @@ AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('StyledText', () => StyledText);
 AppRegistry.registerComponent('System', () => System);
+AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('Broken', () => () => {

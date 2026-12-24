@@ -252,6 +252,36 @@ function ViewsInText() {
   );
 }
 
+// Where text goes in its space, and how it fits.
+function TextLayouts() {
+  const box = {width: 180, height: 60};
+  return (
+    <View style={[styles.window, styles.grid]}>
+      <View style={styles.texts}>
+        {['top', 'center', 'bottom'].map(textAlignVertical => (
+          <Text key={textAlignVertical} style={[styles.text, box, {textAlignVertical}]}>
+            At the {textAlignVertical} <View style={[styles.tiny, styles.blue]} />
+          </Text>
+        ))}
+        <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
+          <Text style={[styles.text, styles.large]}>Same</Text>
+          <Text style={styles.text}>baseline</Text>
+        </View>
+      </View>
+      <View style={styles.texts}>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.heading, {width: 180}]}>
+          Smaller to fit on a line
+        </Text>
+        <Text adjustsFontSizeToFit style={[styles.heading, box]}>
+          Smaller to fit in the height that there is
+        </Text>
+        <Text style={[styles.text, {width: 180, writingDirection: 'rtl'}]}>To the left!</Text>
+        <Text style={[styles.text, {width: 180}]}>Averyveryverylongwordthatdoesntfit</Text>
+      </View>
+    </View>
+  );
+}
+
 // The other styles of text, some only on a part.
 function TextStyles() {
   const highlight = {backgroundColor: '#80ff80'};
@@ -1084,6 +1114,7 @@ AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('CutText', () => CutText);
+AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
 AppRegistry.registerComponent('TextLines', () => TextLines);
 AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('TextStyles', () => TextStyles);

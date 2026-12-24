@@ -2,22 +2,23 @@
 
 mod cut;
 mod decoration;
+mod direction;
 mod draw;
 mod fonts;
 mod transform;
 
-use std::{fmt, num::NonZeroUsize};
+use std::{borrow::Cow, fmt, num::NonZeroUsize};
 
 use kurbo::{Size, Vec2};
 use parley::{
-    AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontStyle, FontWeight,
-    GenericFamily, InlineBox, Layout, LayoutContext, LineHeight, StyleProperty, VerticalAlign,
+    AlignmentOptions, FontFamily, FontFamilyName, FontStyle, FontWeight, GenericFamily, InlineBox,
+    Language, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty, VerticalAlign,
 };
 use peniko::Color;
 
 pub use decoration::{Decoration, LineStyle};
-pub use draw::to_whole_pixels;
-pub use parley::Alignment;
+pub use draw::{LineInfo, to_whole_pixels};
+pub use parley::{Alignment, BaseDirection, LineBreak};
 pub use transform::Transform;
 
 use fonts::Fonts;
@@ -47,6 +48,20 @@ impl<'a> Run<'a> {
             text: "\u{fffc}",
             style,
             view: Some(size),
+        }
+    }
+
+    /// The same with larger or smaller letters. Views keep their size.
+    fn scaled(&self, scale: f32) -> Self {
+        let style = &self.style;
+        Self {
+            style: Style {
+                font_size: style.font_size * scale,
+                letter_spacing: style.letter_spacing * scale,
+                line_height: style.line_height.map(|height| height * scale),
+                ..style.clone()
+            },
+            ..*self
         }
     }
 }
@@ -138,12 +153,57 @@ impl Default for Style<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// The runs as they're shown.
+fn pieces<'a>(runs: &'a [Run], texts: &'a [Cow<str>]) -> Vec<Piece<'a>> {
+    runs.iter()
+        .zip(texts)
+        .enumerate()
+        .map(|(index, (run, text))| Piece {
+            text,
+            style: &run.style,
+            view: run.view,
+            run: index,
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Paragraph {
     pub alignment: Alignment,
+    /// Where the text is when it has more height than it needs.
+    pub vertical_alignment: VerticalAlignment,
+    /// `Auto` finds the direction of each paragraph on its own.
+    pub direction: BaseDirection,
+    /// How strict the rules for breaking lines in Chinese and Japanese are.
+    pub line_break: LineBreak,
     /// Text with more lines is cut.
     pub max_lines: Option<NonZeroUsize>,
     pub ellipsize: Ellipsize,
+    /// How much smaller letters may get, so that all lines fit in the height and
+    /// aren't too many. They don't at 1.
+    pub min_scale: f32,
+}
+
+impl Default for Paragraph {
+    fn default() -> Self {
+        Self {
+            alignment: Alignment::default(),
+            vertical_alignment: VerticalAlignment::default(),
+            direction: BaseDirection::default(),
+            line_break: LineBreak::default(),
+            max_lines: None,
+            ellipsize: Ellipsize::default(),
+            min_scale: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VerticalAlignment {
+    #[default]
+    Top,
+    Center,
+    Bottom,
 }
 
 /// How to cut text that has too many lines. All but the last one stay whole.
@@ -166,6 +226,10 @@ pub struct Bounds {
     pub min_width: f32,
     /// Lines wrap at this width. Can be infinite.
     pub max_width: f32,
+    /// Only matters to align text vertically. It isn't a part of its height.
+    pub min_height: f32,
+    /// Only matters for letters that can get smaller. Can be infinite.
+    pub max_height: f32,
     /// How many physical pixels a logical one is. Sizes are rounded up to whole
     /// physical pixels.
     pub scale: f32,
@@ -178,12 +242,16 @@ pub struct TextLayout {
     blocks: Vec<Block>,
     width: f32,
     height: f32,
+    /// Where the first line starts.
+    top: f32,
 }
 
 /// Lines that are laid out together. The last line of a text that's cut is on
-/// its own.
+/// its own, and so are paragraphs that go another way.
 #[derive(Clone)]
 struct Block {
+    /// Where it starts in the text.
+    start: usize,
     layout: Layout<Paint>,
     breaks: Breaks,
     y: f32,
@@ -228,6 +296,9 @@ impl fmt::Debug for TextLayout {
 
 const ROUNDING_ERROR: f32 = 0.001;
 
+/// How exactly to fit the font size, in logical pixels.
+const FONT_SIZE_STEP: f32 = 0.25;
+
 /// The fonts and scratch space for laying out text. Creating one loads the
 /// system's font list, so keep it and reuse it.
 #[derive(Default)]
@@ -236,69 +307,160 @@ pub struct TextContext {
     layouts: LayoutContext<Paint>,
 }
 
+/// A part of a text that's laid out together, and where it starts.
+struct Part {
+    start: usize,
+    layout: Layout<Paint>,
+}
+
 impl TextContext {
     pub fn layout(&mut self, runs: &[Run], paragraph: Paragraph, bounds: Bounds) -> TextLayout {
+        let parts = self.break_text(runs, &paragraph, bounds);
+        if paragraph.min_scale >= 1.0 || fits(&parts, &paragraph, bounds) {
+            return self.arrange(runs, parts, paragraph, bounds);
+        }
+
+        // Look for the largest size that fits, in small steps.
+        let largest = runs.iter().map(|run| run.style.font_size);
+        let steps = largest.fold(0.0, f32::max) / FONT_SIZE_STEP;
+        let last = ((1.0 - paragraph.min_scale) * steps).ceil() as usize;
+        let scaled = |step: usize| -> Vec<_> {
+            let scale = (1.0 - step as f32 / steps).max(paragraph.min_scale);
+            runs.iter().map(|run| run.scaled(scale)).collect()
+        };
+        let (mut too_large, mut smallest) = (0, last);
+        while smallest - too_large > 1 {
+            let middle = usize::midpoint(too_large, smallest);
+            let parts = self.break_text(&scaled(middle), &paragraph, bounds);
+            if fits(&parts, &paragraph, bounds) {
+                smallest = middle;
+            } else {
+                too_large = middle;
+            }
+        }
+        let runs = scaled(smallest);
+        let parts = self.break_text(&runs, &paragraph, bounds);
+        self.arrange(&runs, parts, paragraph, bounds)
+    }
+
+    /// Makes all lines of a text, however many there are.
+    fn break_text(&mut self, runs: &[Run], paragraph: &Paragraph, bounds: Bounds) -> Vec<Part> {
         let texts = transform::transform(runs);
-        let pieces: Vec<_> = runs
-            .iter()
-            .zip(&texts)
-            .enumerate()
-            .map(|(index, (run, text))| Piece {
-                text,
-                style: &run.style,
-                view: run.view,
-                run: index,
-            })
-            .collect();
-        let mut text = texts.concat();
+        let pieces = pieces(runs, &texts);
+        let text = texts.concat();
         if text.is_empty() {
+            return Vec::new();
+        }
+        let parts = match paragraph.direction {
+            BaseDirection::Auto => direction::split(&text),
+            direction => vec![(0..text.len(), direction)],
+        };
+        let is_whole = parts.len() == 1;
+        parts
+            .into_iter()
+            .map(|(range, direction)| {
+                let start = range.start;
+                let mut layout = if is_whole {
+                    self.shape(&pieces, &text, direction, paragraph.line_break)
+                } else {
+                    let pieces = cut::slice(&pieces, range.clone());
+                    self.shape(&pieces, &text[range], direction, paragraph.line_break)
+                };
+                layout.set_alignment(paragraph.alignment, AlignmentOptions::default());
+                break_lines(&mut layout, Breaks::AtWidth, bounds.max_width);
+                Part { start, layout }
+            })
+            .collect()
+    }
+
+    /// Cuts lines that are too many, and puts the others in their place.
+    fn arrange(
+        &mut self,
+        runs: &[Run],
+        mut parts: Vec<Part>,
+        paragraph: Paragraph,
+        bounds: Bounds,
+    ) -> TextLayout {
+        let texts = transform::transform(runs);
+        let pieces = pieces(runs, &texts);
+        let mut text = texts.concat();
+        if parts.is_empty() {
             return TextLayout {
                 text,
                 blocks: Vec::new(),
                 width: bounds.min_width,
                 height: 0.0,
+                top: 0.0,
             };
         }
 
-        let mut layout = self.shape(&pieces, &text, BaseDirection::Auto);
-        let is_rtl = layout.is_rtl();
-        layout.set_alignment(paragraph.alignment, AlignmentOptions::default());
-        break_lines(&mut layout, Breaks::AtWidth, bounds.max_width);
-
-        let mut blocks = Vec::with_capacity(1);
-        let mut add = |layout, breaks| {
-            blocks.push(Block {
-                layout,
-                breaks,
-                y: 0.0,
-            });
-        };
-        match paragraph.max_lines.map(NonZeroUsize::get) {
-            Some(max_lines) if layout.len() > max_lines => {
-                let last = max_lines - 1;
-                let line = layout.get(last).unwrap().text_range();
-                // Blank space at the end can go without a trace.
-                let visible = text.trim_end();
-                if line.end >= visible.len() {
-                    text.truncate(line.end);
-                    break_lines(&mut layout, Breaks::First(max_lines), bounds.max_width);
-                    add(layout, Breaks::First(max_lines));
-                } else {
-                    let ellipsize = paragraph.ellipsize;
-                    let mut cut =
-                        self.cut(&pieces, visible, &layout, last, ellipsize, bounds.max_width);
-                    cut.layout
-                        .set_alignment(paragraph.alignment, AlignmentOptions::default());
-                    text.replace_range(line.start.., &cut.text);
-                    if last > 0 {
-                        break_lines(&mut layout, Breaks::First(last), bounds.max_width);
-                        add(layout, Breaks::First(last));
-                    }
-                    add(cut.layout, Breaks::Never);
-                }
+        // How to make the last lines that are shown.
+        let mut breaks = Breaks::AtWidth;
+        let mut cut_line = None;
+        let max_lines = paragraph.max_lines.map(NonZeroUsize::get);
+        if let Some(max_lines) = max_lines
+            && line_count(&parts) > max_lines
+        {
+            // Find the last line that's shown.
+            let (mut index, mut last) = (0, max_lines - 1);
+            while last >= parts[index].layout.len() {
+                last -= parts[index].layout.len();
+                index += 1;
             }
-            _ => add(layout, Breaks::AtWidth),
+            let Part { start, layout } = &parts[index];
+            let line = layout.get(last).unwrap().text_range();
+            let line = start + line.start..start + line.end;
+            // Blank space at the end can go without a trace.
+            let visible = text.trim_end();
+            if line.end >= visible.len() {
+                text.truncate(line.end);
+                breaks = Breaks::First(last + 1);
+            } else {
+                let mut cut = self.cut(
+                    &pieces,
+                    visible,
+                    &parts,
+                    (index, last),
+                    &paragraph,
+                    bounds.max_width,
+                );
+                cut.layout
+                    .set_alignment(paragraph.alignment, AlignmentOptions::default());
+                text.replace_range(line.start.., &cut.text);
+                cut_line = Some(Block {
+                    start: line.start,
+                    layout: cut.layout,
+                    breaks: Breaks::Never,
+                    y: 0.0,
+                });
+                breaks = Breaks::First(last);
+            }
+            parts.truncate(index + 1);
         }
+
+        let last = parts.len() - 1;
+        let mut blocks: Vec<_> = parts
+            .into_iter()
+            .enumerate()
+            .map(|(index, Part { start, layout })| Block {
+                start,
+                layout,
+                breaks: if index == last {
+                    breaks
+                } else {
+                    Breaks::AtWidth
+                },
+                y: 0.0,
+            })
+            .collect();
+        match breaks {
+            Breaks::First(0) => {
+                blocks.pop();
+            }
+            Breaks::First(_) => break_lines(&mut blocks[last].layout, breaks, bounds.max_width),
+            _ => {}
+        }
+        blocks.extend(cut_line);
 
         let longest = blocks
             .iter()
@@ -311,25 +473,47 @@ impl TextContext {
             .max(bounds.min_width);
         // Lines are aligned within the width they were broken at. Breaking them
         // again at the final width gives the same lines.
-        let is_moved = paragraph.alignment != Alignment::Start || is_rtl;
+        let is_start = paragraph.alignment == Alignment::Start;
         let mut height = 0.0;
-        for Block { layout, breaks, y } in &mut blocks {
+        for Block {
+            layout, breaks, y, ..
+        } in &mut blocks
+        {
+            let is_moved = !is_start || layout.is_rtl();
             if is_moved && (width != bounds.max_width || matches!(breaks, Breaks::Never)) {
                 break_lines(layout, *breaks, width);
             }
             *y = height;
             height += layout.height();
         }
+        let height = round_up(height - ROUNDING_ERROR, bounds.scale);
+
+        let free = (bounds.min_height - height).max(0.0);
+        let top = match paragraph.vertical_alignment {
+            VerticalAlignment::Top => 0.0,
+            VerticalAlignment::Center => free / 2.0,
+            VerticalAlignment::Bottom => free,
+        };
+        for block in &mut blocks {
+            block.y += top;
+        }
         TextLayout {
             text,
             blocks,
             width,
-            height: round_up(height - ROUNDING_ERROR, bounds.scale),
+            height,
+            top,
         }
     }
 
     /// Finds the glyphs for the text. It still has to be broken into lines.
-    fn shape(&mut self, pieces: &[Piece], text: &str, direction: BaseDirection) -> Layout<Paint> {
+    fn shape(
+        &mut self,
+        pieces: &[Piece],
+        text: &str,
+        direction: BaseDirection,
+        line_break: LineBreak,
+    ) -> Layout<Paint> {
         let has_emoji = fonts::may_have_emoji(text);
         if has_emoji {
             self.fonts.prefer_color_emoji(GenericFamily::SansSerif);
@@ -358,6 +542,15 @@ impl TextContext {
         // React Native's lines are only as tall as their own text.
         builder.push_default(StyleProperty::FontSize(0.0));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(0.0)));
+        // Words that are longer than a line can break anywhere.
+        builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::Anywhere));
+        if line_break != LineBreak::default() {
+            builder.push_default(StyleProperty::LineBreak(line_break));
+            // The others are only for text that's known to be Japanese.
+            if text.contains(is_kana) {
+                builder.push_default(StyleProperty::Locale(Language::parse("ja").ok()));
+            }
+        }
         let mut start = 0;
         for (piece, families) in pieces.iter().zip(&families) {
             let Piece { style, run, .. } = *piece;
@@ -396,6 +589,20 @@ impl TextContext {
         }
         builder.build(text)
     }
+}
+
+fn is_kana(character: char) -> bool {
+    matches!(character, '\u{3041}'..='\u{30ff}')
+}
+
+fn line_count(parts: &[Part]) -> usize {
+    parts.iter().map(|part| part.layout.len()).sum()
+}
+
+fn fits(parts: &[Part], paragraph: &Paragraph, bounds: Bounds) -> bool {
+    let max_lines = paragraph.max_lines.map_or(usize::MAX, NonZeroUsize::get);
+    let height: f32 = parts.iter().map(|part| part.layout.height()).sum();
+    line_count(parts) <= max_lines && height <= bounds.max_height + ROUNDING_ERROR
 }
 
 fn break_lines(layout: &mut Layout<Paint>, breaks: Breaks, width: f32) {
