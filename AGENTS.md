@@ -38,7 +38,7 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
 ## Building
 
 Needs Rust, Node, pnpm, Clang, CMake, Ninja and, on Linux, the development
-packages of ICU and libxkbcommon.
+packages of ICU, libxkbcommon, Fontconfig and FreeType.
 
 ```sh
 pnpm install
