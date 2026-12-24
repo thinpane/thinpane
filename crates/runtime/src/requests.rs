@@ -20,7 +20,8 @@ use crate::{
     form,
 };
 
-/// How often JavaScript is told how much of a file was downloaded.
+/// How often JavaScript is told how much was sent, or how much of a file was
+/// downloaded.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The requests of a runtime. Dropping this cancels them.
@@ -209,6 +210,12 @@ impl Receiver {
 
     fn receive(&mut self, event: Event) {
         match event {
+            Event::Sent { sent, total } => {
+                if sent == total || self.reported.elapsed() >= PROGRESS_INTERVAL {
+                    self.reported = Instant::now();
+                    self.response().sent(sent as f64, total as f64);
+                }
+            }
             Event::Response(response) => self.start(response),
             Event::Data(data) => {
                 self.loaded += data.len() as u64;

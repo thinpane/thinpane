@@ -1,6 +1,6 @@
 use std::{
     collections::VecDeque,
-    io, mem,
+    io,
     path::PathBuf,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -11,11 +11,12 @@ use http_body::{Frame, SizeHint};
 use tokio::{
     fs::File,
     io::{AsyncRead, ReadBuf},
+    sync::watch,
 };
 
 use crate::Error;
 
-/// How much of a file is in memory at once.
+/// How much is sent at once. No more than this of a file is read ahead.
 const CHUNK: usize = 64 * 1024;
 
 /// What a request sends, one part after another.
@@ -58,7 +59,11 @@ impl Body {
             };
             parts.push_back(part);
         }
-        Ok(OpenBody { parts, left })
+        Ok(OpenBody {
+            parts,
+            left,
+            sent: watch::Sender::new(0),
+        })
     }
 }
 
@@ -72,6 +77,7 @@ pub(crate) struct OpenBody {
     parts: VecDeque<OpenPart>,
     /// How many bytes there are still to send.
     left: u64,
+    sent: watch::Sender<u64>,
 }
 
 enum OpenPart {
@@ -90,6 +96,15 @@ struct OpenFile {
 impl OpenBody {
     pub fn is_empty(&self) -> bool {
         self.left == 0
+    }
+
+    pub fn len(&self) -> u64 {
+        self.left
+    }
+
+    /// How many bytes the connection has taken, while it takes them.
+    pub fn sent(&self) -> watch::Receiver<u64> {
+        self.sent.subscribe()
     }
 }
 
@@ -148,14 +163,16 @@ impl http_body::Body for OpenBody {
     ) -> Poll<Option<io::Result<Frame<Bytes>>>> {
         while let Some(part) = self.parts.front_mut() {
             let data = match part {
-                OpenPart::Bytes(bytes) => mem::take(bytes),
+                OpenPart::Bytes(bytes) => bytes.split_to(bytes.len().min(CHUNK)),
                 OpenPart::File(file) => ready!(file.poll_read(context))?,
             };
             if data.is_empty() {
                 self.parts.pop_front();
                 continue;
             }
-            self.left -= data.len() as u64;
+            let length = data.len() as u64;
+            self.left -= length;
+            self.sent.send_modify(|sent| *sent += length);
             return Poll::Ready(Some(Ok(Frame::data(data))));
         }
         Poll::Ready(None)

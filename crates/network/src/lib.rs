@@ -6,6 +6,7 @@ mod cookies;
 use std::{
     error::Error as _,
     fmt,
+    pin::pin,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
@@ -58,10 +59,17 @@ impl Request {
     }
 }
 
-/// What happens to a request. First comes `Response`, then the `Data`, and `Done`
-/// is last. `Failed` can come at any point, and nothing follows it.
+/// What happens to a request. While it sends a body there's `Sent`. Then comes
+/// `Response`, then the `Data`, and `Done` is last. `Failed` can come at any point,
+/// and nothing follows it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// How many bytes of the body the connection has taken. It only goes up, also
+    /// when a redirect wants the body again.
+    Sent {
+        sent: u64,
+        total: u64,
+    },
     Response(Response),
     /// The next part of the body, decompressed.
     Data(Bytes),
@@ -222,9 +230,12 @@ async fn send(
     let start = Instant::now();
     let mut url = Url::parse(&request.url).map_err(|error| Error::Other(error.to_string()))?;
     let mut redirects = 0;
+    let mut reported = 0;
     let mut response = loop {
         let body = request.body.open().await?;
         let has_body = !body.is_empty();
+        let total = body.len();
+        let mut progress = body.sent();
         let mut builder = client.request(method.clone(), url);
         if has_body {
             builder = builder.body(reqwest::Body::wrap(body));
@@ -235,7 +246,21 @@ async fn send(
         if let Some(timeout) = request.timeout {
             builder = builder.timeout(timeout.saturating_sub(start.elapsed()));
         }
-        let response = builder.headers(headers.clone()).send().await?;
+        let mut response = pin!(builder.headers(headers.clone()).send());
+        let response = loop {
+            tokio::select! {
+                // All that was sent is reported before the response.
+                biased;
+                Ok(()) = progress.changed() => {
+                    let sent = *progress.borrow_and_update();
+                    if sent > reported {
+                        reported = sent;
+                        on_event(Event::Sent { sent, total });
+                    }
+                }
+                response = &mut response => break response?,
+            }
+        };
         // `reqwest` follows the others, such as those that turn `POST` into `GET`.
         let Some(next) = has_body.then(|| asks_for_body(&response)).flatten() else {
             break response;

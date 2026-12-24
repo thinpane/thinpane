@@ -14,6 +14,8 @@ class NetworkResponse {
  public:
   virtual ~NetworkResponse() = default;
 
+  // How much of the request's body.
+  virtual void sent(double sent, double total) = 0;
   virtual void started(uint16_t status, rust::String url, rust::Vec<HttpHeader> headers) = 0;
   // All of the data.
   virtual void received(rust::String data) = 0;

@@ -1,8 +1,8 @@
 //! Sends requests from JavaScript to servers on this computer.
 
 use std::{
-    fs,
-    io::{BufRead, BufReader, Read, Write},
+    fs::{self, File},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::Path,
     sync::{
@@ -10,7 +10,7 @@ use std::{
         mpsc::{Receiver, Sender, channel},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use runtime::{Delegate, ImageSizePromise, JsError, LogLevel, Runtime, WindowMetrics};
@@ -356,6 +356,67 @@ fn sends_forms() {
 }
 
 #[test]
+fn reports_uploads() {
+    // More than the system keeps for a slow server.
+    const SIZE: u64 = 100_000_000;
+    // Longer than between two reports.
+    const PAUSE: Duration = Duration::from_millis(300);
+    let watch = "
+        request.upload.onprogress = ({loaded, total, lengthComputable}) =>
+            console.log(`${loaded} ${total} ${lengthComputable}`);";
+    let app = App::run(
+        &echo(),
+        &format!("var request = send('POST', server, {{body: 'ciào'}}); {watch}"),
+    );
+    assert_eq!(app.next(), "5 5 true");
+    assert!(app.next().starts_with("load 200"));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        thread::sleep(PAUSE);
+        let mut reader = BufReader::new(&connection);
+        let mut line = String::new();
+        while line != "\r\n" {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+        }
+        io::copy(&mut reader.take(SIZE), &mut io::sink()).unwrap();
+        write(&connection, "200 OK", b"");
+    });
+    let address_of_file = file("large", b"");
+    let path = address_of_file.strip_prefix("file://").unwrap();
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(SIZE)
+        .unwrap();
+    let start = Instant::now();
+    app.then(&format!(
+        "var request = send('PUT', 'http://{address}', {{body: {{uri: '{address_of_file}'}}}}); {watch}"
+    ));
+    let mut reports = Vec::new();
+    loop {
+        let message = app.next();
+        if message == "load 200 " {
+            break;
+        }
+        let sent = message.strip_suffix(&format!(" {SIZE} true")).unwrap();
+        reports.push(sent.parse::<u64>().unwrap());
+    }
+    let most = start.elapsed().as_millis() / 100 + 1;
+    assert!(
+        reports.len() >= 2 && reports.len() as u128 <= most,
+        "{reports:?}"
+    );
+    assert!(reports.is_sorted_by(|a, b| a < b), "{reports:?}");
+    assert_eq!(reports.last(), Some(&SIZE));
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn reads_responses() {
     let server = serve(|request, connection| {
         if request.starts_with("GET /start ") {
@@ -483,11 +544,8 @@ fn reports_download_progress() {
 
 #[test]
 fn says_what_went_wrong() {
-    // Nobody listens there any more.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // The system never gives this port to anyone, such as another test.
+    let closed = "127.0.0.1:1";
     let app = App::run(
         &format!("http://{closed}"),
         "const request = send('GET', server);

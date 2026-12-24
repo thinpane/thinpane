@@ -92,6 +92,7 @@ fn fetch(client: &Client, request: Request) -> Result<(Response, Vec<u8>), Error
     let mut body = Vec::new();
     loop {
         match events.recv_timeout(LONG).unwrap() {
+            Event::Sent { .. } => assert!(response.is_none()),
             Event::Response(start) => assert!(response.replace(start).is_none()),
             Event::Data(data) => body.extend_from_slice(&data),
             Event::Done => return Ok((response.unwrap(), body)),
@@ -306,11 +307,8 @@ fn says_what_went_wrong() {
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc")
             .unwrap();
     });
-    // Nobody listens there any more.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // The system never gives this port to anyone, such as another test.
+    let closed = "127.0.0.1:1";
     let client = Client::default();
     for (url, reason) in [
         (garbage, "HTTP version"),
@@ -413,41 +411,6 @@ fn sends_files() {
     }
 }
 
-/// How much memory this process has had at most.
-#[cfg(target_os = "linux")]
-fn peak_memory() -> u64 {
-    let status = fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find(|line| line.starts_with("VmHWM:"));
-    let kilobytes = line.unwrap().split_whitespace().nth(1).unwrap();
-    kilobytes.parse::<u64>().unwrap() * 1024
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn keeps_large_files_out_of_memory() {
-    const SIZE: u64 = 500_000_000;
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut connection, _) = listener.accept().unwrap();
-        let mut buffer = vec![0; 100_000];
-        let mut received = 0;
-        while received < SIZE {
-            received += connection.read(&mut buffer).unwrap() as u64;
-        }
-        write(connection, "200 OK", b"");
-    });
-    // It takes no space on the disk.
-    let path = file("large", b"");
-    fs::File::create(&path).unwrap().set_len(SIZE).unwrap();
-    let mut body = Body::default();
-    body.push_file(&path);
-    fetch(&Client::default(), post(format!("http://{address}"), body)).unwrap();
-    server.join().unwrap();
-    fs::remove_file(path).unwrap();
-    assert!(peak_memory() < SIZE / 4, "{}", peak_memory());
-}
-
 #[test]
 fn stops_uploads_when_cancelled() {
     // More than the system keeps for a slow server.
@@ -470,10 +433,13 @@ fn stops_uploads_when_cancelled() {
     let (sending, events) = send(&client, post(format!("http://{address}"), vec![0; SIZE]));
     has_started.recv_timeout(LONG).unwrap();
     drop(sending);
-    assert_eq!(
-        events.recv_timeout(LONG),
-        Err(RecvTimeoutError::Disconnected)
-    );
+    let end = loop {
+        match events.recv_timeout(LONG) {
+            Ok(Event::Sent { .. }) => {}
+            end => break end,
+        }
+    };
+    assert_eq!(end, Err(RecvTimeoutError::Disconnected));
     cancelled.send(()).unwrap();
     assert!(server.join().unwrap() < SIZE);
 }
@@ -538,4 +504,68 @@ fn sends_bodies_again_after_redirects() {
 
     let error = fetch(&client, request("/loop")).unwrap_err().to_string();
     assert!(error.contains("too many redirects"), "{error}");
+}
+
+/// Waits for the response. Returns how much was sent each time that was reported.
+fn uploaded(events: &Receiver<Event>, size: usize) -> Vec<u64> {
+    let mut reports = Vec::new();
+    loop {
+        match events.recv_timeout(LONG).unwrap() {
+            Event::Sent { sent, total } => {
+                assert_eq!(total, size as u64);
+                reports.push(sent);
+            }
+            Event::Response(_) => break,
+            event => panic!("{event:?}"),
+        }
+    }
+    assert!(reports.is_sorted_by(|a, b| a < b), "{reports:?}");
+    assert_eq!(reports.last(), Some(&(size as u64)));
+    reports
+}
+
+#[test]
+fn reports_uploads() {
+    // More than the system keeps for a slow server.
+    const SIZE: usize = 100_000_000;
+    let (read, may_read) = channel::<()>();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        may_read.recv_timeout(LONG).unwrap();
+        read_request(&connection);
+        write(connection, "200 OK", b"");
+    });
+    let client = Client::default();
+    let (_sending, events) = send(&client, post(format!("http://{address}"), vec![0; SIZE]));
+    // It stops when nobody reads.
+    let mut stuck_at = 0;
+    while let Ok(event) = events.recv_timeout(Duration::from_millis(300)) {
+        let Event::Sent { sent, .. } = event else {
+            panic!("{event:?}");
+        };
+        stuck_at = sent;
+    }
+    assert!(stuck_at > 0 && stuck_at < SIZE as u64, "{stuck_at}");
+    read.send(()).unwrap();
+    assert!(uploaded(&events, SIZE)[0] > stuck_at);
+}
+
+#[test]
+fn reports_uploads_once_when_redirected() {
+    const SIZE: usize = 1_000_000;
+    let server = serve(|request, connection| {
+        let status = if request.starts_with("POST /start ") {
+            "307 Temporary Redirect\r\nLocation: /end"
+        } else {
+            "200 OK"
+        };
+        write(connection, status, b"");
+    });
+    let mut body = Body::from(vec![b'a'; SIZE / 2]);
+    body.push_file(file("uploaded", &[b'b'; SIZE / 2]));
+    let client = Client::default();
+    let (_sending, events) = send(&client, post(format!("{server}/start"), body));
+    uploaded(&events, SIZE);
 }

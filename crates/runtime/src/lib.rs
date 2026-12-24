@@ -566,6 +566,7 @@ mod ffi {
     unsafe extern "C++" {
         include!("network_response.h");
         type NetworkResponse;
+        fn sent(self: Pin<&mut NetworkResponse>, sent: f64, total: f64);
         fn started(
             self: Pin<&mut NetworkResponse>,
             status: u16,

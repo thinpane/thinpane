@@ -22,6 +22,12 @@ class ResponseEvents final : public NetworkResponse {
       std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs, int32_t requestId)
       : jsInvoker_(std::move(jsInvoker)), blobs_(std::move(blobs)), requestId_(requestId) {}
 
+  void sent(double sent, double total) override {
+    emit("didSendNetworkData", [sent, total](jsi::Runtime& runtime, int32_t requestId) {
+      return jsi::Array::createWithElements(runtime, requestId, sent, total);
+    });
+  }
+
   void started(uint16_t status, rust::String url, rust::Vec<HttpHeader> headers) override {
     emit(
         "didReceiveNetworkResponse",
