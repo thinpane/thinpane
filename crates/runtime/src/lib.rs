@@ -1,5 +1,6 @@
 //! React Native's C++ runtime, driven from Rust.
 
+mod requests;
 mod text;
 
 use std::sync::Arc;
@@ -7,6 +8,7 @@ use std::sync::Arc;
 use ::text::TextLayout;
 use cxx::UniquePtr;
 
+use requests::{Requests, new_requests};
 use text::{LayoutHandle, TextContext, new_text_context};
 
 pub use ffi::{
@@ -411,6 +413,37 @@ mod ffi {
         Justified,
     }
 
+    /// An HTTP request from JavaScript.
+    struct HttpRequest {
+        method: String,
+        url: String,
+        headers: Vec<HttpHeader>,
+        body: RequestBody,
+        /// Zero for none.
+        timeout_ms: f64,
+        /// Whether it sends cookies, and keeps those it gets.
+        uses_cookies: bool,
+        /// Whether JavaScript wants text. Otherwise it gets base64.
+        is_text: bool,
+        reports_progress: bool,
+    }
+
+    struct HttpHeader {
+        name: String,
+        value: String,
+    }
+
+    struct RequestBody {
+        kind: BodyKind,
+        data: String,
+    }
+
+    enum BodyKind {
+        None,
+        Text,
+        Base64,
+    }
+
     extern "Rust" {
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -418,6 +451,17 @@ mod ffi {
         fn transaction_ready(self: &Events);
         fn frame_requested(self: &Events);
         fn image_size_requested(self: &Events, uri: String, promise: UniquePtr<ImageSizePromise>);
+
+        type Requests;
+        fn new_requests() -> Box<Requests>;
+        fn send(
+            self: &Requests,
+            id: i32,
+            request: HttpRequest,
+            response: UniquePtr<NetworkResponse>,
+        );
+        fn cancel(self: &Requests, id: i32);
+        fn clear_cookies(self: &Requests) -> bool;
 
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
@@ -470,6 +514,22 @@ mod ffi {
         type ImageSizePromise;
         fn resolve(self: Pin<&mut ImageSizePromise>, width: u32, height: u32);
         fn reject(self: Pin<&mut ImageSizePromise>, reason: &str);
+    }
+
+    unsafe extern "C++" {
+        include!("network_response.h");
+        type NetworkResponse;
+        fn started(
+            self: Pin<&mut NetworkResponse>,
+            status: u16,
+            url: String,
+            headers: Vec<HttpHeader>,
+        );
+        fn received(self: Pin<&mut NetworkResponse>, data: String);
+        fn received_part(self: Pin<&mut NetworkResponse>, text: String, loaded: f64, total: f64);
+        fn progressed(self: Pin<&mut NetworkResponse>, loaded: f64, total: f64);
+        fn completed(self: Pin<&mut NetworkResponse>);
+        fn failed(self: Pin<&mut NetworkResponse>, reason: String, timed_out: bool);
     }
 }
 

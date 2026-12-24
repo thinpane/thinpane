@@ -106,6 +106,7 @@ add_library(host STATIC
   instance.cpp
   js_thread.cpp
   native_modules.cpp
+  networking.cpp
   text_layouts.cpp
   view_data.cpp)
 target_compile_reactnative_options(host PRIVATE)

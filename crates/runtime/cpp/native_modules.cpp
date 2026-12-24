@@ -7,6 +7,7 @@
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
 #include "image_size_promise.h"
+#include "networking.h"
 #include "runtime/src/lib.rs.h"
 
 namespace host {
@@ -167,6 +168,9 @@ void installNativeModules(
         }
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);
+        }
+        if (name == "Networking") {
+          return makeNetworking(jsInvoker);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

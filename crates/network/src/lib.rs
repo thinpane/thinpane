@@ -12,7 +12,7 @@ use std::{
 use bytes::Bytes;
 use reqwest::{
     Method,
-    header::{HeaderMap, HeaderName, HeaderValue},
+    header::{CONTENT_LENGTH, HeaderMap, HeaderName, HeaderValue},
     redirect::Policy,
 };
 use tokio::{
@@ -213,9 +213,12 @@ async fn send(
 ) -> Result<(), Error> {
     let method = Method::from_bytes(request.method.as_bytes())
         .map_err(|_| Error::Other(format!("`{}` isn't a method", request.method)))?;
-    let mut builder = client
-        .request(method, &request.url)
-        .headers(to_headers(&request.headers)?);
+    let mut headers = to_headers(&request.headers)?;
+    // Some servers refuse these without a length, so browsers send it too.
+    if request.body.is_empty() && matches!(method, Method::POST | Method::PUT) {
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
+    }
+    let mut builder = client.request(method, &request.url).headers(headers);
     if !request.body.is_empty() {
         builder = builder.body(request.body);
     }
