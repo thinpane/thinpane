@@ -7,6 +7,7 @@ use std::{
 
 mod focus;
 mod key_scrolling;
+mod selection;
 mod text_input;
 
 use anyrender::PaintScene;
@@ -24,6 +25,7 @@ use crate::{
 
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
+use selection::Selection;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -39,6 +41,7 @@ pub struct ViewTree {
     scale: f64,
     focus: Focus,
     fields: BTreeSet<i32>,
+    selection: Option<Selection>,
     /// Whether the text cursor is seen, which blinks.
     pub shows_cursor: bool,
 }
@@ -71,6 +74,9 @@ struct Extent {
 struct Text {
     origin: Vec2,
     layout: Arc<TextLayout>,
+    selectable: bool,
+    /// 0 if the app doesn't choose.
+    selection_color: u32,
 }
 
 impl Text {
@@ -99,6 +105,7 @@ impl ViewTree {
             scale: 1.0,
             focus: Focus::default(),
             fields: BTreeSet::new(),
+            selection: None,
             shows_cursor: false,
         }
     }
@@ -118,6 +125,7 @@ impl ViewTree {
         }
         operations.for_each(|operation| self.apply_one(operation));
         self.check_focus();
+        self.check_selection();
         self.follow_cursor();
     }
 
@@ -219,11 +227,21 @@ impl ViewTree {
                 self.forget_extent(parent);
             }
             MountOperation::Update { tag, view } => self.update(tag, view),
-            MountOperation::SetText { tag, x, y, layout } => {
+            MountOperation::SetText {
+                tag,
+                x,
+                y,
+                layout,
+                selectable,
+                selection_color,
+            } => {
                 self.view_mut(tag).text = Some(Text {
                     origin: Vec2::new(x.into(), y.into()),
                     layout,
+                    selectable,
+                    selection_color,
                 });
+                self.update_selection(tag);
                 self.forget_extent(tag);
             }
             MountOperation::SetImage { tag, image } => {
@@ -377,6 +395,18 @@ impl ViewTree {
             .expect("Fabric creates views before it uses them")
     }
 
+    /// From a view's coordinates to the window's.
+    fn to_window(&self, mut tag: i32) -> Affine {
+        let mut to_window = Affine::IDENTITY;
+        while let Some(parent) = self.views.get(&tag).and_then(|view| view.parent) {
+            let (_, data) = self.mounted(tag);
+            let to_parent = Affine::translate(-self.views[&parent].scroll) * placement(data);
+            to_window = to_parent * to_window;
+            tag = parent;
+        }
+        to_window
+    }
+
     /// Has to be called when a view changes. Those around it depend on it.
     fn forget_extent(&mut self, mut tag: i32) {
         while let Some(parent) = self.views[&tag].parent {
@@ -487,8 +517,9 @@ impl ViewTree {
                 if let Some(text) = &view.text
                     && is_visible(text.bounds())
                 {
-                    text.layout
-                        .draw(scene, transform * Affine::translate(text.origin));
+                    let highlight = self.highlight(tag, text);
+                    let transform = transform * Affine::translate(text.origin);
+                    text.layout.draw(scene, transform, highlight.as_ref());
                 }
                 if let Some(field) = &view.input
                     && is_visible(inside.rect)
@@ -560,7 +591,7 @@ impl ViewTree {
             &self.views[&ROOT_TAG],
             point,
             Affine::IDENTITY,
-            Cursor::Default,
+            Cursor::Auto,
         )
     }
 
@@ -585,7 +616,9 @@ impl ViewTree {
             }
             let from_window = placement.inverse() * from_window;
             let local = from_window * point;
+            let is_selectable = view.text.as_ref().is_some_and(|text| text.selectable);
             let cursor = match data.cursor {
+                Cursor::Auto if is_selectable && cursor == Cursor::Auto => Cursor::Text,
                 Cursor::Auto => cursor,
                 own => own,
             };
@@ -819,7 +852,7 @@ mod tests {
             Some(Target {
                 tag: 6,
                 from_window: Affine::translate((-30.0, -10.0)),
-                cursor: Cursor::Default,
+                cursor: Cursor::Auto,
             })
         );
     }

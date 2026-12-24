@@ -328,6 +328,8 @@ impl OpenWindow {
                 self.dragged = Some(tag);
                 self.report_drag(tag, DragPhase::Start);
             }
+            // What's under a mouse that selects is another text now.
+            self.drag_text();
             self.window.request_redraw();
         }
         if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled)
@@ -352,11 +354,11 @@ impl OpenWindow {
             physical: event.physical_key,
             modifiers: self.pointer.modifiers(),
         };
-        let edit = self
-            .tree
-            .focused_field()
-            .and_then(|_| Edit::from_key(&press, event.text.as_deref()));
-        if self.press_shortcut(event, &press, edit.is_some()) {
+        let has_field = self.tree.focused_field().is_some();
+        let edit = (has_field || self.tree.has_selection())
+            .then(|| Edit::from_key(&press, event.text.as_deref()))
+            .flatten();
+        if self.press_shortcut(event, &press, has_field && edit.is_some()) {
             return;
         }
         self.report_key(event);
@@ -402,11 +404,12 @@ impl OpenWindow {
         }
     }
 
-    /// Returns whether the key means something in the focused `TextInput`.
+    /// Returns whether the key means something in the focused `TextInput`, or else for the
+    /// text that's selected.
     fn edit_text(&mut self, edit: &Edit, is_repeated: bool) -> bool {
         let copied = match edit {
             Edit::Cut => self.tree.cut_from_field(),
-            Edit::Copy => self.tree.selected_text().map(str::to_owned),
+            Edit::Copy => self.tree.selected_text(),
             Edit::Paste => {
                 if let Some(tag) = self.tree.focused_field() {
                     self.paste(Board::Clipboard, Place::Field(tag));
@@ -414,7 +417,8 @@ impl OpenWindow {
                 None
             }
             _ => {
-                let is_handled = self.tree.edit_field(edit, is_repeated);
+                let is_handled =
+                    self.tree.edit_field(edit, is_repeated) || self.tree.select_with_key(edit);
                 if edit.selects() {
                     self.share_selection();
                 }
@@ -442,7 +446,7 @@ impl OpenWindow {
         if cfg!(target_os = "linux")
             && let Some(text) = self.tree.selected_text()
         {
-            self.clipboard.write(Board::Selection, text.to_owned());
+            self.clipboard.write(Board::Selection, text);
         }
     }
 
@@ -498,16 +502,19 @@ impl OpenWindow {
         let pressed = self.pointer.pressed();
         let before = self.tree.focused_field();
         self.tree.focus_pressed(pressed.map(|target| target.tag));
-        if let (Some(target), Some(position)) = (pressed, self.pointer.position()) {
+        if let Some(position) = self.pointer.position() {
             let unit = match self.pointer.clicks() % 3 {
                 1 => Unit::Character,
                 2 => Unit::Word,
                 _ => Unit::Paragraph,
             };
             let extend = self.pointer.modifiers().shift;
-            let was_focused = before == Some(target.tag);
-            self.tree
-                .press_field(target, position, unit, extend, was_focused);
+            self.tree.press_selection(pressed, position, unit, extend);
+            if let Some(target) = pressed {
+                let was_focused = before == Some(target.tag);
+                self.tree
+                    .press_field(target, position, unit, extend, was_focused);
+            }
         }
         self.report_text();
     }
@@ -553,9 +560,16 @@ impl OpenWindow {
     }
 
     fn drag_text(&mut self) {
-        if let (Some(target), Some(position)) = (self.pointer.pressed(), self.pointer.position())
-            && self.tree.drag_field(target, position)
-        {
+        let (Some(target), Some(position)) = (self.pointer.pressed(), self.pointer.position())
+        else {
+            return;
+        };
+        if self.tree.is_selecting(target.tag) {
+            if self.pointer.select_text(&self.runtime) {
+                self.tree.drag_selection(position);
+                self.window.request_redraw();
+            }
+        } else if self.tree.drag_field(target.tag, position) {
             self.report_editing();
             self.window.request_redraw();
         }
@@ -761,7 +775,8 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     ElementState::Released => {
                         if button == MouseButton::Left
                             && let Some(pressed) = open.pointer.pressed()
-                            && open.tree.focused_field() == Some(pressed.tag)
+                            && (open.tree.focused_field() == Some(pressed.tag)
+                                || open.tree.is_selecting(pressed.tag))
                         {
                             open.share_selection();
                         }

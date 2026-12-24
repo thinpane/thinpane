@@ -173,7 +173,9 @@ impl Tree {
             MountOperation::SetTextInput { tag, input, .. } => {
                 self.node(*tag).input = Some((**input).clone());
             }
-            MountOperation::SetText { tag, x, y, layout } => {
+            MountOperation::SetText {
+                tag, x, y, layout, ..
+            } => {
                 self.node(*tag).text = Some(Text {
                     x: *x,
                     y: *y,
@@ -448,7 +450,7 @@ fn styles_parts_of_text() {
     assert_eq!(layout.text(), "ONE TWO");
 
     let mut scene = Scene::default();
-    layout.draw(&mut scene, Affine::IDENTITY);
+    layout.draw(&mut scene, Affine::IDENTITY, None);
     let mut colors = Vec::new();
     let mut shadows = 0;
     for command in scene.commands {
@@ -833,6 +835,44 @@ fn tells_which_keys_are_pressed() {
     );
 }
 
+/// What's typed keeps the styles for measuring, before the app says anything. Those that
+/// were deleted come back with the app's own text.
+#[test]
+fn measures_styled_text_that_is_typed() {
+    let mut app = App::start("StyledTyping");
+    app.update_until(is_mounted);
+    let tag = app.tree.tag(0);
+    let height = |tree: &Tree| tree.views()[0].frame.height;
+    let input = app.tree.nodes[&tag].input.clone().unwrap();
+    let runs = input.runs.iter();
+    let runs: Vec<_> = runs.map(|run| (&run.text[..], run.font_size)).collect();
+    assert_eq!(runs, [("big", 40.0), (" small", 20.0)]);
+    let tall = height(&app.tree);
+
+    for (count, (text, is_tall)) in [("bi small", true), (" small", false), ("big small", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let event = TextInputEvent {
+            kind: TextInputEventKind::Change,
+            key: String::new(),
+            text: text.to_owned(),
+            selection_start: 0,
+            selection_end: 0,
+            event_count: count as i32 + 1,
+            content_width: 0.0,
+            content_height: 0.0,
+            scroll: Offset { x: 0.0, y: 0.0 },
+        };
+        app.runtime.text_input(tag, &event);
+        app.update_until(|tree| {
+            let input = tree.nodes[&tag].input.as_ref();
+            input.is_some_and(|input| input.measured_text == text)
+        });
+        assert_eq!(height(&app.tree) == tall, is_tall, "{text}");
+    }
+}
+
 #[test]
 fn takes_what_is_typed() {
     let mut app = App::start("Typing");
@@ -841,7 +881,7 @@ fn takes_what_is_typed() {
     let height = |tree: &Tree| tree.views()[0].frame.height;
     let tag = app.tree.tag(0);
     let first = input(&app.tree);
-    assert_eq!(first.text, "");
+    assert_eq!(first.runs, []);
     assert_eq!(first.placeholder, "Name");
     assert_eq!(first.style.color, 0xff00_00ff);
     assert_eq!(first.max_length, 20);
@@ -874,7 +914,7 @@ fn takes_what_is_typed() {
     // It grows before the app does anything with it.
     app.update_until(|tree| height(tree) > one_line + 20.0);
     assert_eq!(input(&app.tree).measured_text, "a\nb");
-    assert_eq!(input(&app.tree).text, "");
+    assert_eq!(input(&app.tree).runs, []);
 
     for (kind, key, expected) in [
         (TextInputEventKind::Key, "a", "key a"),

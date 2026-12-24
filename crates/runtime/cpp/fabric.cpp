@@ -16,6 +16,7 @@
 #include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
+#include "selectable_text.h"
 #include "text_input.h"
 #include "view_data.h"
 
@@ -48,6 +49,7 @@ const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
       react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<SelectableTextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<TextInputComponentDescriptor>(),
   };
   return components;
@@ -462,7 +464,7 @@ void Fabric::imageFailed(react::Tag tag, const std::string& reason, uint16_t sta
 
 const react::ShadowView& Fabric::findTouched(const react::ShadowView& view, const Touch& touch)
     const {
-  if (view.componentHandle != react::ParagraphShadowNode::Handle()) {
+  if (!isText(view)) {
     return view;
   }
   // Text inside other text isn't a view of its own.
@@ -641,7 +643,7 @@ void Fabric::textInput(react::Tag tag, const TextInputEvent& event) {
 }
 
 void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
-  if (view.componentHandle == react::ParagraphShadowNode::Handle()) {
+  if (isText(view)) {
     setText(transaction, view);
   } else if (isImage(view)) {
     transaction.set_image(view.tag, toImage(view));
@@ -652,7 +654,16 @@ void Fabric::setContent(Transaction& transaction, const react::ShadowView& view)
 
 void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
   const auto& origin = view.layoutMetrics.getContentFrame().origin;
-  transaction.set_text(view.tag, origin.x, origin.y, **getTextLayout(view));
+  const auto color = isSelectableText(view)
+      ? static_cast<const SelectableTextProps&>(*view.props).selectionColor
+      : react::SharedColor{};
+  transaction.set_text(
+      view.tag,
+      origin.x,
+      origin.y,
+      **getTextLayout(view),
+      static_cast<const react::ParagraphProps&>(*view.props).isSelectable,
+      color ? static_cast<uint32_t>(*color) : 0);
 }
 
 TextLayouts::Layout Fabric::getTextLayout(const react::ShadowView& view) const {

@@ -2,11 +2,11 @@
 
 use std::ops::Range;
 
-use kurbo::{Affine, Point, Rect};
+use kurbo::{Point, Rect};
 use runtime::{MountOperation, TextInputEvent};
 use text::Unit;
 
-use super::{Target, ViewTree, placement};
+use super::{Target, ViewTree};
 use crate::{
     input_method::Field,
     keys::Edit,
@@ -79,15 +79,9 @@ impl ViewTree {
 
     /// Where the text cursor is in the window, unless that's about to change.
     pub fn cursor_area(&self) -> Option<Rect> {
-        let mut tag = self.focused_field()?;
-        let mut area = self.views.get(&tag)?.input.as_ref()?.cursor_in_view()?;
-        while let Some(parent) = self.views[&tag].parent {
-            let (_, data) = self.mounted(tag);
-            let to_window = Affine::translate(-self.views[&parent].scroll) * placement(data);
-            area = to_window.transform_rect_bbox(area);
-            tag = parent;
-        }
-        Some(area)
+        let tag = self.focused_field()?;
+        let area = self.views.get(&tag)?.input.as_ref()?.cursor_in_view()?;
+        Some(self.to_window(tag).transform_rect_bbox(area))
     }
 
     pub(super) fn apply_to_field(&mut self, operation: MountOperation) {
@@ -148,10 +142,14 @@ impl ViewTree {
         handled != Handled::No
     }
 
-    /// What can be copied from the focused `TextInput`, if something is selected.
-    pub fn selected_text(&self) -> Option<&str> {
-        let tag = self.focused_field()?;
-        self.views.get(&tag)?.input.as_ref()?.selected_text()
+    /// What can be copied from the focused `TextInput` or else a `Text`, if something is
+    /// selected.
+    pub fn selected_text(&self) -> Option<String> {
+        let Some(tag) = self.focused_field() else {
+            return self.text_selected();
+        };
+        let text = self.views.get(&tag)?.input.as_ref()?.selected_text()?;
+        Some(text.to_owned())
     }
 
     /// Deletes what's selected in the focused `TextInput`, and returns it.
@@ -209,11 +207,14 @@ impl ViewTree {
 
     /// Selects while the mouse is held. Returns whether it was pressed in the focused
     /// `TextInput`.
-    pub fn drag_field(&mut self, pressed: Target, position: Point) -> bool {
-        let is_focused = self.focused_field() == Some(pressed.tag);
-        let field = self.field_mut(pressed.tag).filter(|_| is_focused);
-        if let Some(field) = field {
-            field.drag(pressed.from_window * position);
+    pub fn drag_field(&mut self, pressed: i32, position: Point) -> bool {
+        let is_focused = self.focused_field() == Some(pressed);
+        if is_focused {
+            // It may have been scrolled since.
+            let point = self.to_window(pressed).inverse() * position;
+            if let Some(field) = self.field_mut(pressed) {
+                field.drag(point);
+            }
         }
         is_focused
     }

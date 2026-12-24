@@ -1,22 +1,23 @@
 //! What a `TextInput` does with keys and the mouse, and how it looks.
 
-use std::{mem, ops::Range};
+use std::{mem, ops::Range, sync::Arc};
 
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, Point, Rect, Size, Vec2};
-use peniko::{Color, Fill};
+use peniko::Fill;
 use runtime::{
     Offset, SubmitBehavior, TextContext, TextInput, TextInputEvent, TextInputEventKind, TextRun,
 };
-use text::{Bounds, Deletion, Editor, Motion, TextLayout, Unit, to_whole_pixels};
+use text::{Bounds, Deletion, Editor, Highlight, Motion, TextLayout, Unit, to_whole_pixels};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::keys::Edit;
+use crate::{
+    colors::{self, or_default},
+    keys::Edit,
+    text_styles::TextStyles,
+};
 
 const CURSOR_WIDTH: f64 = 1.0;
-
-/// Behind what's selected, if the app doesn't choose.
-const SELECTION_COLOR: u32 = 0x6633_90ff;
 
 /// How much of the text's color its placeholder has, if the app doesn't choose.
 const PLACEHOLDER_OPACITY: f32 = 0.45;
@@ -25,6 +26,7 @@ pub struct TextField {
     input: TextInput,
     context: TextContext,
     editor: Editor,
+    styles: TextStyles,
     /// Shown while there's no text.
     placeholder: Option<TextLayout>,
     /// How many times the user has changed the text.
@@ -59,12 +61,13 @@ pub enum Handled {
 
 impl TextField {
     pub fn new(input: TextInput, context: TextContext) -> Self {
-        let text = to_lines(&input.text, input.multiline);
-        let editor = Editor::new(text, input.secret);
+        let styles = styles(&input);
+        let editor = Editor::new(styles.text().to_owned(), input.secret);
         let mut field = Self {
             input,
             context,
             editor,
+            styles,
             placeholder: None,
             event_count: 0,
             scroll: Vec2::ZERO,
@@ -85,23 +88,34 @@ impl TextField {
     /// Takes what the app changed.
     pub fn set(&mut self, input: TextInput) {
         // While it doesn't know of all that was typed, its text is an old one.
-        let text = (input.text != self.input.text && input.event_count == self.event_count)
-            .then(|| to_lines(&input.text, input.multiline))
-            .filter(|text| text != self.editor.text());
-        self.input.text.clone_from(&input.text);
+        let is_current = input.event_count == self.event_count;
+        let text = |input: &TextInput| -> String {
+            input.runs.iter().map(|run| run.text.as_str()).collect()
+        };
+        let is_new = text(&input) != text(&self.input);
+        let styles = styles(&input);
+        let is_replaced = is_current && is_new && styles.text() != self.editor.text();
+        let is_restyled =
+            is_current && styles.text() == self.editor.text() && styles != self.styles;
+        self.input.runs.clone_from(&input.runs);
         self.input.measured_text.clone_from(&input.measured_text);
         self.input.event_count = input.event_count;
         let looks_different = self.input != input;
         self.input = input;
-        if let Some(text) = &text {
-            self.editor.set_text(text.clone());
+        if is_replaced {
+            self.editor.set_text(styles.text().to_owned());
         }
-        if text.is_some() || looks_different {
+        if is_replaced || is_restyled {
+            self.styles = styles;
+        } else {
+            self.styles.set_base(&self.input.style);
+        }
+        if is_replaced || is_restyled || looks_different {
             self.editor.set_secret(self.input.secret);
             self.lay_out();
             self.scroll_by(Vec2::ZERO);
         }
-        if text.is_some() {
+        if is_replaced {
             self.show_cursor();
         }
         self.measure_again();
@@ -121,6 +135,7 @@ impl TextField {
             let text = to_lines(&text, self.input.multiline);
             if text != self.editor.text() {
                 self.editor.set_text(text);
+                self.styles.follow(self.editor.text(), 0);
                 self.lay_out();
                 self.measure_again();
             }
@@ -331,6 +346,8 @@ impl TextField {
     /// Has to be called after the user changed the text.
     fn changed(&mut self) {
         self.event_count += 1;
+        let cursor = self.editor.selection().end;
+        self.styles.follow(self.editor.text(), cursor);
         self.lay_out();
         self.follow_changes();
         self.report(TextInputEventKind::Change);
@@ -474,8 +491,14 @@ impl TextField {
 
     fn lay_out(&mut self) {
         let unfinished = self.editor.composition_range();
-        let layout = self.lay_out_text(&self.editor.shown_text(), unfinished, &self.input.style);
-        self.editor.set_layout(layout);
+        let shown = self.editor.shown_text();
+        let layout = if self.input.secret {
+            self.lay_out_text(&shown, unfinished, [(&self.input.style, shown.len())])
+        } else {
+            let runs = self.styles.runs_in(&shown, unfinished.end);
+            self.lay_out_text(&shown, unfinished, runs)
+        };
+        self.editor.set_layout(Arc::new(layout));
         let is_empty = self.editor.composed_text().is_empty();
         let has_placeholder = is_empty && !self.input.placeholder.is_empty();
         self.placeholder = has_placeholder.then(|| {
@@ -486,7 +509,7 @@ impl TextField {
                 style.color = self.input.placeholder_color;
             }
             let text = to_lines(&self.input.placeholder, self.input.multiline);
-            self.lay_out_text(&text, 0..0, &style)
+            self.lay_out_text(&text, 0..0, [(&style, text.len())])
         });
 
         let layout = self.editor.layout();
@@ -496,7 +519,12 @@ impl TextField {
         }
     }
 
-    fn lay_out_text(&self, text: &str, unfinished: Range<usize>, style: &TextRun) -> TextLayout {
+    fn lay_out_text<'a>(
+        &self,
+        text: &str,
+        unfinished: Range<usize>,
+        runs: impl IntoIterator<Item = (&'a TextRun, usize)>,
+    ) -> TextLayout {
         let TextInput {
             area,
             scale,
@@ -516,7 +544,7 @@ impl TextField {
             scale: *scale,
         };
         self.context
-            .layout_input(text, unfinished, style, paragraph, bounds)
+            .layout_input(text, unfinished, runs, paragraph, bounds)
     }
 
     /// Draws it with the view's coordinates. `inside` is the view without its borders.
@@ -540,20 +568,14 @@ impl TextField {
         let scale = f64::from(self.input.scale);
         let scroll = (self.scroll * scale).round() / scale;
         let transform = transform * Affine::translate(self.origin() - scroll);
-        let mut fill = |area: Rect, color: Color| {
-            let smooth = AntiAliasing::Enabled;
-            scene.fill(Fill::NonZero, transform, color, None, &area, smooth);
-        };
-        if self.is_focused {
-            let color = or_default(self.input.selection_color, SELECTION_COLOR);
-            for area in self.editor.selection_rects() {
-                fill(to_whole_pixels(area, transform), color);
-            }
-        }
+        let highlight = self.is_focused.then(|| Highlight {
+            areas: self.editor.selection_rects(),
+            color: colors::selection(self.input.selection_color),
+        });
         let layout = self.placeholder.as_ref();
         layout
             .unwrap_or(self.editor.layout())
-            .draw(scene, transform);
+            .draw(scene, transform, highlight.as_ref());
         if shows_cursor && self.cursor_state().is_some() {
             let color = or_default(self.input.cursor_color, self.input.style.color);
             let cursor = self.cursor();
@@ -619,9 +641,8 @@ impl TextField {
     }
 }
 
-fn or_default(color: u32, default: u32) -> Color {
-    let [a, r, g, b] = if color == 0 { default } else { color }.to_be_bytes();
-    Color::from_rgba8(r, g, b, a)
+fn styles(input: &TextInput) -> TextStyles {
+    TextStyles::new(input, |text| to_lines(text, input.multiline))
 }
 
 /// The text with `\n` for all line breaks, or none if it has to be a single line.

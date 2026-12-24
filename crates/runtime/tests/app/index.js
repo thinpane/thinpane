@@ -166,6 +166,14 @@ function Keys() {
   );
 }
 
+function StyledTyping() {
+  return (
+    <TextInput multiline style={{padding: 0, fontSize: 20}}>
+      <Text style={{fontSize: 40}}>big</Text> small
+    </TextInput>
+  );
+}
+
 function Typing() {
   const log = (name, describe) => ({nativeEvent}) => console.log(`${name} ${describe(nativeEvent)}`);
   return (
@@ -423,6 +431,7 @@ AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('StyledText', () => StyledText);
 AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
+AppRegistry.registerComponent('StyledTyping', () => StyledTyping);
 AppRegistry.registerComponent('Typing', () => Typing);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('ViewsInText', () => ViewsInText);

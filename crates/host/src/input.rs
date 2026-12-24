@@ -13,6 +13,9 @@ use crate::tree::{Target, ViewTree};
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
+/// How far the mouse has to move to select text instead of pressing it.
+const DRAG_DISTANCE: f64 = 4.0;
+
 /// The mouse, which React Native hears of in two ways: as pointer events, and as
 /// touches while the main button is held, which is how it knows about presses.
 #[derive(Default)]
@@ -29,6 +32,8 @@ pub struct Pointer {
     /// When and where the main button was pressed last, and how often until then.
     last_press: Option<(Instant, Point)>,
     clicks: u32,
+    /// Whether the main button selects text, and presses nothing.
+    selects_text: bool,
     /// What the view under it wants it to look like.
     cursor: Option<Cursor>,
     /// What it looks like.
@@ -70,6 +75,19 @@ impl Pointer {
     /// How many times in a row the main button was pressed in the same place.
     pub fn clicks(&self) -> u32 {
         self.clicks
+    }
+
+    /// Has to be called when the mouse moved after text was pressed that can be selected.
+    /// Returns whether that selects, which starts a little away from there.
+    pub fn select_text(&mut self, runtime: &Runtime) -> bool {
+        let is_away = self
+            .last_press
+            .is_some_and(|(_, start)| start.distance(self.position) >= DRAG_DISTANCE);
+        if is_away && !self.selects_text {
+            self.touch(TouchPhase::Cancel, runtime);
+            self.selects_text = true;
+        }
+        self.selects_text
     }
 
     pub fn modifiers(&self) -> Modifiers {
@@ -122,6 +140,7 @@ impl Pointer {
             self.clicks = if is_next { self.clicks + 1 } else { 1 };
             self.last_press = Some((now, self.position));
             self.pressed = target;
+            self.selects_text = false;
             self.touch(TouchPhase::Start, runtime);
         }
     }
@@ -201,7 +220,7 @@ impl Pointer {
     }
 
     fn touch(&self, phase: TouchPhase, runtime: &Runtime) {
-        let Some(target) = self.pressed else {
+        let Some(target) = self.pressed.filter(|_| !self.selects_text) else {
             return;
         };
         let local = target.from_window * self.position;

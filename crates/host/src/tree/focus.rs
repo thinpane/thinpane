@@ -92,6 +92,9 @@ impl ViewTree {
 
     fn set_focus(&mut self, view: Option<i32>) {
         if self.focus.view != view {
+            if view.is_some_and(|view| self.fields.contains(&view)) {
+                self.selection = None;
+            }
             let lost = std::mem::replace(&mut self.focus.view, view);
             for (tag, is_focused) in [(lost, false), (view, true)] {
                 let view = tag.and_then(|tag| self.views.get_mut(&tag));

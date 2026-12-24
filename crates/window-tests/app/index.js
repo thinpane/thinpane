@@ -507,6 +507,44 @@ function EditedField({wants, ...props}) {
   );
 }
 
+// Text that scrolls, with a link that turns the bar under it green, and a field.
+function SelectableText() {
+  const [color, setColor] = useState('#ff0000');
+  return (
+    <>
+      <ScrollView style={{height: 100, flexGrow: 0}}>
+        <Text selectable style={{fontSize: 20, lineHeight: 25, padding: 5}}>
+          one <Text style={{backgroundColor: '#ffff00'}}>two</Text>{' '}
+          <View style={{width: 10, height: 10, backgroundColor: '#0000ff'}} /> three{'\n'}
+          <Text onPress={() => setColor('#00ff00')}>link to press</Text>
+          {'\nfour\nfive\nsix\nseven\neight\nnine\nten'}
+        </Text>
+      </ScrollView>
+      <View style={{height: 50, backgroundColor: color}} />
+      <Text style={{height: 25}}>fixed</Text>
+      <TextInput defaultValue="field" style={{height: 25, padding: 0}} />
+    </>
+  );
+}
+
+// What starts with @ is larger, blue and on yellow. The bar is as long as the text.
+function Mentions() {
+  const [text, setText] = useState('a @bb c');
+  const mention = {color: '#0000ff', backgroundColor: '#ffff00', fontSize: 30};
+  return (
+    <>
+      <TextInput autoFocus multiline onChangeText={setText} style={{padding: 0, fontSize: 16}}>
+        {text.split(/(@\w+)/).map((part, index) => (
+          <Text key={index} style={part.startsWith('@') && mention}>
+            {part}
+          </Text>
+        ))}
+      </TextInput>
+      <View style={{width: text.length * 10, height: 20, backgroundColor: '#ff0000'}} />
+    </>
+  );
+}
+
 // The bar under the fields is as long as the text of the last one that changed. The last
 // two buttons use React Native's clipboard, and the last one says whether that works.
 function CopiedFields() {
@@ -1538,6 +1576,8 @@ AppRegistry.registerComponent('ControlledField', () => ControlledField);
 AppRegistry.registerComponent('FieldWithShortcuts', () => FieldWithShortcuts);
 AppRegistry.registerComponent('TextInputs', () => TextInputs);
 AppRegistry.registerComponent('SubmittingField', () => () => <GrowingField submits />);
+AppRegistry.registerComponent('SelectableText', () => SelectableText);
+AppRegistry.registerComponent('Mentions', () => Mentions);
 AppRegistry.registerComponent('CopiedFields', () => CopiedFields);
 AppRegistry.registerComponent('ReplacedWord', () => () => <EditedField wants="aa a aa" />);
 AppRegistry.registerComponent('ReplacedLine', () => () => <EditedField wants="a" />);

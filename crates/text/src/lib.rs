@@ -1,5 +1,6 @@
 //! Text layout and drawing. The same layout measures text and draws it.
 
+mod change;
 mod cut;
 mod decoration;
 mod direction;
@@ -18,8 +19,9 @@ use parley::{
 };
 use peniko::Color;
 
+pub use change::follow_change;
 pub use decoration::{Decoration, LineStyle};
-pub use draw::{LineInfo, to_whole_pixels};
+pub use draw::{Highlight, LineInfo, to_whole_pixels};
 pub use editor::{Deletion, Editor, Motion, Unit};
 pub use fonts::FontFile;
 pub use parley::{Alignment, BaseDirection, LineBreak};

@@ -26,6 +26,25 @@ react::AttributedString inStyle(const react::TextAttributes& attributes, std::st
   return string;
 }
 
+// Another text in the same styles, or in the base one if there's none for it.
+react::AttributedString withText(
+    const react::AttributedString& old,
+    const react::TextAttributes& base,
+    const std::string& text) {
+  std::vector<rust::String> runs{rust::String()};
+  for (const auto& fragment : old.getFragments()) {
+    runs.push_back(rust::String::lossy(fragment.string));
+  }
+  const auto parts = change_runs({runs.data(), runs.size()}, text);
+  auto string = inStyle(base, std::string(parts[0]));
+  for (size_t index = 1; index < parts.size(); index++) {
+    auto fragment = old.getFragments()[index - 1];
+    fragment.string = std::string(parts[index]);
+    string.appendFragment(std::move(fragment));
+  }
+  return string;
+}
+
 SubmitBehavior toSubmitBehavior(react::SubmitBehavior behavior) {
   switch (behavior) {
     case react::SubmitBehavior::Default:
@@ -58,28 +77,27 @@ react::Size TextInputShadowNode::measureContent(
     const react::LayoutContext& context, const react::LayoutConstraints& constraints) const {
   const auto& props = getConcreteProps();
   const auto attributes = props.getEffectiveTextAttributes(context.fontSizeMultiplier);
-  react::AttributedString appString;
-  appString.appendFragment(
+  react::AttributedString string;
+  string.setBaseTextAttributes(attributes);
+  string.appendFragment(
       {.string = props.text, .textAttributes = attributes, .parentShadowView = {}});
   Attachments attachments;
-  buildAttributedString(attributes, *this, appString, attachments);
+  buildAttributedString(attributes, *this, string, attachments);
 
   // The state still has the app's last text, and what the user made of it. React Native's
   // own version would use that even if the app has a new one.
   const auto& state = getStateData();
-  auto text = appString.getString();
-  if (text == state.reactTreeAttributedString.getString()) {
-    text = state.attributedStringBox.getValue().getString();
+  const auto& typed = state.attributedStringBox.getValue();
+  if (const auto text = string.getString();
+      text == state.reactTreeAttributedString.getString() && text != typed.getString()) {
+    string = typed;
   }
-  if (text.empty()) {
-    text = props.placeholder;
-  }
-  // Without any text, it's still as tall as a line.
-  if (text.empty()) {
-    text = " ";
+  if (string.isEmpty()) {
+    // Without any text, it's still as tall as a line.
+    string = inStyle(attributes, props.placeholder.empty() ? " " : props.placeholder);
   }
   auto measurement = textLayoutManager_->measure(
-      react::AttributedStringBox{inStyle(attributes, std::move(text))},
+      react::AttributedStringBox{std::move(string)},
       props.paragraphAttributes,
       {.pointScaleFactor = context.pointScaleFactor, .surfaceId = getSurfaceId()},
       getTextConstraints(constraints));
@@ -108,11 +126,15 @@ TextInput toTextInput(const react::ShadowView& view) {
     paragraph.vertical_alignment = TextAlignmentVertical::Center;
   }
   const auto area = view.layoutMetrics.getContentFrame();
+  rust::Vec<TextRun> runs;
+  for (const auto& fragment : state.reactTreeAttributedString.getFragments()) {
+    runs.push_back(toTextRun(fragment));
+  }
   auto toColor = [](const react::SharedColor& color) {
     return color ? static_cast<uint32_t>(*color) : 0;
   };
   return TextInput{
-      .text = rust::String::lossy(state.reactTreeAttributedString.getString()),
+      .runs = std::move(runs),
       .measured_text = rust::String::lossy(state.attributedStringBox.getValue().getString()),
       .event_count = props.mostRecentEventCount,
       .area =
@@ -159,12 +181,12 @@ void reportTextInput(const react::ShadowView& view, const TextInputEvent& event)
     case TextInputEventKind::Measure:
     case TextInputEventKind::Change: {
       // It's measured with this from now on, before JavaScript knows of it.
-      auto string = inStyle(textInputProps(view).getEffectiveTextAttributes(1), text);
+      const auto base = textInputProps(view).getEffectiveTextAttributes(1);
       static_cast<const State&>(*view.state)
-          .updateState([string = std::move(string),
-                        eventCount = event.event_count](const State::Data& old) {
+          .updateState([base, text, eventCount = event.event_count](const State::Data& old) {
             auto data = std::make_shared<State::Data>(old);
-            data->attributedStringBox = react::AttributedStringBox{string};
+            data->attributedStringBox = react::AttributedStringBox{
+                withText(old.attributedStringBox.getValue(), base, text)};
             data->mostRecentEventCount = eventCount;
             return data;
           });

@@ -254,3 +254,25 @@ fn grows_without_jumping() {
     );
     app.wait_for(|picture| picture.pixel(5, 105) == BLUE);
 }
+
+/// The bar under the field is as long as its text, and lower with larger letters.
+#[test]
+fn styles_parts_of_the_text() {
+    let mut app = open("Mentions", 200, 100);
+    let is_bar = |picture: &Picture, y: u32, length: u32| {
+        picture.pixel(length * 10 - 1, y) == RED && picture.pixel(length * 10, y) != RED
+    };
+    app.wait_for(|picture| is_bar(picture, 45, 7));
+    app.press_key(&[Key::Shift], Key::Left);
+    app.press_key(&[Key::Shift], Key::Left);
+    app.press_key(&[Key::Shift], Key::Left);
+    // The selection covers the background of the last letter that's blue.
+    let is_yellow = |picture: &Picture, x: u32| picture.pixel(x, 2) == YELLOW;
+    let picture = app.wait_for(|picture| is_yellow(picture, 50) && !is_yellow(picture, 73));
+    assert_picture("Mentions", &picture);
+
+    // Without the mention, the field gets smaller.
+    app.press_key(&[Key::Ctrl], Key::A);
+    type_keys(&mut app, &[Key::A]);
+    app.wait_for(|picture| is_bar(picture, 25, 1) && !is_yellow(picture, 50));
+}

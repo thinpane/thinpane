@@ -21,6 +21,13 @@ enum Layer {
     Text,
 }
 
+/// What's selected. It's behind the text, but over its backgrounds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Highlight {
+    pub areas: Vec<Rect>,
+    pub color: Color,
+}
+
 impl TextLayout {
     /// What it can cover. Letters can reach out of their line, but not by a whole
     /// line.
@@ -35,9 +42,19 @@ impl TextLayout {
             })
     }
 
-    pub fn draw(&self, scene: &mut impl PaintScene, transform: Affine) {
+    pub fn draw(
+        &self,
+        scene: &mut impl PaintScene,
+        transform: Affine,
+        highlight: Option<&Highlight>,
+    ) {
         if self.paints().any(|paint| paint.background.is_some()) {
             self.draw_layer(Layer::Backgrounds, scene, transform);
+        }
+        if let Some(Highlight { areas, color }) = highlight {
+            for area in areas {
+                fill(*area, *color, scene, transform);
+            }
         }
         if self.paints().any(|paint| paint.shadow.is_some()) {
             self.draw_layer(Layer::Shadows, scene, transform);
@@ -229,14 +246,7 @@ impl Line<'_> {
                 continue;
             }
             let area = Rect::new(x.start, self.top, x.end, self.bottom);
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                color,
-                None,
-                &to_whole_pixels(area, transform),
-                AntiAliasing::Enabled,
-            );
+            fill(area, color, scene, transform);
         }
     }
 
@@ -264,6 +274,17 @@ impl Line<'_> {
             scene.pop_layer();
         }
     }
+}
+
+fn fill(area: Rect, color: Color, scene: &mut impl PaintScene, transform: Affine) {
+    scene.fill(
+        Fill::NonZero,
+        transform,
+        color,
+        None,
+        &to_whole_pixels(area, transform),
+        AntiAliasing::Enabled,
+    );
 }
 
 /// Keeps how opaque things are and gives them a single color, even emoji.

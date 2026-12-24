@@ -44,7 +44,7 @@ fn cut(max_lines: usize, ellipsize: Ellipsize) -> Paragraph {
 
 fn drawn(layout: &TextLayout) -> Vec<GlyphRunCommand> {
     let mut scene = Scene::default();
-    layout.draw(&mut scene, Affine::IDENTITY);
+    layout.draw(&mut scene, Affine::IDENTITY, None);
     scene
         .commands
         .into_iter()
@@ -404,7 +404,7 @@ fn clips_at_its_edge() {
         at_most(30.0),
     );
     let mut scene = Scene::default();
-    layout.draw(&mut scene, Affine::IDENTITY);
+    layout.draw(&mut scene, Affine::IDENTITY, None);
     let [
         RenderCommand::PushClipLayer(clip),
         RenderCommand::GlyphRun(_),
@@ -423,7 +423,7 @@ fn clips_at_its_edge() {
         at_most(30.0),
     );
     let mut scene = Scene::default();
-    layout.draw(&mut scene, Affine::IDENTITY);
+    layout.draw(&mut scene, Affine::IDENTITY, None);
     let positions: Vec<_> = scene
         .commands
         .iter()
@@ -441,7 +441,7 @@ const RED: Color = Color::from_rgb8(255, 0, 0);
 
 fn commands(layout: &TextLayout) -> Vec<RenderCommand> {
     let mut scene = Scene::default();
-    layout.draw(&mut scene, Affine::IDENTITY);
+    layout.draw(&mut scene, Affine::IDENTITY, None);
     scene.commands
 }
 

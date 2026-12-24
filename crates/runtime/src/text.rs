@@ -9,7 +9,7 @@ use std::{
 
 use ::text::{
     Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, LineBreak, LineStyle,
-    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment,
+    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment, follow_change,
 };
 use peniko::{
     Color,
@@ -39,49 +39,56 @@ impl TextContext {
     }
 
     /// Lays out what's in a `TextInput`. All of it is there to be edited, in lines that
-    /// are as long as the bounds allow. An input method hasn't finished what's
-    /// `unfinished`.
-    pub fn layout_input(
+    /// are as long as the bounds allow. The runs are styles and the length of the text
+    /// that has each. An input method hasn't finished what's `unfinished`.
+    pub fn layout_input<'a>(
         &self,
         text: &str,
         unfinished: Range<usize>,
-        style: &TextRun,
+        runs: impl IntoIterator<Item = (&'a TextRun, usize)>,
         paragraph: &TextParagraph,
         bounds: Bounds,
     ) -> TextLayout {
-        let style = Style {
-            // It would have other letters than what was typed.
-            transform: Transform::None,
-            ..to_run(style).style
-        };
-        let underlined = Style {
-            decoration: Some(Decoration {
-                underline: true,
-                strikethrough: false,
-                style: LineStyle::Solid,
-                color: style.color,
-            }),
-            ..style.clone()
-        };
-        let runs = if unfinished.is_empty() {
-            vec![Run::text(text, style)]
+        let mut parts = Vec::new();
+        let mut start = 0;
+        for (style, length) in runs {
+            let style = Style {
+                // It would have other letters than what was typed.
+                transform: Transform::None,
+                ..to_run(style).style
+            };
+            let underlined = Style {
+                decoration: Some(Decoration {
+                    underline: true,
+                    strikethrough: false,
+                    style: LineStyle::Solid,
+                    color: style.color,
+                }),
+                ..style.clone()
+            };
+            let end = start + length;
+            let from = unfinished.start.clamp(start, end);
+            let to = unfinished.end.clamp(from, end);
+            parts.extend([
+                Run::text(&text[start..from], style.clone()),
+                Run::text(&text[from..to], underlined),
+                Run::text(&text[to..end], style),
+            ]);
+            start = end;
+        }
+        // Without any text, a line is as tall as the first style's.
+        if text.is_empty() {
+            parts.truncate(1);
         } else {
-            let Range { start, end } = unfinished;
-            let parts = [
-                Run::text(&text[..start], style.clone()),
-                Run::text(&text[start..end], underlined),
-                Run::text(&text[end..], style),
-            ];
-            let parts = parts.into_iter().filter(|part| !part.text.is_empty());
-            parts.collect()
-        };
+            parts.retain(|part| !part.text.is_empty());
+        }
         let paragraph = Paragraph {
             max_lines: None,
             min_scale: 1.0,
             keeps_empty_line: true,
             ..to_paragraph(paragraph, 1.0)
         };
-        self.0.lock().unwrap().layout(&runs, paragraph, bounds)
+        self.0.lock().unwrap().layout(&parts, paragraph, bounds)
     }
 
     pub(crate) fn layout(
@@ -156,6 +163,20 @@ impl LayoutHandle {
         let run = self.0.run_at(Point::new(x.into(), y.into()));
         run.map_or(-1, |run| run as isize)
     }
+}
+
+pub fn change_runs(runs: &[String], text: &str) -> Vec<String> {
+    let mut lengths: Vec<_> = runs.iter().map(String::len).collect();
+    follow_change(&mut lengths, &runs.concat(), text, 0);
+    let mut start = 0;
+    lengths
+        .into_iter()
+        .map(|length| {
+            let part = &text[start..start + length];
+            start += length;
+            part.to_owned()
+        })
+        .collect()
 }
 
 fn to_paragraph(paragraph: &TextParagraph, min_scale: f32) -> Paragraph {

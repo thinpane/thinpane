@@ -1,5 +1,7 @@
 //! Checks how text is edited.
 
+use std::{num::NonZeroUsize, sync::Arc};
+
 use kurbo::{Point, Rect};
 use text::{Bounds, Deletion, Editor, Motion, Paragraph, Run, Style, TextContext, Unit};
 
@@ -52,7 +54,7 @@ impl Field {
                 scale: 1.0,
             },
         );
-        self.editor.set_layout(layout);
+        self.editor.set_layout(Arc::new(layout));
     }
 
     fn marked(&self) -> String {
@@ -268,6 +270,55 @@ fn covers_what_is_selected() {
     assert!(first.x0 > 0.0 && first.y0 < 20.0);
     assert!(second.x0 == 0.0 && (20.0..40.0).contains(&second.center().y));
     assert!(third.x0 == 0.0 && (40.0..60.0).contains(&third.center().y));
+}
+
+/// The last line is laid out apart then, and the text before it goes on out of view.
+#[test]
+fn selects_in_text_that_was_cut() {
+    let text = "one two three four five";
+    let layout = TextContext::default().layout(
+        &[Run::text(text, Style::default())],
+        Paragraph {
+            max_lines: NonZeroUsize::new(2),
+            ..Paragraph::default()
+        },
+        Bounds {
+            min_width: 0.0,
+            max_width: 60.0,
+            min_height: 0.0,
+            max_height: f32::INFINITY,
+            scale: 1.0,
+        },
+    );
+    assert_eq!(layout.text(), "one two three f…");
+    let mut editor = Editor::new(layout.text().to_owned(), false);
+    editor.set_layout(Arc::new(layout));
+
+    let end = editor.text().len();
+    editor.press(Point::new(500.0, 1.0), Unit::Character);
+    assert_eq!(editor.selection(), 8..8);
+    editor.drag(Point::new(500.0, 500.0));
+    assert_eq!(editor.selected_text(), "three f…");
+    assert_eq!(editor.selection_rects().len(), 1);
+    editor.press(Point::new(500.0, 1.0), Unit::Word);
+    assert!(editor.selection().end <= 8, "{:?}", editor.selection());
+    editor.press(Point::new(1.0, 1.0), Unit::Paragraph);
+    assert_eq!(editor.selection(), 0..end);
+    assert_eq!(editor.selection_rects().len(), 2);
+
+    // Each key goes on by a character, both ways.
+    editor.move_by(Motion::Start, false);
+    for index in 1..=16 {
+        editor.move_by(Motion::Right, true);
+        assert_eq!(editor.selected_text().chars().count(), index);
+    }
+    for index in (0..16).rev() {
+        editor.move_by(Motion::Left, true);
+        assert_eq!(editor.selected_text().chars().count(), index);
+    }
+    editor.move_by(Motion::Down, true);
+    assert_eq!(editor.selection().start, 0);
+    assert!(editor.selection().end >= 7);
 }
 
 #[test]

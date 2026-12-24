@@ -1,14 +1,16 @@
 //! Text that's being edited: where the cursor is, what's selected, and how keys and the
 //! mouse change that.
 
-use std::{borrow::Cow, mem, ops::Range};
+use std::{borrow::Cow, mem, ops::Range, sync::Arc};
 
 use kurbo::{Point, Rect};
 use parley::{Affinity, BoundingBox, Cursor, Selection};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
-    Block, TextLayout, fonts,
+    Block, TextLayout,
+    change::common,
+    fonts,
     history::{Change, History},
 };
 
@@ -21,7 +23,7 @@ const BULLET: &str = "•";
 pub struct Editor {
     text: String,
     is_secret: bool,
-    layout: TextLayout,
+    layout: Arc<TextLayout>,
     /// The end of the selection that stays in place, and the one that moves.
     anchor: Caret,
     focus: Caret,
@@ -113,7 +115,7 @@ impl Editor {
         Self {
             text,
             is_secret,
-            layout: TextLayout::empty(),
+            layout: Arc::new(TextLayout::empty()),
             anchor: end,
             focus: end,
             column: None,
@@ -198,7 +200,7 @@ impl Editor {
         &self.layout
     }
 
-    pub fn set_layout(&mut self, layout: TextLayout) {
+    pub fn set_layout(&mut self, layout: Arc<TextLayout>) {
         debug_assert_eq!(layout.text(), self.shown_text());
         self.layout = layout;
     }
@@ -210,14 +212,10 @@ impl Editor {
     /// Replaces all of the text. The cursor stays where it is among what didn't change,
     /// and there's nothing to undo any more.
     pub fn set_text(&mut self, text: String) {
-        let common = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
-            let same = a.zip(b).take_while(|(a, b)| a == b);
-            same.map(|(a, _)| a.len_utf8()).sum::<usize>()
-        };
-        let prefix = common(&mut self.text.chars(), &mut text.chars());
+        let prefix = common(self.text.chars(), text.chars());
         let suffix = common(
-            &mut self.text[prefix..].chars().rev(),
-            &mut text[prefix..].chars().rev(),
+            self.text[prefix..].chars().rev(),
+            text[prefix..].chars().rev(),
         );
         let (old_end, new_end) = (self.text.len() - suffix, text.len() - suffix);
         for caret in [&mut self.anchor, &mut self.focus] {
@@ -498,24 +496,37 @@ impl Editor {
         let index = self.shown(caret.index);
         let blocks = &self.layout.blocks;
         let after = blocks.partition_point(|block| block.start <= index);
-        let block = after.saturating_sub(1);
+        let mut block = after.saturating_sub(1);
+        if block > 0
+            && caret.affinity == Affinity::Upstream
+            && self.end_of_block(block - 1) == index
+        {
+            block -= 1;
+        }
         let index = index - blocks[block].start;
         let cursor = Cursor::from_byte_index(&blocks[block].layout, index, caret.affinity);
         (block, cursor)
     }
 
     fn caret(&self, block: usize, cursor: Cursor) -> Caret {
+        // If the text was cut, a block knows of more than it shows.
+        let index = self.layout.blocks[block].start + cursor.index();
         Caret {
-            index: self.unshown(self.layout.blocks[block].start + cursor.index()),
+            index: self.unshown(index.min(self.end_of_block(block))),
             affinity: cursor.affinity(),
         }
     }
 
-    /// Where a block's text ends, without the line break after it.
+    /// Where a block's text ends, without the line break after it. There's none before
+    /// the last line of a text that was cut.
     fn end_of_block(&self, block: usize) -> usize {
+        let text = &self.layout.text;
         match self.layout.blocks.get(block + 1) {
-            Some(next) => next.start - "\n".len(),
-            None => self.layout.text.len(),
+            Some(next) => {
+                let text = &text[..next.start];
+                text.strip_suffix('\n').unwrap_or(text).len()
+            }
+            None => text.len(),
         }
     }
 
@@ -529,11 +540,32 @@ impl Editor {
             (false, true) => cursor.previous_visual_word(layout),
             (true, true) => cursor.next_visual_word(layout),
         };
-        if next != cursor {
+        let index = self.layout.blocks[block].start + next.index();
+        if next != cursor && index <= self.end_of_block(block) {
             return self.caret(block, next);
         }
         let is_forward = right != layout.is_rtl();
-        self.next_block(block, is_forward).unwrap_or(caret)
+        // Where a text was cut, Parley doesn't find the letter before the cursor.
+        let shown = self.shown(caret.index);
+        if !is_forward && shown > self.layout.blocks[block].start {
+            let before = self.layout.text[..shown].graphemes(true).next_back();
+            let before = Caret {
+                index: self.unshown(shown - before.map_or(0, str::len)),
+                affinity: Affinity::Downstream,
+            };
+            return if by_word {
+                self.step(before, right, true)
+            } else {
+                before
+            };
+        }
+        match self.next_block(block, is_forward) {
+            // Without a line break in between, that's the same place.
+            Some(next) if next.index == caret.index && next != caret => {
+                self.step(next, right, by_word)
+            }
+            next => next.unwrap_or(caret),
+        }
     }
 
     /// The start of the next block, or the end of the one before.
@@ -614,13 +646,16 @@ impl Editor {
 
     /// The word or paragraph at a point.
     fn unit_at(&self, point: Point) -> Range<usize> {
+        if self.unit == Unit::Paragraph {
+            let index = self.caret_at(point).index;
+            let (before, after) = self.text.split_at(index);
+            let start = before.rfind('\n').map_or(0, |index| index + 1);
+            let length = after.find('\n').unwrap_or(after.len());
+            return start..index + length;
+        }
         let (block, x, y) = self.block_at(point);
         let layout = &self.layout.blocks[block].layout;
-        let selection = match self.unit {
-            Unit::Character => Selection::from_point(layout, x, y),
-            Unit::Word => Selection::word_from_point(layout, x, y),
-            Unit::Paragraph => Selection::hard_line_from_point(layout, x, y),
-        };
+        let selection = Selection::word_from_point(layout, x, y);
         let start = self.caret(block, selection.anchor()).index;
         let end = self.caret(block, selection.focus()).index;
         start.min(end)..start.max(end)

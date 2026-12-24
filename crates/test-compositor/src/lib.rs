@@ -283,6 +283,11 @@ impl App {
         self.release();
     }
 
+    /// The same while a key is held.
+    pub fn click_holding(&mut self, held: Key, x: u32, y: u32) {
+        self.press_key_for(&[], held, |app| app.click(x, y));
+    }
+
     /// Moves the mouse to a point in the window and clicks the right button.
     pub fn right_click(&mut self, x: u32, y: u32) {
         self.click_with(RIGHT_BUTTON, x, y);

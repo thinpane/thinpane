@@ -15,7 +15,7 @@ use url::Url;
 
 use requests::Requests;
 use sockets::{Sockets, encode_base64};
-use text::LayoutHandle;
+use text::{LayoutHandle, change_runs};
 
 pub use blobs::Blobs;
 pub use ffi::{
@@ -370,7 +370,7 @@ mod ffi {
     #[derive(Debug, Clone, PartialEq)]
     struct TextInput {
         /// What the app last said its text is.
-        text: String,
+        runs: Vec<TextRun>,
         /// The text it was measured with.
         measured_text: String,
         /// How many of the user's changes the app knew of.
@@ -379,7 +379,7 @@ mod ffi {
         area: Frame,
         /// How many physical pixels a logical one is.
         scale: f32,
-        /// How text looks in it.
+        /// How text looks in it, unless a run is different.
         style: TextRun,
         paragraph: TextParagraph,
         placeholder: String,
@@ -892,7 +892,15 @@ mod ffi {
         fn scroll_to_end(self: &mut Transaction, tag: i32);
         fn focus(self: &mut Transaction, tag: i32);
         fn blur(self: &mut Transaction, tag: i32);
-        fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
+        fn set_text(
+            self: &mut Transaction,
+            tag: i32,
+            x: f32,
+            y: f32,
+            layout: &LayoutHandle,
+            selectable: bool,
+            selection_color: u32,
+        );
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
         fn set_text_input(self: &mut Transaction, tag: i32, input: TextInput);
         fn edit_text(
@@ -922,6 +930,10 @@ mod ffi {
         fn views(self: &LayoutHandle) -> Vec<TextView>;
         /// The index of the run whose letters are at a point, or -1.
         fn run_at(self: &LayoutHandle, x: f32, y: f32) -> isize;
+
+        /// Splits a new text like the runs of the old one were. The first gets what's
+        /// added at the start, and others what's added after them.
+        fn change_runs(runs: &[String], text: &str) -> Vec<String>;
     }
 
     unsafe extern "C++" {
@@ -1154,6 +1166,9 @@ pub enum MountOperation {
         x: f32,
         y: f32,
         layout: Arc<TextLayout>,
+        selectable: bool,
+        /// Behind what's selected. 0 if the app doesn't choose.
+        selection_color: u32,
     },
     /// Follows `Insert` and `Update` for an `Image`.
     SetImage {
@@ -1248,12 +1263,22 @@ impl Transaction {
         self.operations.push(MountOperation::Blur { tag });
     }
 
-    fn set_text(&mut self, tag: i32, x: f32, y: f32, layout: &LayoutHandle) {
+    fn set_text(
+        &mut self,
+        tag: i32,
+        x: f32,
+        y: f32,
+        layout: &LayoutHandle,
+        selectable: bool,
+        selection_color: u32,
+    ) {
         self.operations.push(MountOperation::SetText {
             tag,
             x,
             y,
             layout: layout.0.clone(),
+            selectable,
+            selection_color,
         });
     }
 
