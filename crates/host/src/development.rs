@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use winit::event_loop::EventLoopProxy;
 
-use crate::delegate::{Wake, describe};
+use crate::delegate::{Wake, describe, for_terminal};
 
 /// How long JavaScript can wait for Metro after an error. It mostly takes
 /// milliseconds.
@@ -62,8 +62,11 @@ impl DevServer {
             Ok(Response { status: 200, data }) => {
                 let _ = proxy.send_event(Wake::Script(data));
             }
-            // Metro has said in the terminal what's wrong with the script.
-            Ok(_) => {}
+            Ok(Response { data, .. }) => {
+                let problem = serde_json::from_slice(&data).map(|Problem { message }| message);
+                let message = problem.unwrap_or_else(|_| "Metro failed".to_owned());
+                eprintln!("error: {}", for_terminal(message));
+            }
             Err(error) => eprintln!("error: failed to load the app from Metro: {error}"),
         };
         // Only the last one matters.
@@ -85,6 +88,12 @@ impl DevServer {
 struct Response {
     status: u16,
     data: Vec<u8>,
+}
+
+/// What's wrong with the script.
+#[derive(Deserialize)]
+struct Problem {
+    message: String,
 }
 
 /// Sends a request, and waits for all of the response.

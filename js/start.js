@@ -1,5 +1,5 @@
-// Runs an app in development mode: Metro gives it its JavaScript, and again when it
-// reloads.
+// Runs an app in development mode: Metro gives it its JavaScript, and what
+// changes in it while the app runs.
 //   node js/start.js <entry> <command that starts the app>...
 
 const {spawn} = require('node:child_process');
@@ -16,8 +16,19 @@ async function startMetro(reloads) {
   const root = path.join(__dirname, '..');
   const config = await loadConfig({config: path.join(root, 'metro.config.js')});
   const {httpServer} = await runServer(
-    // Any port that's free.
-    {...config, server: {...config.server, port: 0}},
+    {
+      ...config,
+      // The app prints its messages itself, and what's wrong with its files too.
+      reporter: {
+        update(event) {
+          if (event.type !== 'bundling_error') {
+            config.reporter.update(event);
+          }
+        },
+      },
+      // Any port that's free.
+      server: {...config.server, forwardClientLogs: false, port: 0},
+    },
     {
       host: HOST,
       unstable_priorityMiddleware: [

@@ -33,6 +33,7 @@ class Instance {
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
   void start_app(rust::Str name) const;
+  void start_fast_refresh(rust::Str path, rust::Str host, uint16_t port) const;
   void resize(const WindowMetrics& metrics) const;
   void set_visible(bool is_visible) const;
   void set_focused(bool is_focused) const;

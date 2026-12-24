@@ -160,6 +160,9 @@ impl Host<'_> {
         };
         let runtime = Runtime::new(delegate, client.clone(), metrics, self.color_scheme);
         runtime.load_script(script, self.url.as_str());
+        if self.server.is_some() {
+            runtime.start_fast_refresh(self.url);
+        }
         runtime.start_app(self.app.component);
 
         let proxy = self.proxy.clone();

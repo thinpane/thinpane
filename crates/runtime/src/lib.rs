@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ::text::TextLayout;
 use cxx::UniquePtr;
 use network::Client;
+use url::Url;
 
 use requests::Requests;
 use sockets::{Sockets, encode_base64};
@@ -629,6 +630,7 @@ mod ffi {
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);
+        fn start_fast_refresh(&self, path: &str, host: &str, port: u16);
         fn resize(&self, metrics: &WindowMetrics);
         fn set_visible(&self, is_visible: bool);
         fn set_focused(&self, is_focused: bool);
@@ -1000,6 +1002,14 @@ impl Runtime {
     /// script has run.
     pub fn start_app(&self, name: &str) {
         self.instance.start_app(name);
+    }
+
+    /// Updates the app when its files change, as long as it runs. The script has to be
+    /// from Metro, which has it at this URL.
+    pub fn start_fast_refresh(&self, url: &Url) {
+        let host = url.host_str().unwrap_or_default();
+        let port = url.port_or_known_default().unwrap_or_default();
+        self.instance.start_fast_refresh(url.path(), host, port);
     }
 
     pub fn resize(&self, metrics: WindowMetrics) {

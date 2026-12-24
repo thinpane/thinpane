@@ -215,6 +215,14 @@ void Instance::start_app(rust::Str name) const {
   state_->fabric->start(std::string(name), state_->metrics);
 }
 
+void Instance::start_fast_refresh(rust::Str path, rust::Str host, uint16_t port) const {
+  auto isEnabled = true;
+  state_->react->callFunctionOnModule(
+      "HMRClient",
+      "setup",
+      folly::dynamic::array("thinpane", std::string(path), std::string(host), port, isEnabled));
+}
+
 void Instance::resize(const WindowMetrics& metrics) const {
   state_->metrics = metrics;
   state_->dimensions->set(metrics);

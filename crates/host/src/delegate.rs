@@ -36,7 +36,7 @@ pub struct HostDelegate {
 impl Delegate for HostDelegate {
     fn log(&self, level: LogLevel, message: String) {
         let message = match &self.sources {
-            Some(sources) => sources.find_in(message),
+            Some(sources) => for_terminal(sources.find_in(message)),
             None => message,
         };
         match level {
@@ -48,20 +48,25 @@ impl Delegate for HostDelegate {
 
     fn error(&self, error: JsError) {
         // React Native has logged the message already.
-        let origin = self
-            .sources
-            .as_ref()
-            .and_then(|sources| sources.find(&error.stack));
         let mut text = String::new();
-        let stack = match origin {
-            Some(origin) => {
+        let stack = match &self.sources {
+            Some(sources) => {
+                // This is how React Native passes on what Metro says is wrong with a
+                // file. The message has the place already.
+                if error
+                    .stack
+                    .first()
+                    .is_some_and(|frame| frame.function == "showCompileError")
+                {
+                    return;
+                }
+                // Metro doesn't know until that's fixed. Places in the script would say
+                // nothing.
+                let Some(origin) = sources.find(&error.stack) else {
+                    return;
+                };
                 if let Some(code) = origin.code {
-                    let code = if io::stderr().is_terminal() {
-                        code
-                    } else {
-                        without_colors(&code)
-                    };
-                    let _ = writeln!(text, "{code}");
+                    let _ = writeln!(text, "{}", for_terminal(code));
                 }
                 origin.stack
             }
@@ -112,8 +117,12 @@ pub fn describe(frame: &StackFrame) -> String {
     format!("{} ({file}:{}:{column})", frame.function, frame.line)
 }
 
-/// Removes the codes that tell a terminal which colors to use.
-fn without_colors(text: &str) -> String {
+/// Removes the codes for colors, which Metro always uses, if errors aren't printed in a
+/// terminal.
+pub fn for_terminal(text: String) -> String {
+    if io::stderr().is_terminal() {
+        return text;
+    }
     let mut parts = text.split("\x1b[");
     let mut plain = parts.next().unwrap_or_default().to_owned();
     for part in parts {
