@@ -5,6 +5,7 @@ mod animation;
 mod clipboard;
 mod development;
 mod input;
+mod input_method;
 mod list;
 mod network;
 mod scroll;

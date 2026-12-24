@@ -20,7 +20,8 @@ use winit::{
     dpi::LogicalSize,
     error::EventLoopError,
     event::{
-        ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
+        ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase,
+        WindowEvent,
     },
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, NamedKey, PhysicalKey},
@@ -38,6 +39,7 @@ use crate::{
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
+    input_method::InputMethod,
     keys::{self, Edit},
     shortcuts::{self, Press, Shortcuts},
     tree::{KeyScroll, ViewTree},
@@ -109,6 +111,7 @@ struct OpenWindow {
     /// Whether it has the keyboard.
     is_focused: bool,
     blink: Blink,
+    input_method: InputMethod,
     clipboard: Clipboard,
     proxy: EventLoopProxy<Wake>,
     /// The app's choice, if it doesn't follow the system.
@@ -149,6 +152,7 @@ impl Host<'_> {
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
+            input_method: InputMethod::default(),
             clipboard: Clipboard::new(event_loop.owned_display_handle()),
             proxy: self.proxy.clone(),
             color_scheme: None,
@@ -166,6 +170,7 @@ impl Host<'_> {
             renderer,
             is_occluded,
             is_focused,
+            mut input_method,
             clipboard,
             proxy,
             window,
@@ -173,6 +178,7 @@ impl Host<'_> {
         } = open;
         // This ends the old app.
         drop((runtime, images));
+        input_method.set_field(&window, None, None);
         window.set_theme(appearance::theme(self.color_scheme, None));
 
         let metrics = metrics(&window);
@@ -190,6 +196,7 @@ impl Host<'_> {
             is_occluded,
             is_focused,
             blink: Blink::default(),
+            input_method,
             clipboard,
             proxy,
             color_scheme: None,
@@ -274,8 +281,13 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
+        self.tree.measure_composition();
         self.report_editing();
         self.report_focus();
+        self.update_input_method();
+        if let Some(area) = self.tree.cursor_area() {
+            self.input_method.set_area(&self.window, area);
+        }
         let cursor = self.tree.cursor().filter(|_| self.is_focused);
         self.tree.shows_cursor = self.blink.update(cursor, Instant::now());
         self.pointer.follow_views(&self.tree, &self.runtime);
@@ -333,6 +345,7 @@ impl OpenWindow {
     }
 
     fn press_key(&mut self, event: &KeyEvent) {
+        self.input_method.forget_kept();
         let press = Press {
             logical: &event.logical_key,
             unmodified: &event.key_without_modifiers(),
@@ -503,7 +516,40 @@ impl OpenWindow {
     fn report_text(&mut self) {
         self.report_editing();
         self.report_focus();
+        self.update_input_method();
         self.window.request_redraw();
+    }
+
+    /// Has to be called after the focus may have changed.
+    fn update_input_method(&mut self) {
+        let unfinished = self.tree.take_interrupted();
+        let field = self.tree.typing_field();
+        self.input_method.set_field(&self.window, field, unfinished);
+    }
+
+    fn handle_input_method(&mut self, event: Ime) {
+        match event {
+            Ime::Enabled => {
+                self.input_method.forget_area();
+                self.window.request_redraw();
+                return;
+            }
+            Ime::Preedit(text, cursor) => {
+                if !text.is_empty() {
+                    self.input_method.forget_kept();
+                }
+                let cursor = cursor.map(|(start, end)| start.min(end)..start.max(end));
+                self.tree.compose(text, cursor);
+            }
+            Ime::Commit(text) => {
+                if !self.input_method.is_kept(&text) {
+                    self.tree.commit(&text);
+                }
+            }
+            // The window may have lost the keyboard.
+            Ime::Disabled => self.tree.interrupt_composing(),
+        }
+        self.report_text();
     }
 
     fn drag_text(&mut self) {
@@ -732,6 +778,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 ElementState::Pressed => open.press_key(&event),
                 ElementState::Released => open.release_key(&event),
             },
+            WindowEvent::Ime(event) => open.handle_input_method(event),
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {

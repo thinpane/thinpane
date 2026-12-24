@@ -26,8 +26,12 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
     },
     reexports::{
-        wayland_protocols::xdg::{
-            decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
+        wayland_protocols::{
+            wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+            xdg::{
+                decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
+                shell::server::xdg_toplevel,
+            },
         },
         wayland_server::{
             self, DisplayHandle, Resource,
@@ -75,7 +79,7 @@ use smithay::{
     },
 };
 
-use crate::{Key, Picture, REPEAT_DELAY};
+use crate::{Key, Picture, REPEAT_DELAY, input_method::InputMethod};
 
 /// The code Linux gives the main mouse button, `BTN_LEFT`.
 pub const MAIN_BUTTON: u32 = 0x110;
@@ -117,6 +121,7 @@ pub struct Compositor {
     primary_selection: PrimarySelectionState,
     /// What the app copied or selected, since it was last asked for.
     pub offers: Vec<SelectionTarget>,
+    pub input_method: InputMethod,
     /// Where the app waits for texts that never come.
     unanswered: Vec<OwnedFd>,
 }
@@ -140,6 +145,7 @@ impl Compositor {
         ViewporterState::new::<Self>(display);
         // Apps say which cursor they want, instead of drawing it.
         CursorShapeManagerState::new::<Self>(display);
+        display.create_global::<Self, ZwpTextInputManagerV3, _>(1, ());
         // Apps ask who draws the title bar. Here nobody does.
         XdgDecorationState::new::<Self>(display);
         let mut seats = SeatState::new();
@@ -174,6 +180,7 @@ impl Compositor {
             data_device: DataDeviceState::new::<Self>(display),
             primary_selection: PrimarySelectionState::new::<Self>(display),
             offers: Vec::new(),
+            input_method: InputMethod::default(),
             unanswered: Vec::new(),
         }
     }
@@ -256,10 +263,25 @@ impl Compositor {
         }
     }
 
+    /// Changes what the keys type.
+    pub fn use_keyboard(&mut self, layout: &str, variant: &str) {
+        let keyboard = self.keyboard.clone();
+        let config = XkbConfig {
+            layout,
+            variant,
+            ..XkbConfig::default()
+        };
+        keyboard
+            .set_xkb_config(self, config)
+            .expect("there's no such keyboard");
+    }
+
     /// Gives the window the keyboard, or takes it away.
     pub fn focus_window(&mut self, is_focused: bool) {
         let window = is_focused.then(|| self.window().wl_surface().clone());
         let keyboard = self.keyboard.clone();
+        let last = keyboard.current_focus();
+        self.input_method.focus(window.as_ref(), last.as_ref());
         keyboard.set_focus(self, window, SERIAL_COUNTER.next_serial());
     }
 

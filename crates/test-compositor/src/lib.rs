@@ -6,6 +6,7 @@
 #![cfg(target_os = "linux")]
 
 mod compositor;
+mod input_method;
 mod measure;
 mod picture;
 
@@ -31,6 +32,7 @@ use smithay::{
 };
 
 use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON};
+pub use input_method::Typing;
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
@@ -48,11 +50,13 @@ pub enum Key {
     One = 2,
     Backspace = 14,
     Tab = 15,
+    E = 18,
     Y = 21,
     Enter = 28,
     Ctrl = 29,
     A = 30,
     K = 37,
+    Quote = 40,
     Shift = 42,
     Z = 44,
     X = 45,
@@ -377,6 +381,41 @@ impl App {
         self.compositor.key(key, KeyState::Released);
         for key in held {
             self.compositor.key(*key, KeyState::Released);
+        }
+    }
+
+    /// Changes what the keys type, to a layout of XKB's.
+    pub fn use_keyboard(&mut self, layout: &str, variant: &str) {
+        self.compositor.use_keyboard(layout, variant);
+    }
+
+    /// Shows a text that the input method hasn't finished, with the cursor or what's
+    /// selected in it.
+    pub fn compose(&mut self, text: &str, cursor: (i32, i32)) {
+        self.compositor.input_method.compose(text, cursor);
+    }
+
+    /// Types a text that the input method finished.
+    pub fn commit(&mut self, text: &str) {
+        self.compositor.input_method.commit(text);
+    }
+
+    /// Runs the app until it tells the input method something that meets a condition.
+    #[track_caller]
+    pub fn wait_for_typing(&mut self, condition: impl Fn(&Typing) -> bool) -> Typing {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let typing = &self.compositor.input_method.typing;
+            if condition(typing) {
+                return typing.clone();
+            }
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => {
+                    panic!("it's {:?}", self.compositor.input_method.typing)
+                }
+                Progress::Exited => panic!("the app ended"),
+            }
         }
     }
 

@@ -30,8 +30,17 @@ pub struct Editor {
     /// What the mouse selected when it was pressed, and in which steps.
     pressed: Range<usize>,
     unit: Unit,
+    composition: Option<Composition>,
     /// With the anchor and the focus.
     history: History<(Caret, Caret)>,
+}
+
+/// Text of an input method that isn't finished. It's shown instead of what's selected.
+#[derive(Debug, PartialEq)]
+struct Composition {
+    text: String,
+    /// Where the cursor is in it, or which part is being changed.
+    cursor: Option<Range<usize>>,
 }
 
 /// Between two characters. When a line wraps there, it's at the end of that line or at
@@ -110,6 +119,7 @@ impl Editor {
             column: None,
             pressed: 0..0,
             unit: Unit::default(),
+            composition: None,
             history: History::default(),
         }
     }
@@ -120,11 +130,68 @@ impl Editor {
 
     /// What to lay out.
     pub fn shown_text(&self) -> Cow<'_, str> {
+        let text = self.composed_text();
         if self.is_secret {
-            BULLET.repeat(self.text.graphemes(true).count()).into()
+            BULLET.repeat(text.graphemes(true).count()).into()
         } else {
-            self.text.as_str().into()
+            text
         }
+    }
+
+    /// The text with what isn't finished.
+    pub fn composed_text(&self) -> Cow<'_, str> {
+        let text = self.text.as_str();
+        match &self.composition {
+            Some(composition) => {
+                let Range { start, end } = self.selection();
+                [&text[..start], &composition.text, &text[end..]]
+                    .concat()
+                    .into()
+            }
+            None => text.into(),
+        }
+    }
+
+    /// Shows a text that an input method hasn't finished, or none if it's empty. The
+    /// cursor is hidden without a place in it. Until this is empty again, nothing else
+    /// than the whole text and what's selected can be changed.
+    pub fn compose(&mut self, text: String, cursor: Option<Range<usize>>) {
+        self.composition = (!text.is_empty()).then_some(Composition { text, cursor });
+    }
+
+    /// The text that isn't finished.
+    pub fn composition(&self) -> Option<&str> {
+        Some(&self.composition.as_ref()?.text)
+    }
+
+    /// Where that is in what's shown.
+    pub fn composition_range(&self) -> Range<usize> {
+        let start = self.selection().start;
+        let length = self.composition().map_or(0, str::len);
+        self.shown(start)..self.shown(start + length)
+    }
+
+    /// Whether there's a cursor, and not something that's selected instead.
+    pub fn has_cursor(&self) -> bool {
+        match &self.composition {
+            Some(composition) => composition.cursor.as_ref().is_some_and(Range::is_empty),
+            None => self.selection().is_empty(),
+        }
+    }
+
+    /// The cursor's index in the text with what isn't finished.
+    pub fn cursor_index(&self) -> usize {
+        self.active_range().end
+    }
+
+    /// What's selected in the text with what isn't finished.
+    fn active_range(&self) -> Range<usize> {
+        let selection = self.selection();
+        let Some(Composition { text, cursor }) = &self.composition else {
+            return selection;
+        };
+        let cursor = cursor.clone().unwrap_or(text.len()..text.len());
+        selection.start + cursor.start..selection.start + cursor.end
     }
 
     pub fn layout(&self) -> &TextLayout {
@@ -388,12 +455,18 @@ impl Editor {
 
     /// Where the cursor is. It has no width.
     pub fn cursor_rect(&self) -> Rect {
-        self.rect(self.focus)
+        if self.composition.is_none() {
+            return self.rect(self.focus);
+        }
+        self.rect(Caret {
+            index: self.cursor_index(),
+            affinity: Affinity::Upstream,
+        })
     }
 
     /// The areas behind what's selected.
     pub fn selection_rects(&self) -> Vec<Rect> {
-        let Range { start, end } = self.selection();
+        let Range { start, end } = self.active_range();
         let (start, end) = (self.shown(start), self.shown(end));
         let mut rects = Vec::new();
         for (index, block) in self.layout.blocks.iter().enumerate() {
@@ -553,10 +626,11 @@ impl Editor {
         start.min(end)..start.max(end)
     }
 
-    /// From an index in the text to one in what's shown.
+    /// From an index in the text, with what isn't finished, to one in what's shown.
     fn shown(&self, index: usize) -> usize {
         if self.is_secret {
-            self.text[..index].graphemes(true).count() * BULLET.len()
+            let text = self.composed_text();
+            text[..index].graphemes(true).count() * BULLET.len()
         } else {
             index
         }

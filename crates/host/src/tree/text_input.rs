@@ -1,11 +1,14 @@
 //! What `TextInput`s do with the keyboard and the mouse.
 
-use kurbo::Point;
+use std::ops::Range;
+
+use kurbo::{Affine, Point, Rect};
 use runtime::{MountOperation, TextInputEvent};
 use text::Unit;
 
-use super::{Target, ViewTree};
+use super::{Target, ViewTree, placement};
 use crate::{
+    input_method::Field,
     keys::Edit,
     text_input::{Handled, TextField},
 };
@@ -18,6 +21,73 @@ impl ViewTree {
     /// The `TextInput` that has the focus.
     pub fn focused_field(&self) -> Option<i32> {
         self.focus.view.filter(|tag| self.fields.contains(tag))
+    }
+
+    /// The same, for the input method.
+    pub fn typing_field(&self) -> Option<Field> {
+        let tag = self.focused_field()?;
+        let field = self.views.get(&tag)?.input.as_ref()?;
+        Some(Field {
+            tag,
+            is_secret: field.is_secret(),
+        })
+    }
+
+    /// Shows what an input method types in the focused `TextInput`, until it's finished.
+    pub fn compose(&mut self, text: String, cursor: Option<Range<usize>>) {
+        if let Some(tag) = self.focused_field()
+            && let Some(field) = self.field_mut(tag)
+        {
+            field.compose(text, cursor);
+            self.show_field_cursor(tag);
+        }
+    }
+
+    /// Types what an input method finished.
+    pub fn commit(&mut self, text: &str) {
+        if let Some(tag) = self.focused_field()
+            && let Some(field) = self.field_mut(tag)
+        {
+            field.commit(text);
+            self.show_field_cursor(tag);
+        }
+    }
+
+    /// Types what an input method hasn't finished, because the user does something else.
+    pub fn interrupt_composing(&mut self) {
+        if let Some(tag) = self.focused_field()
+            && let Some(field) = self.field_mut(tag)
+        {
+            field.interrupt();
+        }
+    }
+
+    /// What was typed like that, since the last call.
+    pub fn take_interrupted(&mut self) -> Option<String> {
+        let mut fields = self.fields.iter();
+        fields.find_map(|tag| self.views.get_mut(tag)?.input.as_mut()?.take_interrupted())
+    }
+
+    /// Has to be called before each frame.
+    pub fn measure_composition(&mut self) {
+        if let Some(tag) = self.focused_field()
+            && let Some(field) = self.field_mut(tag)
+        {
+            field.measure_composition();
+        }
+    }
+
+    /// Where the text cursor is in the window, unless that's about to change.
+    pub fn cursor_area(&self) -> Option<Rect> {
+        let mut tag = self.focused_field()?;
+        let mut area = self.views.get(&tag)?.input.as_ref()?.cursor_in_view()?;
+        while let Some(parent) = self.views[&tag].parent {
+            let (_, data) = self.mounted(tag);
+            let to_window = Affine::translate(-self.views[&parent].scroll) * placement(data);
+            area = to_window.transform_rect_bbox(area);
+            tag = parent;
+        }
+        Some(area)
     }
 
     pub(super) fn apply_to_field(&mut self, operation: MountOperation) {

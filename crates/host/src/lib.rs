@@ -12,6 +12,7 @@ mod gradient;
 mod image;
 mod image_loader;
 mod input;
+mod input_method;
 mod keys;
 mod links;
 mod shortcuts;

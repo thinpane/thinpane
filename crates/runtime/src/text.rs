@@ -3,6 +3,7 @@
 use std::{
     fmt,
     num::NonZeroUsize,
+    ops::Range,
     sync::{Arc, Mutex},
 };
 
@@ -38,22 +39,41 @@ impl TextContext {
     }
 
     /// Lays out what's in a `TextInput`. All of it is there to be edited, in lines that
-    /// are as long as the bounds allow.
+    /// are as long as the bounds allow. An input method hasn't finished what's
+    /// `unfinished`.
     pub fn layout_input(
         &self,
         text: &str,
+        unfinished: Range<usize>,
         style: &TextRun,
         paragraph: &TextParagraph,
         bounds: Bounds,
     ) -> TextLayout {
-        let run = Run {
-            text,
-            style: Style {
-                // It would have other letters than what was typed.
-                transform: Transform::None,
-                ..to_run(style).style
-            },
-            view: None,
+        let style = Style {
+            // It would have other letters than what was typed.
+            transform: Transform::None,
+            ..to_run(style).style
+        };
+        let underlined = Style {
+            decoration: Some(Decoration {
+                underline: true,
+                strikethrough: false,
+                style: LineStyle::Solid,
+                color: style.color,
+            }),
+            ..style.clone()
+        };
+        let runs = if unfinished.is_empty() {
+            vec![Run::text(text, style)]
+        } else {
+            let Range { start, end } = unfinished;
+            let parts = [
+                Run::text(&text[..start], style.clone()),
+                Run::text(&text[start..end], underlined),
+                Run::text(&text[end..], style),
+            ];
+            let parts = parts.into_iter().filter(|part| !part.text.is_empty());
+            parts.collect()
         };
         let paragraph = Paragraph {
             max_lines: None,
@@ -61,7 +81,7 @@ impl TextContext {
             keeps_empty_line: true,
             ..to_paragraph(paragraph, 1.0)
         };
-        self.0.lock().unwrap().layout(&[run], paragraph, bounds)
+        self.0.lock().unwrap().layout(&runs, paragraph, bounds)
     }
 
     pub(crate) fn layout(

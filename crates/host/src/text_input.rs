@@ -34,6 +34,10 @@ pub struct TextField {
     /// Whether to scroll to the cursor once it's laid out with what was typed. Until then
     /// it isn't known if it gets taller instead.
     awaits_layout: bool,
+    /// Whether to measure it again before the next frame, with what isn't finished.
+    awaits_measuring: bool,
+    /// What an input method was typing when the user did something else.
+    interrupted: Option<String>,
     is_focused: bool,
     /// Whether moving the mouse selects.
     follows_mouse: bool,
@@ -65,6 +69,8 @@ impl TextField {
             event_count: 0,
             scroll: Vec2::ZERO,
             awaits_layout: false,
+            awaits_measuring: false,
+            interrupted: None,
             is_focused: false,
             follows_mouse: false,
             events: Vec::new(),
@@ -128,9 +134,52 @@ impl TextField {
 
     /// Has yoga use the text that's there, if it had another one.
     fn measure_again(&mut self) {
-        if self.input.measured_text != self.editor.text() {
+        self.awaits_measuring = false;
+        if !self.is_measured() {
             self.report(TextInputEventKind::Measure);
         }
+    }
+
+    fn is_measured(&self) -> bool {
+        self.input.measured_text == self.editor.composed_text()
+    }
+
+    pub fn is_secret(&self) -> bool {
+        self.input.secret
+    }
+
+    /// Shows a text that an input method hasn't finished, or none if it's empty. The app
+    /// hears of it once it's typed.
+    pub fn compose(&mut self, text: String, cursor: Option<Range<usize>>) {
+        if text.is_empty() && self.editor.composition().is_none() {
+            return;
+        }
+        self.editor.compose(text, cursor);
+        self.awaits_measuring = true;
+        self.lay_out();
+        self.follow_changes();
+    }
+
+    /// Has to be called before each frame. When an input method finishes, the text is
+    /// gone for a moment, and nothing should be laid out for that.
+    pub fn measure_composition(&mut self) {
+        if self.awaits_measuring {
+            self.measure_again();
+        }
+    }
+
+    /// Types what an input method hasn't finished, because the user does something else.
+    pub fn interrupt(&mut self) {
+        if let Some(text) = self.editor.composition().map(str::to_owned) {
+            self.compose(String::new(), None);
+            self.insert(&text, false);
+            self.interrupted = Some(text);
+        }
+    }
+
+    /// What was typed like that, since the last call.
+    pub fn take_interrupted(&mut self) -> Option<String> {
+        self.interrupted.take()
     }
 
     pub fn set_focused(&mut self, is_focused: bool) {
@@ -144,6 +193,7 @@ impl TextField {
             self.show_cursor();
             self.report_selection();
         } else {
+            self.interrupt();
             self.report(TextInputEventKind::EndEditing);
         }
     }
@@ -158,6 +208,7 @@ impl TextField {
 
     /// Does what a key means.
     pub fn press_key(&mut self, edit: &Edit, is_repeated: bool) -> Handled {
+        self.interrupt();
         let page = f64::from(self.input.area.height);
         match edit {
             Edit::Type(text) => self.insert(text, false),
@@ -222,6 +273,7 @@ impl TextField {
 
     /// Deletes what's selected, and returns it.
     pub fn cut(&mut self) -> Option<String> {
+        self.interrupt();
         let text = self.selected_text()?.to_owned();
         self.editor.paste("");
         self.changed();
@@ -229,7 +281,14 @@ impl TextField {
     }
 
     pub fn paste(&mut self, text: &str) {
+        self.interrupt();
         self.insert(text, true);
+    }
+
+    /// Types what an input method finished.
+    pub fn commit(&mut self, text: &str) {
+        self.compose(String::new(), None);
+        self.insert(text, false);
     }
 
     fn insert(&mut self, text: &str, is_pasted: bool) {
@@ -273,14 +332,18 @@ impl TextField {
     fn changed(&mut self) {
         self.event_count += 1;
         self.lay_out();
-        if self.input.multiline {
+        self.follow_changes();
+        self.report(TextInputEventKind::Change);
+        self.report_selection();
+    }
+
+    fn follow_changes(&mut self) {
+        if self.input.multiline && !self.is_measured() {
             self.scroll_by(Vec2::ZERO);
             self.awaits_layout = true;
         } else {
             self.show_cursor();
         }
-        self.report(TextInputEventKind::Change);
-        self.report_selection();
     }
 
     /// Puts the cursor at a point in the view, or selects around it.
@@ -290,6 +353,7 @@ impl TextField {
         if !self.follows_mouse {
             return;
         }
+        self.interrupt();
         let point = self.to_text(point);
         if extend {
             self.editor.press_extending(point);
@@ -305,6 +369,7 @@ impl TextField {
         if !self.follows_mouse {
             return;
         }
+        self.interrupt();
         self.editor.drag(self.to_text(point));
         self.show_cursor();
         self.report_selection();
@@ -360,7 +425,7 @@ impl TextField {
     /// Scrolls to the cursor if that had to wait and doesn't any more. Returns whether
     /// it did.
     pub fn follow_cursor(&mut self) -> bool {
-        let follows = self.awaits_layout && self.input.measured_text == self.editor.text();
+        let follows = self.awaits_layout && self.is_measured();
         if follows {
             self.show_cursor();
         }
@@ -403,15 +468,16 @@ impl TextField {
 
     /// How often the text changed and where the cursor is in it, if there's one.
     pub fn cursor_state(&self) -> Option<(i32, usize)> {
-        let selection = self.editor.selection();
-        let has_cursor = self.is_focused && !self.input.hides_cursor && selection.is_empty();
-        has_cursor.then_some((self.event_count, selection.start))
+        let has_cursor = self.is_focused && !self.input.hides_cursor && self.editor.has_cursor();
+        has_cursor.then(|| (self.event_count, self.editor.cursor_index()))
     }
 
     fn lay_out(&mut self) {
-        let layout = self.lay_out_text(&self.editor.shown_text(), &self.input.style);
+        let unfinished = self.editor.composition_range();
+        let layout = self.lay_out_text(&self.editor.shown_text(), unfinished, &self.input.style);
         self.editor.set_layout(layout);
-        let has_placeholder = self.editor.text().is_empty() && !self.input.placeholder.is_empty();
+        let is_empty = self.editor.composed_text().is_empty();
+        let has_placeholder = is_empty && !self.input.placeholder.is_empty();
         self.placeholder = has_placeholder.then(|| {
             let mut style = self.input.style.clone();
             if self.input.placeholder_color == 0 {
@@ -420,7 +486,7 @@ impl TextField {
                 style.color = self.input.placeholder_color;
             }
             let text = to_lines(&self.input.placeholder, self.input.multiline);
-            self.lay_out_text(&text, &style)
+            self.lay_out_text(&text, 0..0, &style)
         });
 
         let layout = self.editor.layout();
@@ -430,7 +496,7 @@ impl TextField {
         }
     }
 
-    fn lay_out_text(&self, text: &str, style: &TextRun) -> TextLayout {
+    fn lay_out_text(&self, text: &str, unfinished: Range<usize>, style: &TextRun) -> TextLayout {
         let TextInput {
             area,
             scale,
@@ -449,7 +515,8 @@ impl TextField {
             max_height: f32::INFINITY,
             scale: *scale,
         };
-        self.context.layout_input(text, style, paragraph, bounds)
+        self.context
+            .layout_input(text, unfinished, style, paragraph, bounds)
     }
 
     /// Draws it with the view's coordinates. `inside` is the view without its borders.
@@ -530,10 +597,15 @@ impl TextField {
         let selection = self.editor.selection_in_utf16();
         let count = |index: usize| i32::try_from(index).unwrap_or(i32::MAX);
         let (content_width, content_height) = self.reported_size.unwrap_or_default();
+        let text = if kind == TextInputEventKind::Measure {
+            self.editor.composed_text().into_owned()
+        } else {
+            self.editor.text().to_owned()
+        };
         self.events.push(TextInputEvent {
             kind,
             key,
-            text: self.editor.text().to_owned(),
+            text,
             selection_start: count(selection.start),
             selection_end: count(selection.end),
             event_count: self.event_count,

@@ -323,6 +323,46 @@ fn keeps_the_cursor_when_the_app_changes_the_text() {
 }
 
 #[test]
+fn shows_what_is_not_finished() {
+    let mut field = Field::new("a|bc|d");
+    let compose = |field: &mut Field, text: &str, cursor| {
+        field.editor.compose(text.to_owned(), cursor);
+        field.lay_out();
+    };
+    compose(&mut field, "かな", Some(3..3));
+    // It isn't in the text yet, and is shown instead of what's selected.
+    let editor = &field.editor;
+    assert_eq!((editor.text(), editor.selection()), ("abcd", 1..3));
+    assert_eq!(editor.shown_text(), "aかなd");
+    assert_eq!(editor.composition_range(), 1..7);
+    assert!(editor.has_cursor() && editor.cursor_index() == 4);
+    let expected = Field::new("aか|なd").editor.cursor_rect();
+    assert_eq!(editor.cursor_rect(), expected);
+    assert_eq!(editor.selection_rects(), []);
+
+    // A part of it can be chosen, and there may be no cursor.
+    compose(&mut field, "かな", Some(0..3));
+    let expected = Field::new("a|か|なd").editor.selection_rects();
+    assert_eq!(field.editor.selection_rects(), expected);
+    assert!(!field.editor.has_cursor());
+    compose(&mut field, "かな", None);
+    assert_eq!(field.editor.selection_rects(), []);
+    assert!(!field.editor.has_cursor());
+
+    // Without it, all is as before.
+    compose(&mut field, "", None);
+    assert_eq!(field.marked(), "a|bc|d");
+    assert_eq!(field.editor.shown_text(), "abcd");
+
+    let mut field = Field::new("a|b");
+    field.editor.set_secret(true);
+    compose(&mut field, "かな", Some(3..3));
+    assert_eq!(field.editor.shown_text(), "••••");
+    let expected = Field::new("••|••").editor.cursor_rect();
+    assert_eq!(field.editor.cursor_rect(), expected);
+}
+
+#[test]
 fn hides_secrets() {
     let mut field = Field::new("|a👋🏽b");
     field.editor.set_secret(true);
