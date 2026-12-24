@@ -27,7 +27,7 @@ use smithay::{
     reexports::wayland_server::Display,
 };
 
-use compositor::{Client, Compositor};
+use compositor::{Client, Compositor, MAIN_BUTTON, RIGHT_BUTTON};
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
@@ -136,6 +136,21 @@ impl App {
         Measurement::new(frames, late, &before, &after)
     }
 
+    /// Measures how much of a processor core an app uses, in percent. `act` runs
+    /// `rate` times a second.
+    #[track_caller]
+    pub fn measure_cpu(
+        &mut self,
+        duration: Duration,
+        rate: u32,
+        act: impl FnMut(&mut Self),
+    ) -> f64 {
+        let before = Usage::of(self.process.id());
+        self.play(duration, rate, act, |_| {});
+        let after = Usage::of(self.process.id());
+        after.cpu_since(&before).as_secs_f64() / duration.as_secs_f64() * 100.0
+    }
+
     /// Looks at each frame instead, which takes the GPU some time.
     #[track_caller]
     pub fn watch(
@@ -192,12 +207,14 @@ impl App {
 
     /// Presses the main mouse button.
     pub fn press(&mut self) {
-        self.compositor.mouse_button(ButtonState::Pressed);
+        self.compositor
+            .mouse_button(MAIN_BUTTON, ButtonState::Pressed);
     }
 
     /// Releases the main mouse button.
     pub fn release(&mut self) {
-        self.compositor.mouse_button(ButtonState::Released);
+        self.compositor
+            .mouse_button(MAIN_BUTTON, ButtonState::Released);
     }
 
     /// Moves the mouse to a point in the window and clicks the main button.
@@ -205,6 +222,20 @@ impl App {
         self.move_mouse(x, y);
         self.press();
         self.release();
+    }
+
+    /// Moves the mouse to a point in the window and clicks the right button.
+    pub fn right_click(&mut self, x: u32, y: u32) {
+        self.move_mouse(x, y);
+        self.compositor
+            .mouse_button(RIGHT_BUTTON, ButtonState::Pressed);
+        self.compositor
+            .mouse_button(RIGHT_BUTTON, ButtonState::Released);
+    }
+
+    /// Moves the mouse out of the window.
+    pub fn remove_mouse(&mut self) {
+        self.compositor.remove_mouse();
     }
 
     /// Gives the window the keyboard, which it has at first, or takes it away.

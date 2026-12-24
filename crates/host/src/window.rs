@@ -5,14 +5,14 @@ use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
-use runtime::{ColorScheme, DragPhase, ImageRequest, Offset, Runtime, Touch, WindowMetrics};
+use runtime::{ColorScheme, DragPhase, ImageRequest, Modifiers, Offset, Runtime, WindowMetrics};
 use text::FontFile;
 use url::Url;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::EventLoopError,
-    event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
+    event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     window::{Window, WindowId},
 };
@@ -132,6 +132,7 @@ impl Host<'_> {
         let OpenWindow {
             runtime,
             images,
+            pointer,
             renderer,
             is_occluded,
             window,
@@ -148,7 +149,7 @@ impl Host<'_> {
             metrics,
             tree: ViewTree::new(),
             images,
-            pointer: Pointer::default(),
+            pointer: pointer.for_new_app(),
             dragged: None,
             renderer,
             is_occluded,
@@ -228,6 +229,7 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
+        self.pointer.follow_views(&self.tree, &self.runtime);
         let scale = self.window.scale_factor();
         for (tag, event) in self.tree.load_images(&mut self.images, scale) {
             self.report_image(tag, &event);
@@ -255,7 +257,11 @@ impl OpenWindow {
             }
         };
         // It says how the content moves, which is the other way.
-        if let Some(tag) = self.tree.scroll(self.pointer.position(), -delta) {
+        if let Some(tag) = self
+            .pointer
+            .position()
+            .and_then(|position| self.tree.scroll(position, -delta))
+        {
             if is_drag && self.dragged.is_none() {
                 self.dragged = Some(tag);
                 self.report_drag(tag, DragPhase::Start);
@@ -293,12 +299,6 @@ impl OpenWindow {
                 eprintln!("warning: {reason}");
                 self.runtime.image_failed(tag, reason, *status);
             }
-        }
-    }
-
-    fn send(&self, touch: Option<Touch>) {
-        if let Some(touch) = touch {
-            self.runtime.touch(touch);
         }
     }
 }
@@ -397,28 +397,37 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::RedrawRequested => open.draw(),
             WindowEvent::CursorMoved { position, .. } => {
                 let position = position.to_logical(open.window.scale_factor());
-                let touch = open.pointer.move_to(Point::new(position.x, position.y));
-                open.send(touch);
+                open.pointer.move_to(
+                    Point::new(position.x, position.y),
+                    &open.tree,
+                    &open.runtime,
+                );
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
+            WindowEvent::CursorLeft { .. } => open.pointer.leave(&open.tree, &open.runtime),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                open.pointer.set_modifiers(Modifiers {
+                    ctrl: state.control_key(),
+                    shift: state.shift_key(),
+                    alt: state.alt_key(),
+                    meta: state.super_key(),
+                });
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
                 // JavaScript looks up where the pressed view is.
                 open.report_scrolling();
-                let touch = match state {
-                    ElementState::Pressed => open.pointer.press(&open.tree),
-                    ElementState::Released => open.pointer.release(),
-                };
-                open.send(touch);
+                match state {
+                    ElementState::Pressed => open.pointer.press(button, &open.tree, &open.runtime),
+                    ElementState::Released => {
+                        open.pointer.release(button, &open.tree, &open.runtime)
+                    }
+                }
             }
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {
                     // The release may never come.
-                    let touch = open.pointer.cancel();
-                    open.send(touch);
+                    open.pointer.cancel(&open.tree, &open.runtime);
                 }
                 open.runtime.set_focused(is_focused);
             }

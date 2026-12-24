@@ -45,6 +45,18 @@ mod linux {
             println!("Startup of {app}: {} ms", startups[3].as_millis());
         }
 
+        let mut window = open("Chat", (1000, 800));
+        window.move_mouse(100, 100);
+        window.measure_cpu(Duration::from_secs(1), 60, |_| {});
+        let idle = window.measure_cpu(Duration::from_secs(2), 60, |_| {});
+        let mut steps = 0;
+        // As often as fast mice do.
+        let moving = window.measure_cpu(Duration::from_secs(4), 1000, |window| {
+            steps += 1;
+            window.move_mouse(100 + steps % 700, 100 + steps % 500);
+        });
+        println!("Processor core used while idle: {idle:.1}%, and moving the mouse: {moving:.1}%");
+
         println!(
             "\n{:32}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}",
             "At 60 frames a second", "frames", "late", "CPU ms", "GPU ms", "MB", "GPU MB"

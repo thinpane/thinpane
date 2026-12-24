@@ -124,6 +124,34 @@ function TextLayouts() {
   );
 }
 
+// The outer view hears of everything, and each logs what enters and leaves it.
+function Hovered() {
+  const log = name => event => {
+    const {button, buttons, offsetX, ctrlKey} = event.nativeEvent;
+    const keys = ctrlKey ? ' with Ctrl' : '';
+    console.log(`${name} at ${offsetX}, button ${button} of ${buttons}${keys}`);
+  };
+  const box = (name, children) => (
+    <View
+      onPointerEnter={() => console.log(`into ${name}`)}
+      onPointerLeave={() => console.log(`out of ${name}`)}
+      style={styles.button}>
+      {children}
+    </View>
+  );
+  return (
+    <View
+      onPointerMove={log('move')}
+      onPointerDown={log('down')}
+      onPointerUp={log('up')}
+      onClick={log('click')}
+      onPointerCancel={() => console.log('cancel')}>
+      {box('first', box('inside'))}
+      {box('second')}
+    </View>
+  );
+}
+
 function ViewsInText() {
   const [size, setSize] = useState(20);
   global.setSize = setSize;
@@ -351,6 +379,7 @@ AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('Everything', () => Everything);
+AppRegistry.registerComponent('Hovered', () => Hovered);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('NestedText', () => NestedText);
 AppRegistry.registerComponent('Picture', () => Picture);

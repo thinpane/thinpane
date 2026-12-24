@@ -55,7 +55,8 @@ use smithay::{
 use crate::Picture;
 
 /// The code Linux gives the main mouse button, `BTN_LEFT`.
-const MAIN_BUTTON: u32 = 0x110;
+pub const MAIN_BUTTON: u32 = 0x110;
+pub const RIGHT_BUTTON: u32 = 0x111;
 
 pub struct Compositor {
     compositor: CompositorState,
@@ -144,11 +145,23 @@ impl Compositor {
         mouse.frame(self);
     }
 
-    pub fn mouse_button(&mut self, state: ButtonState) {
+    /// Takes the mouse out of the window.
+    pub fn remove_mouse(&mut self) {
+        let event = MotionEvent {
+            location: (-1.0, -1.0).into(),
+            serial: SERIAL_COUNTER.next_serial(),
+            time: self.time(),
+        };
+        let mouse = self.mouse.clone();
+        mouse.motion(self, None, &event);
+        mouse.frame(self);
+    }
+
+    pub fn mouse_button(&mut self, button: u32, state: ButtonState) {
         let event = ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time(),
-            button: MAIN_BUTTON,
+            button,
             state,
         };
         let mouse = self.mouse.clone();

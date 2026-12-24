@@ -1,6 +1,6 @@
 //! What the kernel knows about an app's use of the computer.
 
-use std::{collections::HashSet, fs};
+use std::{collections::HashSet, fs, time::Duration};
 
 /// How an app drew.
 pub struct Measurement {
@@ -39,6 +39,10 @@ pub(crate) struct Usage {
 }
 
 impl Usage {
+    pub fn cpu_since(&self, before: &Self) -> Duration {
+        Duration::from_nanos(self.cpu - before.cpu)
+    }
+
     pub fn of(process: u32) -> Self {
         let mut usage = Self::default();
         for thread in fs::read_dir(format!("/proc/{process}/task")).unwrap() {

@@ -11,6 +11,7 @@ enum class ColorScheme : uint8_t;
 enum class DragPhase : uint8_t;
 struct Blobs;
 struct Events;
+struct MouseEvent;
 struct Offset;
 struct Requests;
 struct Sockets;
@@ -42,6 +43,7 @@ class Instance {
   void set_color_scheme(ColorScheme color_scheme) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
+  void mouse(const MouseEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;

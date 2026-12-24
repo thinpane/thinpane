@@ -22,6 +22,10 @@ const overrides = {
   // Android's sets properties that native images only have on Android.
   'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
   'Libraries/LogBox/LogBox.js': path.join(OVERRIDES, 'LogBox.js'),
+  'Libraries/NativeComponent/PlatformBaseViewConfig.js': path.join(
+    OVERRIDES,
+    'PlatformBaseViewConfig.js',
+  ),
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
   [`${SPECS}/NativeClipboard.js`]: path.join(OVERRIDES, 'NativeClipboard.js'),

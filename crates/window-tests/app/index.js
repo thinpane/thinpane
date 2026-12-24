@@ -349,6 +349,35 @@ function LinkInText() {
   );
 }
 
+// Buttons in a list, which are green while hovered. The first goes when pressed. A
+// right click turns the background blue.
+function HoveredButtons() {
+  const [isGone, setGone] = useState(false);
+  const [color, setColor] = useState('#ffffff');
+  return (
+    <ScrollView
+      style={{backgroundColor: color}}
+      onPointerDown={event => event.nativeEvent.button === 2 && setColor('#0000ff')}>
+      {!isGone && <HoveredButton onPress={() => setGone(true)} />}
+      <HoveredButton />
+      <HoveredButton />
+      <HoveredButton />
+    </ScrollView>
+  );
+}
+
+function HoveredButton({onPress}) {
+  const [isHovered, setHovered] = useState(false);
+  return (
+    <Pressable
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onPress={onPress}
+      style={{width: 100, height: 100, backgroundColor: isHovered ? '#00ff00' : '#ff0000'}}
+    />
+  );
+}
+
 // A button that's half cut off, in front of another that fills the window. Both
 // change color once pressed.
 function ClippedButton() {
@@ -1145,6 +1174,7 @@ AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('HoveredButtons', () => HoveredButtons);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('ImageEffects', () => ImageEffects);
 AppRegistry.registerComponent('ImageEvents', () => ImageEvents);

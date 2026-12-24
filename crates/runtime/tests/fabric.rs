@@ -15,9 +15,9 @@ use anyrender::{Paint, Scene, recording::RenderCommand};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ColorScheme, CornerRadius, Delegate, DragPhase, Edges, Frame,
-    HttpHeader, Image, ImageRequest, ImageSource, JsError, LinkRequest, LogLevel, MountOperation,
-    Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData,
-    WindowMetrics,
+    HttpHeader, Image, ImageRequest, ImageSource, JsError, LinkRequest, LogLevel, Modifiers,
+    MountOperation, MouseAction, MouseEvent, Offset, PointerEvents, ROOT_TAG, ResizeMode, Runtime,
+    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -688,6 +688,83 @@ fn presses_text_inside_text() {
     // Next to the text, and in the padding.
     assert_eq!(press(300.0, 40.0, "outer 300"), ["outer 300"]);
     assert_eq!(press(12.0, 5.0, "outer 12"), ["outer 12"]);
+}
+
+#[test]
+fn tells_what_the_mouse_does() {
+    let mut app = App::start("Hovered");
+    app.update_until(is_mounted);
+    let outer = app.tree.tag(0);
+    let [first, second] = app.tree.nodes[&outer].children[..] else {
+        panic!("expected two views in {:?}", app.tree);
+    };
+    let inside = app.tree.nodes[&first].children[0];
+    let still = MouseEvent {
+        action: MouseAction::Move,
+        target: inside,
+        x: 15.0,
+        y: 16.0,
+        local_x: 5.0,
+        local_y: 6.0,
+        button: -1,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    };
+    app.runtime.mouse(still);
+    assert_eq!(
+        app.log_until("move at 5, button -1 of 0"),
+        ["into first", "into inside", "move at 5, button -1 of 0"]
+    );
+    app.runtime.mouse(MouseEvent {
+        target: second,
+        ..still
+    });
+    assert_eq!(
+        app.log_until("move at 5, button -1 of 0"),
+        [
+            "out of inside",
+            "out of first",
+            "into second",
+            "move at 5, button -1 of 0"
+        ]
+    );
+
+    let right = MouseEvent {
+        target: second,
+        action: MouseAction::Down,
+        button: 2,
+        buttons: 2,
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+        ..still
+    };
+    app.runtime.mouse(right);
+    app.log_until("down at 5, button 2 of 2 with Ctrl");
+    app.runtime.mouse(MouseEvent {
+        action: MouseAction::Cancel,
+        ..right
+    });
+    assert_eq!(app.log_until("out of second"), ["cancel", "out of second"]);
+
+    // With the main button, and out of the app.
+    app.runtime.mouse(still);
+    app.runtime.mouse(MouseEvent {
+        action: MouseAction::Click,
+        button: 0,
+        ..still
+    });
+    app.log_until("click at 5, button 0 of 0");
+    app.runtime.mouse(MouseEvent {
+        action: MouseAction::Leave,
+        target: 0,
+        ..still
+    });
+    assert_eq!(
+        app.log_until("out of first"),
+        ["out of inside", "out of first"]
+    );
 }
 
 #[test]

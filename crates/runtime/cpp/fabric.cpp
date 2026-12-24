@@ -152,6 +152,12 @@ const react::ImageEventEmitter& imageEmitter(const react::ShadowView& view) {
   return static_cast<const react::ImageEventEmitter&>(*view.eventEmitter);
 }
 
+bool hearsMoves(const react::ShadowView& view) {
+  using Event = react::ViewEvents::Offset;
+  const auto& events = static_cast<const react::ViewProps&>(*view.props).events;
+  return events[Event::PointerMove] || events[Event::PointerMoveCapture];
+}
+
 // Only for text.
 const react::ParagraphState& getParagraph(const react::ShadowView& view) {
   return static_cast<const react::ParagraphShadowNode::ConcreteState&>(*view.state).getData();
@@ -258,6 +264,7 @@ void Fabric::takeMutations(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Delete:
         views_.erase(oldView.tag);
+        moveListeners_.erase(oldView.tag);
         animated_.erase(oldView.tag);
         transaction.delete_view(oldView.tag);
         break;
@@ -290,6 +297,11 @@ void Fabric::takeMutations(Transaction& transaction) {
 
 void Fabric::mount(const react::ShadowView& view) {
   views_.insert_or_assign(view.tag, view);
+  if (hearsMoves(view)) {
+    moveListeners_.insert(view.tag);
+  } else {
+    moveListeners_.erase(view.tag);
+  }
   auto entry = animated_.find(view.tag);
   if (entry == animated_.end()) {
     return;
@@ -483,6 +495,80 @@ void Fabric::touch(const Touch& touch) {
     case TouchPhase::Cancel:
       touched_->onTouchCancel(std::move(event));
       touched_ = nullptr;
+      break;
+  }
+}
+
+react::SharedTouchEventEmitter Fabric::outermostEmitter() const {
+  react::SharedTouchEventEmitter emitter;
+  scheduler_.getUIManager()->getShadowTreeRegistry().visit(kSurfaceId, [&](const auto& tree) {
+    const auto& views = tree.getCurrentRevision().rootShadowNode->getChildren();
+    if (!views.empty()) {
+      emitter = std::static_pointer_cast<const react::TouchEventEmitter>(
+          views.front()->getEventEmitter());
+    }
+  });
+  return emitter;
+}
+
+void Fabric::mouse(const MouseEvent& mouse) {
+  // Mice move up to a thousand times a second, so don't wake JavaScript for what
+  // nobody notices. While a button is held, a view can capture the mouse.
+  if (mouse.action == MouseAction::Move && mouse.target == hoveredTag_ && mouse.buttons == 0 &&
+      mouse.button < 0 && moveListeners_.empty()) {
+    return;
+  }
+  const bool isOut = mouse.action == MouseAction::Leave || mouse.action == MouseAction::Cancel;
+  hoveredTag_ = isOut ? 0 : mouse.target;
+
+  // React Native needs a view for every event. When there's none under the mouse, the
+  // outermost one hears of buttons, and stands in for the others when all are left.
+  auto view = views_.find(mouse.target);
+  auto emitter = view == views_.end()
+      ? outermostEmitter()
+      : std::static_pointer_cast<const react::TouchEventEmitter>(view->second.eventEmitter);
+  if (!emitter) {
+    return;
+  }
+
+  react::PointerEvent event{};
+  // Every mouse is the same pointer, like in browsers.
+  event.pointerId = 1;
+  event.pointerType = "mouse";
+  event.isPrimary = true;
+  event.pressure = mouse.buttons == 0 ? 0 : 0.5F;
+  event.clientPoint = {.x = mouse.x, .y = mouse.y};
+  // Wayland doesn't tell windows where they are on the screen.
+  event.screenPoint = event.clientPoint;
+  event.offsetPoint = {.x = mouse.local_x, .y = mouse.local_y};
+  event.width = 1;
+  event.height = 1;
+  event.button = mouse.button;
+  event.buttons = mouse.buttons;
+  event.ctrlKey = mouse.modifiers.ctrl;
+  event.shiftKey = mouse.modifiers.shift;
+  event.altKey = mouse.modifiers.alt;
+  event.metaKey = mouse.modifiers.meta;
+  event.timeStamp = react::HighResTimeStamp::now();
+  switch (mouse.action) {
+    case MouseAction::Move:
+      emitter->onPointerMove(std::move(event));
+      break;
+    case MouseAction::Down:
+      emitter->onPointerDown(std::move(event));
+      break;
+    case MouseAction::Up:
+      emitter->onPointerUp(std::move(event));
+      break;
+    case MouseAction::Click:
+      event.detail = 1;
+      emitter->onClick(std::move(event));
+      break;
+    case MouseAction::Leave:
+      emitter->onPointerLeave(std::move(event));
+      break;
+    case MouseAction::Cancel:
+      emitter->onPointerCancel(std::move(event));
       break;
   }
 }

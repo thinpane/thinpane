@@ -48,6 +48,11 @@ class FeatureFlags final : public react::ReactNativeFeatureFlagsOverridesOSSStab
   bool useAlwaysAvailableJSErrorHandling() override {
     return true;
   }
+
+  // Without it, hovering works through events for react-native-windows.
+  bool shouldPressibilityUseW3CPointerEventsForHover() override {
+    return true;
+  }
 };
 
 // The flags belong to the process and can be set only once.
@@ -252,6 +257,10 @@ void Instance::take_transaction(Transaction& transaction) const {
 
 void Instance::touch(const Touch& touch) const {
   state_->fabric->touch(touch);
+}
+
+void Instance::mouse(const MouseEvent& event) const {
+  state_->fabric->mouse(event);
 }
 
 void Instance::scrolled(int32_t tag, Offset offset) const {

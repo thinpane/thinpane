@@ -27,6 +27,7 @@ namespace host {
 
 enum class DragPhase : uint8_t;
 struct Events;
+struct MouseEvent;
 struct Offset;
 struct TextContext;
 struct Touch;
@@ -48,6 +49,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
+  void mouse(const MouseEvent& mouse);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);
@@ -61,6 +63,9 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void stop();
 
  private:
+  // Null before the app has any views.
+  facebook::react::SharedTouchEventEmitter outermostEmitter() const;
+
   void takeMutations(Transaction& transaction);
   void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
@@ -115,6 +120,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
 
   // The mounted views, as last drawn.
   std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> views_;
+  // Those that hear of every movement of the mouse.
+  std::unordered_set<facebook::react::Tag> moveListeners_;
+  // The last view React Native heard was under the mouse.
+  facebook::react::Tag hoveredTag_{};
 
   // What an animation set a property to, and when.
   struct AnimatedValue {

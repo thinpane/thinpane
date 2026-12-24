@@ -21,9 +21,9 @@ pub use blobs::Blobs;
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorScheme, ColorStop,
     CornerRadii, CornerRadius, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame, Gradient,
-    GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Offset, Outline,
-    PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame, Touch, TouchPhase,
-    Transform, ViewData, WindowMetrics,
+    GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Modifiers, MouseAction,
+    MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling,
+    StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -429,6 +429,50 @@ mod ffi {
         local_y: f32,
     }
 
+    /// What the mouse does, for pointer events. Unlike touches, they're about any
+    /// button and none, and go to the view under the mouse.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct MouseEvent {
+        action: MouseAction,
+        /// Zero if there's no view under the mouse.
+        target: i32,
+        /// Relative to the window.
+        x: f32,
+        y: f32,
+        /// Relative to the target.
+        local_x: f32,
+        local_y: f32,
+        /// The one that changed, numbered like on the web, or -1.
+        button: i32,
+        /// All that are held, as bits like on the web.
+        buttons: i32,
+        modifiers: Modifiers,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum MouseAction {
+        /// Includes buttons that change while others are held.
+        Move,
+        Down,
+        Up,
+        /// The main button went down and up on the same view.
+        Click,
+        /// It isn't over any view anymore.
+        Leave,
+        /// The buttons that are held won't be heard of again.
+        Cancel,
+    }
+
+    /// The keys held together with others.
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    struct Modifiers {
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        /// The Windows key, or Command on macOS.
+        meta: bool,
+    }
+
     /// Text with a single style, or a view in it.
     #[derive(Debug, Clone, PartialEq)]
     struct TextRun {
@@ -754,6 +798,7 @@ mod ffi {
         fn set_color_scheme(&self, color_scheme: ColorScheme);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
+        fn mouse(&self, event: &MouseEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
@@ -1163,6 +1208,11 @@ impl Runtime {
     /// from transactions already taken can be touched.
     pub fn touch(&self, touch: Touch) {
         self.instance.touch(&touch);
+    }
+
+    /// Tells the app about the mouse. It learns from this what's hovered.
+    pub fn mouse(&self, event: MouseEvent) {
+        self.instance.mouse(&event);
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where
