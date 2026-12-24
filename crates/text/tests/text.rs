@@ -1,9 +1,12 @@
 use std::num::NonZeroUsize;
 
 use anyrender::{Paint, Scene, recording::GlyphRunCommand, recording::RenderCommand};
-use kurbo::{Affine, Shape};
+use kurbo::{Affine, Rect, Shape, Vec2};
 use peniko::Color;
-use text::{Alignment, Bounds, Ellipsize, Paragraph, Run, Style, TextContext, TextLayout};
+use text::{
+    Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style,
+    TextContext, TextLayout, Transform,
+};
 
 const UNBOUNDED: Bounds = Bounds {
     min_width: 0.0,
@@ -427,4 +430,213 @@ fn clips_at_its_edge() {
         .collect();
     assert!(positions.iter().any(|x| *x < 0.0), "{positions:?}");
     assert!(positions.iter().all(|x| *x < 30.0), "{positions:?}");
+}
+
+const RED: Color = Color::from_rgb8(255, 0, 0);
+
+fn commands(layout: &TextLayout) -> Vec<RenderCommand> {
+    let mut scene = Scene::default();
+    layout.draw(&mut scene, Affine::IDENTITY);
+    scene.commands
+}
+
+/// The color and the outline of everything that's filled.
+fn filled(layout: &TextLayout) -> Vec<(Color, Rect)> {
+    commands(layout)
+        .iter()
+        .filter_map(|command| match command {
+            RenderCommand::Fill(fill) => {
+                let Paint::Solid(color) = fill.brush else {
+                    panic!("expected a color, got {:?}", fill.brush);
+                };
+                Some((color, fill.shape.bounding_box()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn changes_the_case() {
+    let mut context = TextContext::default();
+    let mut show = |texts: &[&'static str], transform| {
+        let runs: Vec<_> = texts
+            .iter()
+            .map(|text| Run {
+                text,
+                style: Style {
+                    transform,
+                    ..Style::default()
+                },
+            })
+            .collect();
+        let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
+        layout.text().to_owned()
+    };
+    assert_eq!(show(&["Straße été"], Transform::Uppercase), "STRASSE ÉTÉ");
+    assert_eq!(show(&["ΟΔΟΣ Été"], Transform::Lowercase), "οδος été");
+    assert_eq!(
+        show(
+            &["it can't be well-known: 3rd (éa) McD"],
+            Transform::Capitalize
+        ),
+        "It Can't Be Well-Known: 3rd (Éa) McD"
+    );
+    // A word can go on in the next run.
+    assert_eq!(
+        show(&["one t", "wo", " three"], Transform::Capitalize),
+        "One Two Three"
+    );
+}
+
+#[test]
+fn draws_lines_with_text() {
+    let mut context = TextContext::default();
+    let mut lines = |underline, strikethrough, style| {
+        let run = Run {
+            text: "one two three",
+            style: Style {
+                font_size: 40.0,
+                decoration: Some(Decoration {
+                    underline,
+                    strikethrough,
+                    style,
+                    color: RED,
+                }),
+                ..Style::default()
+            },
+        };
+        let layout = context.layout(&[run], Paragraph::default(), UNBOUNDED);
+        let kinds: Vec<_> = commands(&layout)
+            .iter()
+            .map(|command| match command {
+                RenderCommand::Fill(_) => "fill",
+                RenderCommand::Stroke(_) => "stroke",
+                RenderCommand::GlyphRun(_) => "glyphs",
+                _ => "other",
+            })
+            .collect();
+        (kinds, filled(&layout), layout)
+    };
+
+    // Lines go under the letters or over them.
+    let (kinds, fills, layout) = lines(true, true, LineStyle::Solid);
+    assert_eq!(kinds, ["fill", "glyphs", "fill"]);
+    let baseline = drawn_glyphs(&layout)[0].glyphs[0].y.into();
+    let [(under_color, under), (_, through)] = fills[..] else {
+        panic!("{fills:?}");
+    };
+    assert_eq!(under_color, RED);
+    assert!(under.y0 > baseline && through.y1 < baseline);
+    assert!(through.y0 > baseline - 40.0);
+    for line in [under, through] {
+        assert_eq!(line.x0, 0.0);
+        assert!((line.x1 - f64::from(layout.width())).abs() < 1.5);
+        // On whole pixels, so that it's sharp.
+        assert_eq!((line.y0.fract(), line.y1.fract()), (0.0, 0.0));
+    }
+
+    for style in [LineStyle::Double, LineStyle::Dotted, LineStyle::Dashed] {
+        let (kinds, fills, layout) = lines(true, false, style);
+        assert_eq!(kinds, ["fill", "glyphs"], "{style:?}");
+        let (_, line) = fills[0];
+        assert!(line.x0.abs() < 1.0, "{style:?}");
+        assert!(
+            (line.x1 - f64::from(layout.width())).abs() < 2.0,
+            "{style:?}"
+        );
+    }
+    assert_eq!(lines(true, false, LineStyle::Wavy).0, ["stroke", "glyphs"]);
+}
+
+fn drawn_glyphs(layout: &TextLayout) -> Vec<GlyphRunCommand> {
+    commands(layout)
+        .into_iter()
+        .filter_map(|command| match command {
+            RenderCommand::GlyphRun(run) => Some(run),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn fills_the_line_behind_text() {
+    let mut context = TextContext::default();
+    let highlighted = |text, font_size| Run {
+        text,
+        style: Style {
+            font_size,
+            background: Some(RED),
+            ..Style::default()
+        },
+    };
+    let runs = [
+        plain("one "),
+        highlighted("two ", 14.0),
+        highlighted("three", 28.0),
+    ];
+    let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
+    let start = context
+        .layout(&runs[..1], Paragraph::default(), UNBOUNDED)
+        .width();
+    let [(color, area)] = filled(&layout)[..] else {
+        panic!("expected one background, got {:?}", filled(&layout));
+    };
+    assert_eq!(color, RED);
+    assert!((area.x0 - f64::from(start)).abs() < 6.0 && area.x0 > 0.0);
+    assert!((area.y0, (area.y1 - f64::from(layout.height())).abs() <= 1.0) == (0.0, true));
+
+    // It leaves nothing between lines, and leaves out the space where they wrap.
+    let runs = [highlighted("aaaa bbbb", 14.0)];
+    let word = context
+        .layout(&[plain("aaaa")], Paragraph::default(), UNBOUNDED)
+        .width();
+    let layout = context.layout(&runs, Paragraph::default(), at_most(word + 2.0));
+    let [(_, first), (_, second)] = filled(&layout)[..] else {
+        panic!("expected two backgrounds, got {:?}", filled(&layout));
+    };
+    assert_eq!(first.y1, second.y0);
+    assert!(first.x1 <= f64::from(word));
+}
+
+#[test]
+fn draws_shadows_behind_all_text() {
+    let run = Run {
+        text: "one\ntwo",
+        style: Style {
+            shadow: Some(Shadow {
+                color: RED,
+                offset: Vec2::new(100.0, 0.0),
+                radius: 4.0,
+            }),
+            ..Style::default()
+        },
+    };
+    let layout = TextContext::default().layout(&[run], Paragraph::default(), UNBOUNDED);
+    let offsets: Vec<_> = drawn_glyphs(&layout)
+        .iter()
+        .map(|run| run.transform.translation().x)
+        .collect();
+    assert_eq!(offsets, [100.0, 100.0, 0.0, 0.0]);
+    // It has to be drawn again when the text goes away.
+    assert!(layout.bounds().x1 >= 100.0 + f64::from(layout.width()));
+}
+
+#[test]
+fn uses_font_features() {
+    let mut context = TextContext::default();
+    let mut layout = |font_features| {
+        let run = Run {
+            text: "AV To",
+            style: Style {
+                font_size: 100.0,
+                font_features,
+                ..Style::default()
+            },
+        };
+        context
+            .layout(&[run], Paragraph::default(), UNBOUNDED)
+            .width()
+    };
+    assert!(layout("\"kern\" 0") > layout(""));
 }

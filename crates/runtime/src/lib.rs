@@ -441,8 +441,38 @@ mod ffi {
         letter_spacing: f32,
         /// Zero for the font's own.
         line_height: f32,
-        /// 0xAARRGGBB.
+        /// As in CSS's `font-feature-settings`. Empty for the font's own.
+        font_features: String,
+        transform: TextTransform,
+        /// Of everything that's drawn, from 0 to 1.
+        opacity: f32,
+        /// This and the other colors are 0xAARRGGBB.
         color: u32,
+        background_color: u32,
+        underline: bool,
+        strikethrough: bool,
+        decoration_style: TextDecorationStyle,
+        decoration_color: u32,
+        shadow_color: u32,
+        shadow_offset: Offset,
+        shadow_radius: f32,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum TextTransform {
+        None,
+        Uppercase,
+        Lowercase,
+        Capitalize,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum TextDecorationStyle {
+        Solid,
+        Double,
+        Dotted,
+        Dashed,
+        Wavy,
     }
 
     #[derive(Debug, Clone, Copy)]

@@ -3406,6 +3406,7 @@ dependencies = [
 name = "runtime"
 version = "0.0.0"
 dependencies = [
+ "anyrender",
  "base64",
  "bytes",
  "cmake",
@@ -4036,6 +4037,7 @@ dependencies = [
  "kurbo",
  "parley",
  "peniko",
+ "unicode-segmentation",
 ]
 
 [[package]]

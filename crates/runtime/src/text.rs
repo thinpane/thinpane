@@ -5,10 +5,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ::text::{Alignment, Bounds, Ellipsize, Paragraph, Run, Style, TextLayout};
-use peniko::Color;
+use ::text::{
+    Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style, TextLayout,
+    Transform,
+};
+use peniko::{Color, kurbo::Vec2};
 
-use crate::ffi::{EllipsizeMode, TextAlignment, TextParagraph, TextRun};
+use crate::ffi::{
+    EllipsizeMode, TextAlignment, TextDecorationStyle, TextParagraph, TextRun, TextTransform,
+};
 
 /// React Native measures text on any thread.
 #[derive(Default)]
@@ -70,7 +75,33 @@ impl LayoutHandle {
 }
 
 fn to_run(run: &TextRun) -> Run<'_> {
-    let [a, r, g, b] = run.color.to_be_bytes();
+    let color = |argb: u32| {
+        let [a, r, g, b] = argb.to_be_bytes();
+        Color::from_rgba8(r, g, b, a).multiply_alpha(run.opacity)
+    };
+    let visible = |argb| Some(color(argb)).filter(|color| color.components[3] > 0.0);
+    let transform = match run.transform {
+        TextTransform::Uppercase => Transform::Uppercase,
+        TextTransform::Lowercase => Transform::Lowercase,
+        TextTransform::Capitalize => Transform::Capitalize,
+        _ => Transform::None,
+    };
+    let line_style = match run.decoration_style {
+        TextDecorationStyle::Double => LineStyle::Double,
+        TextDecorationStyle::Dotted => LineStyle::Dotted,
+        TextDecorationStyle::Dashed => LineStyle::Dashed,
+        TextDecorationStyle::Wavy => LineStyle::Wavy,
+        _ => LineStyle::Solid,
+    };
+    let decoration = Decoration {
+        underline: run.underline,
+        strikethrough: run.strikethrough,
+        style: line_style,
+        color: color(run.decoration_color),
+    };
+    let offset = Vec2::new(run.shadow_offset.x.into(), run.shadow_offset.y.into());
+    let has_shadow = offset != Vec2::ZERO || run.shadow_radius > 0.0;
+    let shadow_color = visible(run.shadow_color).filter(|_| has_shadow);
     Run {
         text: &run.text,
         style: Style {
@@ -80,7 +111,16 @@ fn to_run(run: &TextRun) -> Run<'_> {
             italic: run.italic,
             letter_spacing: run.letter_spacing,
             line_height: (run.line_height > 0.0).then_some(run.line_height),
-            color: Color::from_rgba8(r, g, b, a),
+            font_features: &run.font_features,
+            transform,
+            color: color(run.color),
+            background: visible(run.background_color),
+            decoration: (run.underline || run.strikethrough).then_some(decoration),
+            shadow: shadow_color.map(|color| Shadow {
+                color,
+                offset,
+                radius: run.shadow_radius,
+            }),
         },
     }
 }

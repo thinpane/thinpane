@@ -1,18 +1,24 @@
 //! Text layout and drawing. The same layout measures text and draws it.
 
 mod cut;
+mod decoration;
 mod draw;
 mod fonts;
+mod transform;
 
 use std::{fmt, num::NonZeroUsize};
 
+use kurbo::Vec2;
 use parley::{
     AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontStyle, FontWeight,
     GenericFamily, Layout, LayoutContext, LineHeight, StyleProperty,
 };
-use peniko::{Brush, Color};
+use peniko::Color;
 
+pub use decoration::{Decoration, LineStyle};
+pub use draw::to_whole_pixels;
 pub use parley::Alignment;
+pub use transform::Transform;
 
 use fonts::Fonts;
 
@@ -36,7 +42,47 @@ pub struct Style<'a> {
     pub letter_spacing: f32,
     /// The font decides without one.
     pub line_height: Option<f32>,
+    /// Features of the font to turn on or off, as in CSS: `"tnum", "ss01" 0`.
+    pub font_features: &'a str,
+    pub transform: Transform,
     pub color: Color,
+    /// Fills the line behind the text.
+    pub background: Option<Color>,
+    pub decoration: Option<Decoration>,
+    pub shadow: Option<Shadow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    pub color: Color,
+    pub offset: Vec2,
+    pub radius: f32,
+}
+
+/// The parts of a style that only matter when drawing.
+#[derive(Debug, Clone, PartialEq)]
+struct Paint {
+    color: Color,
+    background: Option<Color>,
+    decoration: Option<Decoration>,
+    shadow: Option<Shadow>,
+}
+
+impl From<&Style<'_>> for Paint {
+    fn from(style: &Style) -> Self {
+        Self {
+            color: style.color,
+            background: style.background,
+            decoration: style.decoration,
+            shadow: style.shadow,
+        }
+    }
+}
+
+impl Default for Paint {
+    fn default() -> Self {
+        Self::from(&Style::default())
+    }
 }
 
 impl Default for Style<'_> {
@@ -48,7 +94,12 @@ impl Default for Style<'_> {
             italic: false,
             letter_spacing: 0.0,
             line_height: None,
+            font_features: "",
+            transform: Transform::None,
             color: Color::BLACK,
+            background: None,
+            decoration: None,
+            shadow: None,
         }
     }
 }
@@ -99,7 +150,7 @@ pub struct TextLayout {
 /// its own.
 #[derive(Clone)]
 struct Block {
-    layout: Layout<Brush>,
+    layout: Layout<Paint>,
     breaks: Breaks,
     y: f32,
 }
@@ -148,12 +199,21 @@ const ROUNDING_ERROR: f32 = 0.001;
 #[derive(Default)]
 pub struct TextContext {
     fonts: Fonts,
-    layouts: LayoutContext<Brush>,
+    layouts: LayoutContext<Paint>,
 }
 
 impl TextContext {
     pub fn layout(&mut self, runs: &[Run], paragraph: Paragraph, bounds: Bounds) -> TextLayout {
-        let mut text: String = runs.iter().map(|run| run.text).collect();
+        let texts = transform::transform(runs);
+        let runs: &[_] = &runs
+            .iter()
+            .zip(&texts)
+            .map(|(run, text)| Run {
+                text,
+                style: run.style.clone(),
+            })
+            .collect::<Vec<_>>();
+        let mut text = texts.concat();
         if text.is_empty() {
             return TextLayout {
                 text,
@@ -232,7 +292,7 @@ impl TextContext {
     }
 
     /// Finds the glyphs for the text. It still has to be broken into lines.
-    fn shape(&mut self, runs: &[Run], text: &str, direction: BaseDirection) -> Layout<Brush> {
+    fn shape(&mut self, runs: &[Run], text: &str, direction: BaseDirection) -> Layout<Paint> {
         let has_emoji = fonts::may_have_emoji(text);
         if has_emoji {
             self.fonts.prefer_color_emoji(GenericFamily::SansSerif);
@@ -281,13 +341,16 @@ impl TextContext {
                     .line_height
                     .map_or(LineHeight::NORMAL, LineHeight::Absolute),
             ));
-            push(StyleProperty::Brush(style.color.into()));
+            if !style.font_features.is_empty() {
+                push(StyleProperty::FontFeatures(style.font_features.into()));
+            }
+            push(StyleProperty::Brush(style.into()));
         }
         builder.build(text)
     }
 }
 
-fn break_lines(layout: &mut Layout<Brush>, breaks: Breaks, width: f32) {
+fn break_lines(layout: &mut Layout<Paint>, breaks: Breaks, width: f32) {
     // Parley's way to say that there's no limit.
     let width = width.min(f32::MAX);
     let mut lines = layout.break_lines();

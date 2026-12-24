@@ -196,6 +196,65 @@ function CutText() {
   );
 }
 
+// Every kind of line under and through text.
+function TextLines() {
+  const lines = textDecorationLine => (
+    <View style={styles.texts}>
+      {['solid', 'double', 'dotted', 'dashed', 'wavy'].map(textDecorationStyle => (
+        <Text
+          key={textDecorationStyle}
+          style={[styles.heading, {textDecorationLine, textDecorationStyle}]}>
+          The{' '}
+          <Text style={{fontSize: 30, textDecorationColor: '#ff0000'}}>jumpy</Text>
+          {' fox'}
+        </Text>
+      ))}
+    </View>
+  );
+  return (
+    <View style={[styles.window, styles.grid]}>
+      {lines('underline')}
+      {lines('underline line-through')}
+    </View>
+  );
+}
+
+// The other styles of text, some only on a part.
+function TextStyles() {
+  const highlight = {backgroundColor: '#80ff80'};
+  const shadow = {textShadowColor: '#ff0000', textShadowOffset: {width: 4, height: 4}};
+  return (
+    <View style={[styles.window, styles.grid]}>
+      <View style={styles.texts}>
+        <Text style={styles.text}>
+          A <Text style={highlight}>part that wraps over two lines</Text> and ends
+        </Text>
+        <Text style={styles.text}>
+          A <Text style={[highlight, styles.large]}>large</Text> part
+        </Text>
+        <Text style={styles.text}>
+          Half{' '}
+          <Text style={[highlight, {opacity: 0.5, textDecorationLine: 'underline'}]}>
+            see-through
+          </Text>
+        </Text>
+        <Text style={[styles.text, {textTransform: 'uppercase'}]}>
+          Upper <Text style={{textTransform: 'lowercase'}}>LOWER</Text>{' '}
+          <Text style={{textTransform: 'capitalize'}}>first letters</Text>
+        </Text>
+      </View>
+      <View style={styles.texts}>
+        <Text style={[styles.heading, shadow]}>Sharp</Text>
+        <Text style={[styles.heading, shadow, {textShadowRadius: 6}]}>Blurred</Text>
+        <Text style={[styles.heading, shadow, {textDecorationLine: 'underline'}]}>Underlined</Text>
+        <Text style={styles.heading}>1112 0890</Text>
+        <Text style={[styles.heading, {fontVariant: ['tabular-nums']}]}>1112 0890</Text>
+        <Text style={[styles.heading, {fontVariant: ['oldstyle-nums']}]}>1112 0890</Text>
+      </View>
+    </View>
+  );
+}
+
 // A button that's half cut off, in front of another that fills the window. Both
 // change color once pressed.
 function ClippedButton() {
@@ -930,6 +989,8 @@ const styles = StyleSheet.create({
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   texts: {width: 180, alignItems: 'flex-start', gap: 8},
   text: {fontSize: 16, color: '#000000', backgroundColor: '#ffff00'},
+  // Text cuts what reaches out of its lines, unless it's told not to.
+  heading: {fontSize: 22, color: '#000000', overflow: 'visible'},
   large: {fontSize: 22, color: '#ff0000'},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
   square: {width: 50, height: 50},
@@ -971,6 +1032,8 @@ AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('CutText', () => CutText);
+AppRegistry.registerComponent('TextLines', () => TextLines);
+AppRegistry.registerComponent('TextStyles', () => TextStyles);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);

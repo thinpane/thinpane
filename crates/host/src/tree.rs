@@ -61,10 +61,8 @@ struct Text {
 }
 
 impl Text {
-    /// Letters can reach out of their line, but not by a whole line.
     fn bounds(&self) -> Rect {
-        let size = Size::new(self.layout.width().into(), self.layout.height().into());
-        size.to_rect().inflate(size.height, size.height) + self.origin
+        self.layout.bounds() + self.origin
     }
 }
 

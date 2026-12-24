@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "runtime/src/lib.rs.h"
@@ -72,9 +73,68 @@ EllipsizeMode toEllipsizeMode(react::EllipsizeMode mode) {
   }
 }
 
+TextTransform toTransform(react::TextTransform transform) {
+  switch (transform) {
+    case react::TextTransform::None:
+    case react::TextTransform::Unset:
+      return TextTransform::None;
+    case react::TextTransform::Uppercase:
+      return TextTransform::Uppercase;
+    case react::TextTransform::Lowercase:
+      return TextTransform::Lowercase;
+    case react::TextTransform::Capitalize:
+      return TextTransform::Capitalize;
+  }
+}
+
+TextDecorationStyle toDecorationStyle(react::TextDecorationStyle style) {
+  switch (style) {
+    case react::TextDecorationStyle::Solid:
+      return TextDecorationStyle::Solid;
+    case react::TextDecorationStyle::Double:
+      return TextDecorationStyle::Double;
+    case react::TextDecorationStyle::Dotted:
+      return TextDecorationStyle::Dotted;
+    case react::TextDecorationStyle::Dashed:
+      return TextDecorationStyle::Dashed;
+    case react::TextDecorationStyle::Wavy:
+      return TextDecorationStyle::Wavy;
+  }
+}
+
+// The font features that `fontVariant` stands for.
+std::string toFontFeatures(react::FontVariant variant) {
+  auto bits = static_cast<unsigned>(variant);
+  std::string features;
+  auto add = [&](react::FontVariant flag, const std::string& feature) {
+    if ((bits & static_cast<unsigned>(flag)) != 0) {
+      features += (features.empty() ? "\"" : ", \"") + feature + "\"";
+    }
+  };
+  add(react::FontVariant::SmallCaps, "smcp");
+  add(react::FontVariant::OldstyleNums, "onum");
+  add(react::FontVariant::LiningNums, "lnum");
+  add(react::FontVariant::TabularNums, "tnum");
+  add(react::FontVariant::ProportionalNums, "pnum");
+  // The stylistic sets follow each other.
+  auto first = static_cast<unsigned>(react::FontVariant::StylisticOne);
+  for (int set = 1; set <= 20; set++) {
+    auto number = std::to_string(set);
+    add(static_cast<react::FontVariant>(first << (set - 1)), (set < 10 ? "ss0" : "ss") + number);
+  }
+  return features;
+}
+
+// The same as on Android.
+constexpr uint32_t DEFAULT_SHADOW_COLOR = 0x55000000;
+
 TextRun toRun(const react::AttributedString::Fragment& fragment) {
   const auto& attributes = fragment.textAttributes;
   auto orZero = [](float value) { return std::isnan(value) ? 0 : value; };
+  auto toColor = [](const react::SharedColor& color) { return static_cast<uint32_t>(*color); };
+  auto line = attributes.textDecorationLineType.value_or(react::TextDecorationLineType::None);
+  auto both = line == react::TextDecorationLineType::UnderlineStrikethrough;
+  auto shadowOffset = attributes.textShadowOffset.value_or(react::Size{});
   return TextRun{
       .text = rust::String::lossy(fragment.string),
       .font_family = rust::String::lossy(attributes.fontFamily),
@@ -84,7 +144,23 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
       .italic = attributes.fontStyle.value_or(react::FontStyle::Normal) != react::FontStyle::Normal,
       .letter_spacing = orZero(attributes.letterSpacing),
       .line_height = orZero(attributes.lineHeight),
-      .color = static_cast<uint32_t>(*attributes.foregroundColor),
+      .font_features =
+          toFontFeatures(attributes.fontVariant.value_or(react::FontVariant::Default)),
+      .transform = toTransform(attributes.textTransform.value_or(react::TextTransform::None)),
+      .opacity = std::isnan(attributes.opacity) ? 1 : std::clamp<float>(attributes.opacity, 0, 1),
+      .color = toColor(attributes.foregroundColor),
+      .background_color = attributes.backgroundColor ? toColor(attributes.backgroundColor) : 0,
+      .underline = both || line == react::TextDecorationLineType::Underline,
+      .strikethrough = both || line == react::TextDecorationLineType::Strikethrough,
+      .decoration_style = toDecorationStyle(
+          attributes.textDecorationStyle.value_or(react::TextDecorationStyle::Solid)),
+      .decoration_color = toColor(
+          attributes.textDecorationColor ? attributes.textDecorationColor
+                                         : attributes.foregroundColor),
+      .shadow_color =
+          attributes.textShadowColor ? toColor(attributes.textShadowColor) : DEFAULT_SHADOW_COLOR,
+      .shadow_offset = {.x = shadowOffset.width, .y = shadowOffset.height},
+      .shadow_radius = orZero(attributes.textShadowRadius),
   };
 }
 

@@ -190,30 +190,13 @@ fn draw_background(
                 transform,
                 &brush,
                 Some(Affine::translate(origin) * brush_transform),
-                &to_whole_pixels(size.to_rect() + origin, transform),
+                &text::to_whole_pixels(size.to_rect() + origin, transform),
                 // Smooth edges would show between them.
                 AntiAliasing::Disabled,
             );
         }
     }
     scene.pop_layer();
-}
-
-/// Moves the edges to the closest pixels, so that rectangles that touch have
-/// nothing in between. Those that are turned stay as they are.
-fn to_whole_pixels(rect: Rect, transform: Affine) -> Rect {
-    let [scale_x, skew_y, skew_x, scale_y, ..] = transform.as_coeffs();
-    if skew_x != 0.0 || skew_y != 0.0 || scale_x == 0.0 || scale_y == 0.0 {
-        return rect;
-    }
-    let pixels = transform.transform_rect_bbox(rect);
-    let rounded = Rect::new(
-        pixels.x0.round(),
-        pixels.y0.round(),
-        pixels.x1.round(),
-        pixels.y1.round(),
-    );
-    transform.inverse().transform_rect_bbox(rounded)
 }
 
 /// Where a background is repeated, in one direction.

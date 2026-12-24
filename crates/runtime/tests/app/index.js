@@ -55,6 +55,23 @@ function CutText() {
   );
 }
 
+function StyledText() {
+  return (
+    <Text style={{textTransform: 'uppercase', textShadowRadius: 2}}>
+      one{' '}
+      <Text
+        style={{
+          backgroundColor: '#ff0000',
+          opacity: 0.5,
+          textDecorationLine: 'underline line-through',
+          fontVariant: ['tabular-nums', 'stylistic-twenty'],
+        }}>
+        two
+      </Text>
+    </Text>
+  );
+}
+
 function Button({onPressIn}) {
   return (
     <Pressable
@@ -263,6 +280,7 @@ AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
+AppRegistry.registerComponent('StyledText', () => StyledText);
 AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('Broken', () => () => {

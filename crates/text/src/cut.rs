@@ -3,9 +3,8 @@
 use std::ops::Range;
 
 use parley::{BaseDirection, Layout, Line};
-use peniko::Brush;
 
-use crate::{Breaks, Ellipsize, Run, TextContext, break_lines};
+use crate::{Breaks, Ellipsize, Paint, Run, TextContext, break_lines};
 
 const ELLIPSIS: &str = "…";
 
@@ -21,7 +20,7 @@ struct Cut {
 /// A line with as much of the text as fits.
 pub struct LastLine {
     pub text: String,
-    pub layout: Layout<Brush>,
+    pub layout: Layout<Paint>,
 }
 
 impl TextContext {
@@ -32,7 +31,7 @@ impl TextContext {
         &mut self,
         runs: &[Run],
         text: &str,
-        layout: &Layout<Brush>,
+        layout: &Layout<Paint>,
         line: usize,
         ellipsize: Ellipsize,
         max_width: f32,
@@ -87,7 +86,7 @@ impl TextContext {
 /// The order doesn't depend on the width, so that a line is cut in the same
 /// place when it's laid out again in the width it measured.
 fn cuts(
-    layout: &Layout<Brush>,
+    layout: &Layout<Paint>,
     line: usize,
     range: Range<usize>,
     ellipsize: Ellipsize,
@@ -155,7 +154,7 @@ struct Character {
 }
 
 /// A line's characters, in the order of the text.
-fn characters(line: &Line<Brush>) -> Vec<Character> {
+fn characters(line: &Line<Paint>) -> Vec<Character> {
     let mut characters: Vec<_> = line
         .runs()
         .flat_map(|run| {

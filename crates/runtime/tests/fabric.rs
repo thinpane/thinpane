@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 
+use anyrender::{Paint, Scene, recording::RenderCommand};
+use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ColorScheme, CornerRadius, Delegate, DragPhase, Edges, Frame,
     HttpHeader, Image, ImageRequest, ImageSource, JsError, LinkRequest, LogLevel, MountOperation,
@@ -401,6 +403,41 @@ fn cuts_text_with_too_many_lines() {
         .collect();
     assert_eq!(heights[..4], [20.0; 4]);
     assert_eq!(heights[4], 40.0);
+}
+
+#[test]
+fn styles_parts_of_text() {
+    let mut app = App::start("StyledText");
+    app.update_until(|tree| tree.views().len() == 1);
+    let layout = &app.tree.text(0).layout;
+    assert_eq!(layout.text(), "ONE TWO");
+
+    let mut scene = Scene::default();
+    layout.draw(&mut scene, Affine::IDENTITY);
+    let mut colors = Vec::new();
+    let mut shadows = 0;
+    for command in scene.commands {
+        match command {
+            RenderCommand::Fill(fill) => colors.push(fill.brush),
+            RenderCommand::GlyphRun(run) => colors.push(run.brush),
+            RenderCommand::PushLayer(_) => shadows += 1,
+            _ => {}
+        }
+    }
+    let solid = |r, g, b, a| Paint::Solid(Color::from_rgba8(r, g, b, 255).multiply_alpha(a));
+    let black = solid(0, 0, 0, 1.0);
+    let half_black = solid(0, 0, 0, 0.5);
+    let (background, rest) = colors.split_first().unwrap();
+    let (shadowed, text) = rest.split_at(rest.len() - 4);
+    assert_eq!(*background, solid(255, 0, 0, 0.5));
+    // Shadows only fade once, when their color is applied.
+    assert_eq!(shadows, 2);
+    assert!(shadowed.iter().all(|color| *color == black));
+    // The underline, the letters of both parts and the line through the second.
+    assert_eq!(
+        text,
+        [half_black.clone(), black, half_black.clone(), half_black]
+    );
 }
 
 #[test]

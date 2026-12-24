@@ -19,6 +19,7 @@ text = { path = "../text" }
 url = "2.5.9"
 
 [dev-dependencies]
+anyrender = "0.16.0"
 test-bundle = { path = "../test-bundle" }
 tungstenite = "0.30"
 
