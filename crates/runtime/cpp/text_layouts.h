@@ -12,6 +12,14 @@ namespace host {
 
 struct TextContext;
 struct TextLayout;
+struct TextParagraph;
+struct TextRun;
+
+TextRun toTextRun(const facebook::react::AttributedString::Fragment& fragment);
+
+TextParagraph toTextParagraph(
+    const facebook::react::AttributedString& text,
+    const facebook::react::ParagraphAttributes& paragraph);
 
 // Lays out text in Rust, both to measure it and to draw it. Each fragment of the
 // text is a run. Keeps recent layouts, so that text is drawn with the layout that

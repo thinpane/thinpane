@@ -116,9 +116,13 @@ add_library(host STATIC
   networking.cpp
   platform/react/renderer/components/view/HostPlatformViewProps.cpp
   shortcuts.cpp
+  text_input.cpp
   text_layouts.cpp
   view_data.cpp
-  web_sockets.cpp)
+  web_sockets.cpp
+  # The module's own CMake file always adds the ones for Android too.
+  ${REACT_COMMON_DIR}/react/renderer/components/textinput/BaseTextInputProps.cpp
+  ${REACT_COMMON_DIR}/react/renderer/components/textinput/TextInputEventEmitter.cpp)
 target_compile_reactnative_options(host PRIVATE)
 target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
 target_compile_options(host PRIVATE -Wall -Wextra -Werror)

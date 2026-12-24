@@ -285,6 +285,10 @@ void Instance::shortcut(int32_t id) const {
       "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
 }
 
+void Instance::text_input(int32_t tag, const TextInputEvent& event) const {
+  state_->fabric->textInput(tag, event);
+}
+
 void Instance::scrolled(int32_t tag, Offset offset) const {
   state_->fabric->scrolled(tag, offset);
 }

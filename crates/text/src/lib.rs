@@ -4,6 +4,7 @@ mod cut;
 mod decoration;
 mod direction;
 mod draw;
+mod editor;
 mod fonts;
 mod transform;
 
@@ -18,6 +19,7 @@ use peniko::Color;
 
 pub use decoration::{Decoration, LineStyle};
 pub use draw::{LineInfo, to_whole_pixels};
+pub use editor::{Deletion, Editor, Motion, Unit};
 pub use fonts::FontFile;
 pub use parley::{Alignment, BaseDirection, LineBreak};
 pub use transform::Transform;
@@ -183,6 +185,8 @@ pub struct Paragraph {
     /// How much smaller letters may get, so that all lines fit in the height and
     /// aren't too many. They don't at 1.
     pub min_scale: f32,
+    /// Whether text without any letters still has a line, for the cursor to be in.
+    pub keeps_empty_line: bool,
 }
 
 impl Default for Paragraph {
@@ -195,6 +199,7 @@ impl Default for Paragraph {
             max_lines: None,
             ellipsize: Ellipsize::default(),
             min_scale: 1.0,
+            keeps_empty_line: false,
         }
     }
 }
@@ -280,6 +285,11 @@ impl TextLayout {
         self.height
     }
 
+    /// The height of its lines, which can be less than what it was told to fill.
+    pub fn content_height(&self) -> f32 {
+        self.blocks.iter().map(|block| block.layout.height()).sum()
+    }
+
     pub fn line_count(&self) -> usize {
         self.blocks.iter().map(|block| block.layout.len()).sum()
     }
@@ -358,7 +368,7 @@ impl TextContext {
         let texts = transform::transform(runs);
         let pieces = pieces(runs, &texts);
         let text = texts.concat();
-        if text.is_empty() {
+        if text.is_empty() && !paragraph.keeps_empty_line {
             return Vec::new();
         }
         let parts = match paragraph.direction {
@@ -566,7 +576,13 @@ impl TextContext {
             let Piece { style, run, .. } = *piece;
             let range = start..start + piece.text.len();
             start = range.end;
-            let mut push = |property| builder.push(property, range.clone());
+            let mut push = |property| {
+                if text.is_empty() {
+                    builder.push_default(property);
+                } else {
+                    builder.push(property, range.clone());
+                }
+            };
 
             push(StyleProperty::FontFamily(FontFamily::from(&families[..])));
             push(StyleProperty::FontSize(style.font_size));

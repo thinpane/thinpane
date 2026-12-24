@@ -7,6 +7,7 @@ use std::{
 
 mod focus;
 mod key_scrolling;
+mod text_input;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
@@ -18,6 +19,7 @@ use crate::{
     boxes, filter,
     image::{ImageEvent, ImageView},
     image_loader::ImageLoader,
+    text_input::TextField,
 };
 
 use focus::Focus;
@@ -36,6 +38,9 @@ pub struct ViewTree {
     /// How many physical pixels a logical one is, for images.
     scale: f64,
     focus: Focus,
+    fields: BTreeSet<i32>,
+    /// Whether the text cursor is seen, which blinks.
+    pub shows_cursor: bool,
 }
 
 #[derive(Default)]
@@ -44,6 +49,7 @@ struct View {
     data: Option<ViewData>,
     text: Option<Text>,
     image: Option<ImageView>,
+    input: Option<TextField>,
     parent: Option<i32>,
     children: Vec<i32>,
     /// One for each child, kept until that child or something in it changes. Those
@@ -92,6 +98,8 @@ impl ViewTree {
             loading: HashSet::new(),
             scale: 1.0,
             focus: Focus::default(),
+            fields: BTreeSet::new(),
+            shows_cursor: false,
         }
     }
 
@@ -110,6 +118,7 @@ impl ViewTree {
         }
         operations.for_each(|operation| self.apply_one(operation));
         self.check_focus();
+        self.follow_cursor();
     }
 
     /// The first item that's at least partly visible in a view that should keep
@@ -187,6 +196,7 @@ impl ViewTree {
                 self.views.remove(&tag);
                 self.scrollable.remove(&tag);
                 self.loading.remove(&tag);
+                self.fields.remove(&tag);
             }
             MountOperation::Insert {
                 tag,
@@ -240,6 +250,9 @@ impl ViewTree {
             }
             MountOperation::Focus { tag } => self.focus(tag),
             MountOperation::Blur { tag } => self.blur(tag),
+            MountOperation::SetTextInput { .. } | MountOperation::EditText { .. } => {
+                self.apply_to_field(operation);
+            }
         }
     }
 
@@ -282,12 +295,24 @@ impl ViewTree {
         let mut moved = None;
         let mut next = Some(target.tag);
         while let Some(tag) = next {
-            let view = &self.views[&tag];
+            let view = self.view_mut(tag);
             let Some(data) = &view.data else {
                 break;
             };
             let to_parent = linear(placement(data));
             next = view.parent;
+            if let Some(field) = &mut view.input {
+                let wanted = (from_window * delta.to_point()).to_vec2();
+                let left = field.scroll_by(wanted);
+                if left != wanted {
+                    moved = moved.or(Some(tag));
+                    delta = (from_window.inverse() * left.to_point()).to_vec2();
+                }
+            }
+            let view = &self.views[&tag];
+            let Some(data) = &view.data else {
+                break;
+            };
             if data.scrolling.enabled {
                 let wanted = view.scroll + (from_window * delta.to_point()).to_vec2();
                 if self.scroll_to(tag, wanted) {
@@ -441,8 +466,10 @@ impl ViewTree {
             if is_visible(boxes::bounds(data)) {
                 boxes::draw(data, scene, transform);
             }
-            let has_content =
-                view.text.is_some() || view.image.is_some() || !view.children.is_empty();
+            let has_content = view.text.is_some()
+                || view.image.is_some()
+                || view.input.is_some()
+                || !view.children.is_empty();
             let clips = data.clips && has_content;
             let inside = boxes::inside(data);
             if !clips || is_visible(inside.rect) {
@@ -462,6 +489,11 @@ impl ViewTree {
                 {
                     text.layout
                         .draw(scene, transform * Affine::translate(text.origin));
+                }
+                if let Some(field) = &view.input
+                    && is_visible(inside.rect)
+                {
+                    field.draw(scene, transform, inside.rect, self.shows_cursor);
                 }
                 self.draw_children(view, scene, visible, transform);
                 if clips {
@@ -616,6 +648,7 @@ fn is_command(operation: &MountOperation) -> bool {
             | MountOperation::ScrollToEnd { .. }
             | MountOperation::Focus { .. }
             | MountOperation::Blur { .. }
+            | MountOperation::EditText { .. }
     )
 }
 

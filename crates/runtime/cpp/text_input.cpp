@@ -1,0 +1,197 @@
+#include "text_input.h"
+
+#include <algorithm>
+#include <utility>
+
+#include <react/renderer/components/text/BaseParagraphComponentDescriptor.h>
+#include <react/renderer/core/propsConversions.h>
+
+#include "runtime/src/lib.rs.h"
+#include "text_layouts.h"
+
+namespace host {
+
+namespace react = facebook::react;
+
+namespace {
+
+using State = TextInputShadowNode::ConcreteState;
+
+// Text in the style of an input.
+react::AttributedString inStyle(const react::TextAttributes& attributes, std::string text) {
+  react::AttributedString string;
+  string.setBaseTextAttributes(attributes);
+  string.appendFragment(
+      {.string = std::move(text), .textAttributes = attributes, .parentShadowView = {}});
+  return string;
+}
+
+SubmitBehavior toSubmitBehavior(react::SubmitBehavior behavior) {
+  switch (behavior) {
+    case react::SubmitBehavior::Default:
+    case react::SubmitBehavior::BlurAndSubmit:
+      return SubmitBehavior::SubmitAndBlur;
+    case react::SubmitBehavior::Submit:
+      return SubmitBehavior::Submit;
+    case react::SubmitBehavior::Newline:
+      return SubmitBehavior::NewLine;
+  }
+}
+
+} // namespace
+
+const char TextInputName[] = "AndroidTextInput";
+
+TextInputProps::TextInputProps(
+    const react::PropsParserContext& context,
+    const TextInputProps& sourceProps,
+    const react::RawProps& rawProps)
+    : BaseTextInputProps(context, sourceProps, rawProps),
+      secureTextEntry(react::convertRawProp(
+          context, rawProps, "secureTextEntry", sourceProps.secureTextEntry, false)),
+      caretHidden(
+          react::convertRawProp(context, rawProps, "caretHidden", sourceProps.caretHidden, false)),
+      selectTextOnFocus(react::convertRawProp(
+          context, rawProps, "selectTextOnFocus", sourceProps.selectTextOnFocus, false)) {}
+
+react::Size TextInputShadowNode::measureContent(
+    const react::LayoutContext& context, const react::LayoutConstraints& constraints) const {
+  const auto& props = getConcreteProps();
+  const auto attributes = props.getEffectiveTextAttributes(context.fontSizeMultiplier);
+  react::AttributedString appString;
+  appString.appendFragment(
+      {.string = props.text, .textAttributes = attributes, .parentShadowView = {}});
+  Attachments attachments;
+  buildAttributedString(attributes, *this, appString, attachments);
+
+  // The state still has the app's last text, and what the user made of it. React Native's
+  // own version would use that even if the app has a new one.
+  const auto& state = getStateData();
+  auto text = appString.getString();
+  if (text == state.reactTreeAttributedString.getString()) {
+    text = state.attributedStringBox.getValue().getString();
+  }
+  if (text.empty()) {
+    text = props.placeholder;
+  }
+  // Without any text, it's still as tall as a line.
+  if (text.empty()) {
+    text = " ";
+  }
+  auto measurement = textLayoutManager_->measure(
+      react::AttributedStringBox{inStyle(attributes, std::move(text))},
+      props.paragraphAttributes,
+      {.pointScaleFactor = context.pointScaleFactor, .surfaceId = getSurfaceId()},
+      getTextConstraints(constraints));
+  return constraints.clamp(measurement.size);
+}
+
+TextInputComponentDescriptor::TextInputComponentDescriptor(
+    const react::ComponentDescriptorParameters& parameters)
+    : ConcreteComponentDescriptor(parameters),
+      textLayoutManager_(
+          react::getManagerByName<react::TextLayoutManager>(
+              contextContainer_, react::TextLayoutManagerKey)) {}
+
+void TextInputComponentDescriptor::adopt(react::ShadowNode& node) const {
+  ConcreteComponentDescriptor::adopt(node);
+  static_cast<TextInputShadowNode&>(node).setTextLayoutManager(textLayoutManager_);
+}
+
+TextInput toTextInput(const react::ShadowView& view) {
+  const auto& props = textInputProps(view);
+  const auto& state = static_cast<const State&>(*view.state).getData();
+  const auto attributes = props.getEffectiveTextAttributes(1);
+  const auto style = inStyle(attributes, " ");
+  auto paragraph = toTextParagraph(style, props.paragraphAttributes);
+  if (!props.multiline && !props.paragraphAttributes.textAlignVertical) {
+    paragraph.vertical_alignment = TextAlignmentVertical::Center;
+  }
+  const auto area = view.layoutMetrics.getContentFrame();
+  auto toColor = [](const react::SharedColor& color) {
+    return color ? static_cast<uint32_t>(*color) : 0;
+  };
+  return TextInput{
+      .text = rust::String::lossy(state.reactTreeAttributedString.getString()),
+      .measured_text = rust::String::lossy(state.attributedStringBox.getValue().getString()),
+      .event_count = props.mostRecentEventCount,
+      .area =
+          Frame{
+              .x = area.origin.x,
+              .y = area.origin.y,
+              .width = area.size.width,
+              .height = area.size.height,
+          },
+      .scale = view.layoutMetrics.pointScaleFactor,
+      .style = toTextRun(style.getFragments().front()),
+      .paragraph = paragraph,
+      .placeholder = rust::String::lossy(props.placeholder),
+      .placeholder_color = toColor(props.placeholderTextColor),
+      .cursor_color = toColor(props.cursorColor),
+      .selection_color = toColor(props.selectionColor),
+      .max_length = static_cast<size_t>(std::max(props.maxLength, 0)),
+      .multiline = props.multiline,
+      .secret = props.secureTextEntry && !props.multiline,
+      .hides_cursor = props.caretHidden,
+      .selects_on_focus = props.selectTextOnFocus,
+      .submit_behavior = toSubmitBehavior(props.getNonDefaultSubmitBehavior()),
+  };
+}
+
+void reportTextInput(const react::ShadowView& view, const TextInputEvent& event) {
+  const std::string text(event.text);
+  const auto& emitter = static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter);
+  const react::Size size = view.layoutMetrics.frame.size;
+  const react::TextInputEventEmitter::Metrics metrics{
+      .text = text,
+      .selectionRange =
+          {.location = event.selection_start, .length = event.selection_end - event.selection_start},
+      .contentSize = {.width = event.content_width, .height = event.content_height},
+      .contentOffset = {.x = event.scroll.x, .y = event.scroll.y},
+      .contentInset = {},
+      .containerSize = size,
+      .eventCount = event.event_count,
+      .layoutMeasurement = size,
+      .zoomScale = 1,
+      .target = view.tag,
+  };
+  switch (event.kind) {
+    case TextInputEventKind::Measure:
+    case TextInputEventKind::Change: {
+      // It's measured with this from now on, before JavaScript knows of it.
+      auto string = inStyle(textInputProps(view).getEffectiveTextAttributes(1), text);
+      static_cast<const State&>(*view.state)
+          .updateState([string = std::move(string),
+                        eventCount = event.event_count](const State::Data& old) {
+            auto data = std::make_shared<State::Data>(old);
+            data->attributedStringBox = react::AttributedStringBox{string};
+            data->mostRecentEventCount = eventCount;
+            return data;
+          });
+      if (event.kind == TextInputEventKind::Change) {
+        emitter.onChange(metrics);
+      }
+      break;
+    }
+    case TextInputEventKind::Select:
+      emitter.onSelectionChange(metrics);
+      break;
+    case TextInputEventKind::Resize:
+      emitter.onContentSizeChange(metrics);
+      break;
+    case TextInputEventKind::Scroll:
+      emitter.onScroll(metrics);
+      break;
+    case TextInputEventKind::Key:
+      emitter.onKeyPress({.text = std::string(event.key), .eventCount = event.event_count});
+      break;
+    case TextInputEventKind::Submit:
+      emitter.onSubmitEditing(metrics);
+      break;
+    case TextInputEventKind::EndEditing:
+      emitter.onEndEditing(metrics);
+      break;
+  }
+}
+
+} // namespace host

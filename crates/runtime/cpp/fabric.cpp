@@ -1,6 +1,7 @@
 #include "fabric.h"
 
 #include <algorithm>
+#include <optional>
 
 #include <react/renderer/componentregistry/componentNameByReactViewName.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
@@ -15,6 +16,7 @@
 #include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
+#include "text_input.h"
 #include "view_data.h"
 
 namespace host {
@@ -46,6 +48,7 @@ const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
       react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<TextInputComponentDescriptor>(),
   };
   return components;
 }
@@ -230,6 +233,8 @@ void Fabric::takeTransaction(Transaction& transaction) {
       transaction.update(tag, toViewData(view->second));
       if (isImage(view->second)) {
         transaction.set_image(tag, toImage(view->second));
+      } else if (isTextInput(view->second)) {
+        transaction.set_text_input(tag, toTextInput(view->second));
       }
     }
   }
@@ -252,6 +257,7 @@ void Fabric::takeMutations(Transaction& transaction) {
   }
   // Applied once the content is there.
   std::vector<std::pair<react::Tag, react::Point>> offsets;
+  std::vector<react::Tag> focused;
   for (const auto& mutation : pulled->getMutations()) {
     const auto& oldView = mutation.oldChildShadowView;
     const auto& newView = mutation.newChildShadowView;
@@ -259,6 +265,9 @@ void Fabric::takeMutations(Transaction& transaction) {
       case react::ShadowViewMutation::Create:
         if (isScrollView(newView) && scrollViewProps(newView).contentOffset != react::Point{}) {
           offsets.emplace_back(newView.tag, scrollViewProps(newView).contentOffset);
+        }
+        if (isTextInput(newView) && textInputProps(newView).autoFocus) {
+          focused.push_back(newView.tag);
         }
         transaction.create(newView.tag);
         break;
@@ -291,6 +300,9 @@ void Fabric::takeMutations(Transaction& transaction) {
   }
   for (const auto& [tag, offset] : offsets) {
     transaction.scroll_to(tag, toOffset(offset));
+  }
+  for (auto tag : focused) {
+    transaction.focus(tag);
   }
   scheduler_.reportMount(kSurfaceId);
 }
@@ -350,6 +362,16 @@ void Fabric::schedulerDidDispatchCommand(
     command = [tag = view.tag](Transaction& transaction) { transaction.focus(tag); };
   } else if (name == "blur") {
     command = [tag = view.tag](Transaction& transaction) { transaction.blur(tag); };
+  } else if (name == "setTextAndSelection" && isTextInput(view)) {
+    auto eventCount = static_cast<int32_t>(arguments[0].asInt());
+    // It stays the same without one.
+    auto text = arguments[1].isString() ? std::optional(arguments[1].getString()) : std::nullopt;
+    auto start = static_cast<int32_t>(arguments[2].asInt());
+    auto end = static_cast<int32_t>(arguments[3].asInt());
+    command = [tag = view.tag, eventCount, text, start, end](Transaction& transaction) {
+      transaction.edit_text(
+          tag, eventCount, text.has_value(), rust::String::lossy(text.value_or("")), start, end);
+    };
   } else if (!isScrollView(view)) {
     return;
   } else if (name == "scrollTo") {
@@ -612,11 +634,19 @@ void Fabric::key(react::Tag tag, const KeyPress& key) {
   }
 }
 
+void Fabric::textInput(react::Tag tag, const TextInputEvent& event) {
+  if (auto view = views_.find(tag); view != views_.end() && isTextInput(view->second)) {
+    reportTextInput(view->second, event);
+  }
+}
+
 void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
   if (view.componentHandle == react::ParagraphShadowNode::Handle()) {
     setText(transaction, view);
   } else if (isImage(view)) {
     transaction.set_image(view.tag, toImage(view));
+  } else if (isTextInput(view)) {
+    transaction.set_text_input(view.tag, toTextInput(view));
   }
 }
 

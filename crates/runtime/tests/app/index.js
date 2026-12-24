@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
   useColorScheme,
   useWindowDimensions,
@@ -162,6 +163,26 @@ function Keys() {
     <View onKeyDown={log('outer down')} onKeyUp={log('outer up')}>
       <View focusable onKeyDown={log('down')} onKeyDownCapture={log('capture')} style={styles.button} />
     </View>
+  );
+}
+
+function Typing() {
+  const log = (name, describe) => ({nativeEvent}) => console.log(`${name} ${describe(nativeEvent)}`);
+  return (
+    <TextInput
+      ref={input => (global.input = input)}
+      autoFocus
+      multiline
+      maxLength={20}
+      placeholder="Name"
+      onContentSizeChange={log('size', ({contentSize: {width, height}}) => `${width} by ${height}`)}
+      onEndEditing={log('ended with', ({text}) => text)}
+      onKeyPress={log('key', ({key}) => key)}
+      onScroll={log('scrolled to', ({contentOffset}) => contentOffset.y)}
+      onSelectionChange={log('selected', ({selection}) => `${selection.start} to ${selection.end}`)}
+      onSubmitEditing={log('submitted', ({text}) => text)}
+      style={{padding: 5, fontSize: 20, color: '#0000ff'}}
+    />
   );
 }
 
@@ -402,6 +423,7 @@ AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('StyledText', () => StyledText);
 AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
+AppRegistry.registerComponent('Typing', () => Typing);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('Broken', () => () => {

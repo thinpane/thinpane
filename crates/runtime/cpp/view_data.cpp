@@ -11,6 +11,7 @@
 #include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
+#include "text_input.h"
 
 namespace host {
 
@@ -437,6 +438,8 @@ ImageSource toImageSource(const react::ImageSource& source) {
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::ViewProps&>(*shadowView.props);
   const auto& state = props.accessibilityState;
+  const auto isInput = isTextInput(shadowView);
+  const auto isReadOnly = isInput && !textInputProps(shadowView).editable;
   const auto borders = props.resolveBorderMetrics(shadowView.layoutMetrics);
   const auto& radii = borders.borderRadii;
   auto toRadius = [](const react::CornerRadii& radius) {
@@ -523,9 +526,11 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .right = props.hitSlop.right,
               .bottom = props.hitSlop.bottom,
           },
-      .cursor = toCursor(props.cursor),
+      .cursor = isInput && !isReadOnly && props.cursor == react::Cursor::Auto
+          ? Cursor::Text
+          : toCursor(props.cursor),
       // As on Android, disabled ones can't.
-      .focusable = props.focusable && !(state && state->disabled),
+      .focusable = props.focusable && !isReadOnly && !(state && state->disabled),
       .scrolling = toScrolling(shadowView),
   };
 }

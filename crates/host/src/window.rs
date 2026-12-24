@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use anyrender::WindowRenderer;
@@ -11,14 +12,16 @@ use network::Client;
 use runtime::{
     ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset, Runtime, WindowMetrics,
 };
-use text::FontFile;
+use text::{FontFile, Unit};
 use url::Url;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::EventLoopError,
-    event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    event::{
+        ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent,
+    },
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, NamedKey, PhysicalKey},
     platform::modifier_supplement::KeyEventExtModifierSupplement,
     window::{Window, WindowId},
@@ -26,13 +29,14 @@ use winit::{
 
 use crate::{
     App, appearance,
+    blink::Blink,
     delegate::{HostDelegate, Wake},
     development::DevServer,
     downloads::Progress,
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
-    keys,
+    keys::{self, Edit},
     shortcuts::{self, Press, Shortcuts},
     tree::{KeyScroll, ViewTree},
 };
@@ -100,6 +104,9 @@ struct OpenWindow {
     renderer: SkiaWindowRenderer,
     /// Whether nothing of the window can be seen, as far as the system tells.
     is_occluded: bool,
+    /// Whether it has the keyboard.
+    is_focused: bool,
+    blink: Blink,
     /// The app's choice, if it doesn't follow the system.
     color_scheme: Option<ColorScheme>,
     window: Arc<Window>,
@@ -136,6 +143,8 @@ impl Host<'_> {
             dragged: None,
             renderer,
             is_occluded: false,
+            is_focused: false,
+            blink: Blink::default(),
             color_scheme: None,
             window,
         }
@@ -150,6 +159,7 @@ impl Host<'_> {
             shortcut_keys,
             renderer,
             is_occluded,
+            is_focused,
             window,
             ..
         } = open;
@@ -170,6 +180,8 @@ impl Host<'_> {
             dragged: None,
             renderer,
             is_occluded,
+            is_focused,
+            blink: Blink::default(),
             color_scheme: None,
             window,
         };
@@ -252,7 +264,10 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
+        self.report_editing();
         self.report_focus();
+        let cursor = self.tree.cursor().filter(|_| self.is_focused);
+        self.tree.shows_cursor = self.blink.update(cursor, Instant::now());
         self.pointer.follow_views(&self.tree, &self.runtime);
         self.pointer.update_cursor(&self.window);
         let scale = self.window.scale_factor();
@@ -308,10 +323,28 @@ impl OpenWindow {
     }
 
     fn press_key(&mut self, event: &KeyEvent) {
-        if self.press_shortcut(event) {
+        let press = Press {
+            logical: &event.logical_key,
+            unmodified: &event.key_without_modifiers(),
+            physical: event.physical_key,
+            modifiers: self.pointer.modifiers(),
+        };
+        let edit = self
+            .tree
+            .focused_field()
+            .and_then(|_| Edit::from_key(&press, event.text.as_deref()));
+        if self.press_shortcut(event, &press, edit.is_some()) {
             return;
         }
         self.report_key(event);
+        if let Some(edit) = edit
+            && self.tree.edit_field(&edit, event.repeat)
+        {
+            self.report_editing();
+            self.report_focus();
+            self.window.request_redraw();
+            return;
+        }
         let Modifiers {
             ctrl,
             shift,
@@ -329,10 +362,13 @@ impl OpenWindow {
         match (key, focused) {
             (NamedKey::Tab, _) => {
                 self.tree.move_focus(shift);
+                self.report_editing();
                 self.report_focus();
                 self.window.request_redraw();
             }
-            (NamedKey::Enter | NamedKey::Space, Some(tag)) => {
+            (NamedKey::Enter | NamedKey::Space, Some(tag))
+                if self.tree.focused_field().is_none() =>
+            {
                 if !event.repeat {
                     self.runtime.press(tag);
                 }
@@ -354,18 +390,18 @@ impl OpenWindow {
     }
 
     /// Returns whether the key belongs to a shortcut, which then ran if it wasn't held
-    /// already.
-    fn press_shortcut(&mut self, event: &KeyEvent) -> bool {
+    /// already. While typing, keys without Ctrl and the like belong to the text.
+    fn press_shortcut(&mut self, event: &KeyEvent, press: &Press, is_typing: bool) -> bool {
         if event.repeat {
             return self.shortcut_keys.contains(&event.physical_key);
         }
-        let press = Press {
-            logical: &event.logical_key,
-            unmodified: &event.key_without_modifiers(),
-            physical: event.physical_key,
-            modifiers: self.pointer.modifiers(),
-        };
-        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), &press);
+        let Modifiers {
+            ctrl, alt, meta, ..
+        } = press.modifiers;
+        if is_typing && !ctrl && !alt && !meta {
+            return false;
+        }
+        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), press);
         if let Some(id) = shortcut {
             self.shortcut_keys.insert(event.physical_key);
             self.runtime.shortcut(id);
@@ -384,6 +420,43 @@ impl OpenWindow {
                 is_repeated: event.repeat,
             };
             self.runtime.key(tag, &key);
+        }
+    }
+
+    /// Has to come before the focus is reported, as a field ends with that.
+    fn report_editing(&mut self) {
+        for (tag, event) in self.tree.take_field_events() {
+            self.runtime.text_input(tag, &event);
+        }
+    }
+
+    /// Puts the focus and the text cursor where the main button was pressed.
+    fn press_text(&mut self) {
+        let pressed = self.pointer.pressed();
+        let before = self.tree.focused_field();
+        self.tree.focus_pressed(pressed.map(|target| target.tag));
+        if let (Some(target), Some(position)) = (pressed, self.pointer.position()) {
+            let unit = match self.pointer.clicks() % 3 {
+                1 => Unit::Character,
+                2 => Unit::Word,
+                _ => Unit::Paragraph,
+            };
+            let extend = self.pointer.modifiers().shift;
+            let was_focused = before == Some(target.tag);
+            self.tree
+                .press_field(target, position, unit, extend, was_focused);
+        }
+        self.report_editing();
+        self.report_focus();
+        self.window.request_redraw();
+    }
+
+    fn drag_text(&mut self) {
+        if let (Some(target), Some(position)) = (self.pointer.pressed(), self.pointer.position())
+            && self.tree.drag_field(target, position)
+        {
+            self.report_editing();
+            self.window.request_redraw();
         }
     }
 
@@ -542,6 +615,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     &open.runtime,
                 );
                 open.pointer.update_cursor(&open.window);
+                open.drag_text();
             }
             WindowEvent::CursorLeft { .. } => open.pointer.leave(&open.tree, &open.runtime),
             WindowEvent::ModifiersChanged(modifiers) => {
@@ -560,9 +634,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     ElementState::Pressed => {
                         open.pointer.press(button, &open.tree, &open.runtime);
                         if button == MouseButton::Left {
-                            open.tree.focus_pressed(open.pointer.pressed());
-                            open.report_focus();
-                            open.window.request_redraw();
+                            open.press_text();
                         }
                     }
                     ElementState::Released => {
@@ -587,9 +659,27 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.shortcut_keys.clear();
                 }
                 open.runtime.set_focused(is_focused);
+                open.is_focused = is_focused;
+                if open.tree.cursor().is_some() {
+                    open.window.request_redraw();
+                }
             }
             _ => {}
         }
+    }
+
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some(open)) = (cause, &self.open) {
+            open.window.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let next = self
+            .open
+            .as_ref()
+            .and_then(|open| open.blink.next(Instant::now()));
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {

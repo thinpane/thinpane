@@ -17,6 +17,7 @@ struct Offset;
 struct Requests;
 struct Sockets;
 struct TextContext;
+struct TextInputEvent;
 struct Touch;
 struct Transaction;
 struct WindowMetrics;
@@ -49,6 +50,7 @@ class Instance {
   void press(int32_t tag) const;
   void key(int32_t tag, const KeyPress& key) const;
   void shortcut(int32_t id) const;
+  void text_input(int32_t tag, const TextInputEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;

@@ -9,6 +9,7 @@ mod network;
 mod scroll;
 mod system;
 mod text;
+mod text_input;
 mod view;
 
 use std::{

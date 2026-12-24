@@ -6,7 +6,7 @@ mod requests;
 mod sockets;
 mod text;
 
-use std::sync::{Arc, Mutex};
+use std::{ops::Range, sync::Arc};
 
 use ::text::{FontFile, TextLayout};
 use cxx::UniquePtr;
@@ -15,7 +15,7 @@ use url::Url;
 
 use requests::Requests;
 use sockets::{Sockets, encode_base64};
-use text::{LayoutHandle, TextContext};
+use text::LayoutHandle;
 
 pub use blobs::Blobs;
 pub use ffi::{
@@ -23,8 +23,11 @@ pub use ffi::{
     CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame,
     Gradient, GradientDirection, HttpHeader, Image, ImageSource, JsError, KeyPress, Length,
     Modifiers, MouseAction, MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat,
-    ResizeMode, Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    ResizeMode, Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
+    TextInputEventKind, TextParagraph, TextRun, Touch, TouchPhase, Transform, ViewData,
+    WindowMetrics,
 };
+pub use text::TextContext;
 
 #[cxx::bridge(namespace = "host")]
 mod ffi {
@@ -363,6 +366,77 @@ mod ffi {
         PlusLighter,
     }
 
+    /// A `TextInput`. The colors are 0xAARRGGBB, or zero for the default.
+    #[derive(Debug, Clone, PartialEq)]
+    struct TextInput {
+        /// What the app last said its text is.
+        text: String,
+        /// The text it was measured with.
+        measured_text: String,
+        /// How many of the user's changes the app knew of.
+        event_count: i32,
+        /// Where the text goes, relative to the view.
+        area: Frame,
+        /// How many physical pixels a logical one is.
+        scale: f32,
+        /// How text looks in it.
+        style: TextRun,
+        paragraph: TextParagraph,
+        placeholder: String,
+        placeholder_color: u32,
+        cursor_color: u32,
+        selection_color: u32,
+        /// How much can be typed, counted like JavaScript does.
+        max_length: usize,
+        multiline: bool,
+        /// Whether its characters aren't shown.
+        secret: bool,
+        hides_cursor: bool,
+        selects_on_focus: bool,
+        submit_behavior: SubmitBehavior,
+    }
+
+    /// What Enter does.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum SubmitBehavior {
+        NewLine,
+        Submit,
+        SubmitAndBlur,
+    }
+
+    /// What the user did in a `TextInput`, and how that left it.
+    #[derive(Debug, Clone, PartialEq)]
+    struct TextInputEvent {
+        kind: TextInputEventKind,
+        /// What was typed, `\n`, or nothing for Backspace.
+        key: String,
+        text: String,
+        /// Counted like JavaScript does.
+        selection_start: i32,
+        selection_end: i32,
+        /// How many times the user has changed the text.
+        event_count: i32,
+        content_width: f32,
+        content_height: f32,
+        scroll: Offset,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum TextInputEventKind {
+        /// The app isn't told, but the text is measured again.
+        Measure,
+        Change,
+        Select,
+        /// The text got larger or smaller.
+        Resize,
+        Scroll,
+        /// Comes before what it changes.
+        Key,
+        Submit,
+        /// It lost the focus.
+        EndEditing,
+    }
+
     /// What an `Image` shows.
     #[derive(Debug, Clone, PartialEq)]
     struct Image {
@@ -604,7 +678,7 @@ mod ffi {
         height: f32,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     struct TextParagraph {
         alignment: TextAlignment,
         /// Zero for no limit.
@@ -631,28 +705,28 @@ mod ffi {
         scale: f32,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum TextAlignmentVertical {
         Top,
         Center,
         Bottom,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum WritingDirection {
         Auto,
         LeftToRight,
         RightToLeft,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum LineBreak {
         Strict,
         Normal,
         Loose,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum EllipsizeMode {
         Tail,
         Head,
@@ -660,7 +734,7 @@ mod ffi {
         Clip,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum TextAlignment {
         Start,
         End,
@@ -818,6 +892,16 @@ mod ffi {
         fn blur(self: &mut Transaction, tag: i32);
         fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
+        fn set_text_input(self: &mut Transaction, tag: i32, input: TextInput);
+        fn edit_text(
+            self: &mut Transaction,
+            tag: i32,
+            event_count: i32,
+            has_text: bool,
+            text: String,
+            start: i32,
+            end: i32,
+        );
 
         type TextContext;
         fn layout(
@@ -864,6 +948,7 @@ mod ffi {
         fn press(&self, tag: i32);
         fn key(&self, tag: i32, key: &KeyPress);
         fn shortcut(&self, id: i32);
+        fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
@@ -1049,6 +1134,13 @@ pub enum MountOperation {
         tag: i32,
         image: Image,
     },
+    /// Follows `Insert` and `Update` for a `TextInput`.
+    SetTextInput {
+        tag: i32,
+        input: Box<TextInput>,
+        /// To lay out its text with.
+        context: TextContext,
+    },
     /// Scrolls a view that the app can have deleted meanwhile. This and those
     /// below come last in a transaction.
     ScrollTo {
@@ -1067,22 +1159,33 @@ pub enum MountOperation {
     Blur {
         tag: i32,
     },
+    /// Changes what's in a `TextInput`, unless the user did meanwhile.
+    EditText {
+        tag: i32,
+        /// How many of the user's changes the app knew of.
+        event_count: i32,
+        text: Option<String>,
+        /// Counted like JavaScript does.
+        selection: Option<Range<usize>>,
+    },
 }
 
-#[derive(Default)]
-struct Transaction(Vec<MountOperation>);
+struct Transaction {
+    operations: Vec<MountOperation>,
+    text: TextContext,
+}
 
 impl Transaction {
     fn create(&mut self, tag: i32) {
-        self.0.push(MountOperation::Create { tag });
+        self.operations.push(MountOperation::Create { tag });
     }
 
     fn delete_view(&mut self, tag: i32) {
-        self.0.push(MountOperation::Delete { tag });
+        self.operations.push(MountOperation::Delete { tag });
     }
 
     fn insert(&mut self, tag: i32, parent: i32, index: i32, view: ViewData) {
-        self.0.push(MountOperation::Insert {
+        self.operations.push(MountOperation::Insert {
             tag,
             parent,
             index: child_index(index),
@@ -1091,7 +1194,7 @@ impl Transaction {
     }
 
     fn remove(&mut self, tag: i32, parent: i32, index: i32) {
-        self.0.push(MountOperation::Remove {
+        self.operations.push(MountOperation::Remove {
             tag,
             parent,
             index: child_index(index),
@@ -1099,27 +1202,28 @@ impl Transaction {
     }
 
     fn update(&mut self, tag: i32, view: ViewData) {
-        self.0.push(MountOperation::Update { tag, view });
+        self.operations.push(MountOperation::Update { tag, view });
     }
 
     fn scroll_to(&mut self, tag: i32, offset: Offset) {
-        self.0.push(MountOperation::ScrollTo { tag, offset });
+        self.operations
+            .push(MountOperation::ScrollTo { tag, offset });
     }
 
     fn scroll_to_end(&mut self, tag: i32) {
-        self.0.push(MountOperation::ScrollToEnd { tag });
+        self.operations.push(MountOperation::ScrollToEnd { tag });
     }
 
     fn focus(&mut self, tag: i32) {
-        self.0.push(MountOperation::Focus { tag });
+        self.operations.push(MountOperation::Focus { tag });
     }
 
     fn blur(&mut self, tag: i32) {
-        self.0.push(MountOperation::Blur { tag });
+        self.operations.push(MountOperation::Blur { tag });
     }
 
     fn set_text(&mut self, tag: i32, x: f32, y: f32, layout: &LayoutHandle) {
-        self.0.push(MountOperation::SetText {
+        self.operations.push(MountOperation::SetText {
             tag,
             x,
             y,
@@ -1128,7 +1232,38 @@ impl Transaction {
     }
 
     fn set_image(&mut self, tag: i32, image: Image) {
-        self.0.push(MountOperation::SetImage { tag, image });
+        self.operations
+            .push(MountOperation::SetImage { tag, image });
+    }
+
+    fn set_text_input(&mut self, tag: i32, input: TextInput) {
+        self.operations.push(MountOperation::SetTextInput {
+            tag,
+            input: Box::new(input),
+            context: self.text.clone(),
+        });
+    }
+
+    fn edit_text(
+        &mut self,
+        tag: i32,
+        event_count: i32,
+        has_text: bool,
+        text: String,
+        start: i32,
+        end: i32,
+    ) {
+        // React Native has negative numbers for no selection.
+        let selection = usize::try_from(start).ok().map(|start| {
+            let end = usize::try_from(end).unwrap_or(start);
+            start..end.max(start)
+        });
+        self.operations.push(MountOperation::EditText {
+            tag,
+            event_count,
+            text: has_text.then_some(text),
+            selection,
+        });
     }
 }
 
@@ -1220,6 +1355,7 @@ impl Events {
 pub struct Runtime {
     instance: UniquePtr<ffi::Instance>,
     blobs: Blobs,
+    text: TextContext,
 }
 
 impl Runtime {
@@ -1233,16 +1369,21 @@ impl Runtime {
         color_scheme: ColorScheme,
     ) -> Self {
         let blobs = Blobs::default();
+        let text = TextContext::new(fonts);
         let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
             Box::new(Requests::new(client.clone())),
             Box::new(Sockets::new(client)),
             Box::new(blobs.clone()),
-            Box::new(TextContext(Mutex::new(::text::TextContext::new(fonts)))),
+            Box::new(text.clone()),
             &metrics,
             color_scheme,
         );
-        Self { instance, blobs }
+        Self {
+            instance,
+            blobs,
+            text,
+        }
     }
 
     /// The data of the app's blobs.
@@ -1292,9 +1433,17 @@ impl Runtime {
     /// Takes what changed in the tree of views since the last call, to apply all
     /// at once and in order.
     pub fn take_transaction(&self) -> Vec<MountOperation> {
-        let mut transaction = Transaction::default();
+        let mut transaction = Transaction {
+            operations: Vec::new(),
+            text: self.text.clone(),
+        };
         self.instance.take_transaction(&mut transaction);
-        transaction.0
+        transaction.operations
+    }
+
+    /// Tells the app what the user did in a `TextInput`.
+    pub fn text_input(&self, tag: i32, event: &TextInputEvent) {
+        self.instance.text_input(tag, event);
     }
 
     /// Tells the app about a touch. There can be one at a time, and only views

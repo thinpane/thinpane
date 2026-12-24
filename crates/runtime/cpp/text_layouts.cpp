@@ -123,28 +123,6 @@ LineBreak toLineBreak(react::LineBreak lineBreak) {
 // The same as on iOS and Android.
 constexpr float MIN_FONT_SIZE = 4;
 
-TextParagraph toParagraph(
-    const react::AttributedString& text, const react::ParagraphAttributes& paragraph) {
-  // A paragraph has a single style for these.
-  auto direction = text.isEmpty()
-      ? std::nullopt
-      : text.getFragments().front().textAttributes.baseWritingDirection;
-  auto hasMinimumSize = !std::isnan(paragraph.minimumFontSize);
-  auto hasMinimumScale = !hasMinimumSize && !std::isnan(paragraph.minimumFontScale);
-  return {
-      .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
-      .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
-      .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
-      .vertical_alignment = toVerticalAlignment(
-          paragraph.textAlignVertical.value_or(react::TextAlignmentVertical::Auto)),
-      .direction = toDirection(direction.value_or(react::WritingDirection::Natural)),
-      .line_break = toLineBreak(paragraph.lineBreak),
-      .fits = paragraph.adjustsFontSizeToFit,
-      .min_font_size = hasMinimumSize ? paragraph.minimumFontSize : MIN_FONT_SIZE,
-      .min_font_scale = hasMinimumScale ? paragraph.minimumFontScale : 0,
-  };
-}
-
 TextTransform toTransform(react::TextTransform transform) {
   switch (transform) {
     case react::TextTransform::None:
@@ -200,7 +178,9 @@ std::string toFontFeatures(react::FontVariant variant) {
 // The same as on Android.
 constexpr uint32_t DEFAULT_SHADOW_COLOR = 0x55000000;
 
-TextRun toRun(const react::AttributedString::Fragment& fragment) {
+} // namespace
+
+TextRun toTextRun(const react::AttributedString::Fragment& fragment) {
   const auto& attributes = fragment.textAttributes;
   auto orZero = [](float value) { return std::isnan(value) ? 0 : value; };
   auto toColor = [](const react::SharedColor& color) { return static_cast<uint32_t>(*color); };
@@ -241,7 +221,27 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
   };
 }
 
-} // namespace
+TextParagraph toTextParagraph(
+    const react::AttributedString& text, const react::ParagraphAttributes& paragraph) {
+  // A paragraph has a single style for these.
+  auto direction = text.isEmpty()
+      ? std::nullopt
+      : text.getFragments().front().textAttributes.baseWritingDirection;
+  auto hasMinimumSize = !std::isnan(paragraph.minimumFontSize);
+  auto hasMinimumScale = !hasMinimumSize && !std::isnan(paragraph.minimumFontScale);
+  return {
+      .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
+      .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
+      .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
+      .vertical_alignment = toVerticalAlignment(
+          paragraph.textAlignVertical.value_or(react::TextAlignmentVertical::Auto)),
+      .direction = toDirection(direction.value_or(react::WritingDirection::Natural)),
+      .line_break = toLineBreak(paragraph.lineBreak),
+      .fits = paragraph.adjustsFontSizeToFit,
+      .min_font_size = hasMinimumSize ? paragraph.minimumFontSize : MIN_FONT_SIZE,
+      .min_font_scale = hasMinimumScale ? paragraph.minimumFontScale : 0,
+  };
+}
 
 TextLayouts::TextLayouts(rust::Box<TextContext> context)
     : TextLayoutManager(nullptr), context_(std::move(context)) {}
@@ -315,11 +315,11 @@ TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) 
     const auto& [minimum, maximum, _] = key.layoutConstraints;
     std::vector<TextRun> runs;
     for (const auto& fragment : text.getFragments()) {
-      runs.push_back(toRun(fragment));
+      runs.push_back(toTextRun(fragment));
     }
     return std::make_shared<const rust::Box<TextLayout>>(context_->layout(
         rust::Slice<const TextRun>(runs),
-        toParagraph(text, key.paragraphAttributes),
+        toTextParagraph(text, key.paragraphAttributes),
         TextBounds{
             .min_width = minimum.width,
             .max_width = maximum.width,

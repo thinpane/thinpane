@@ -1,6 +1,7 @@
 //! Shows a React Native app in a window.
 
 mod appearance;
+mod blink;
 mod boxes;
 mod delegate;
 mod development;
@@ -13,6 +14,7 @@ mod input;
 mod keys;
 mod links;
 mod shortcuts;
+mod text_input;
 mod tree;
 mod window;
 mod workers;

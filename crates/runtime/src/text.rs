@@ -1,13 +1,14 @@
 //! Text layout, as React Native's C++ sees it.
 
 use std::{
+    fmt,
     num::NonZeroUsize,
     sync::{Arc, Mutex},
 };
 
 use ::text::{
-    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, LineBreak, LineStyle, Paragraph, Run,
-    Shadow, Style, TextLayout, Transform, VerticalAlignment,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, LineBreak, LineStyle,
+    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment,
 };
 use peniko::{
     Color,
@@ -19,13 +20,51 @@ use crate::ffi::{
     TextLine, TextParagraph, TextRun, TextTransform, TextView, WritingDirection,
 };
 
-/// React Native measures text on any thread.
-pub struct TextContext(pub Mutex<::text::TextContext>);
+/// The fonts that text is laid out with. React Native does that on any thread.
+#[derive(Clone)]
+pub struct TextContext(Arc<Mutex<::text::TextContext>>);
+
+impl fmt::Debug for TextContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextContext").finish_non_exhaustive()
+    }
+}
 
 pub struct LayoutHandle(pub Arc<TextLayout>);
 
 impl TextContext {
-    pub fn layout(
+    pub(crate) fn new(fonts: &[FontFile]) -> Self {
+        Self(Arc::new(Mutex::new(::text::TextContext::new(fonts))))
+    }
+
+    /// Lays out what's in a `TextInput`. All of it is there to be edited, in lines that
+    /// are as long as the bounds allow.
+    pub fn layout_input(
+        &self,
+        text: &str,
+        style: &TextRun,
+        paragraph: &TextParagraph,
+        bounds: Bounds,
+    ) -> TextLayout {
+        let run = Run {
+            text,
+            style: Style {
+                // It would have other letters than what was typed.
+                transform: Transform::None,
+                ..to_run(style).style
+            },
+            view: None,
+        };
+        let paragraph = Paragraph {
+            max_lines: None,
+            min_scale: 1.0,
+            keeps_empty_line: true,
+            ..to_paragraph(paragraph, 1.0)
+        };
+        self.0.lock().unwrap().layout(&[run], paragraph, bounds)
+    }
+
+    pub(crate) fn layout(
         &self,
         runs: &[TextRun],
         paragraph: TextParagraph,
@@ -41,41 +80,7 @@ impl TextContext {
             1.0
         };
         let runs: Vec<_> = runs.iter().map(to_run).collect();
-        let alignment = match paragraph.alignment {
-            TextAlignment::End => Alignment::End,
-            TextAlignment::Left => Alignment::Left,
-            TextAlignment::Center => Alignment::Center,
-            TextAlignment::Right => Alignment::Right,
-            TextAlignment::Justified => Alignment::Justify,
-            _ => Alignment::Start,
-        };
-        let ellipsize = match paragraph.ellipsize_mode {
-            EllipsizeMode::Head => Ellipsize::Head,
-            EllipsizeMode::Middle => Ellipsize::Middle,
-            EllipsizeMode::Clip => Ellipsize::Clip,
-            _ => Ellipsize::Tail,
-        };
-        let paragraph = Paragraph {
-            alignment,
-            vertical_alignment: match paragraph.vertical_alignment {
-                TextAlignmentVertical::Center => VerticalAlignment::Center,
-                TextAlignmentVertical::Bottom => VerticalAlignment::Bottom,
-                _ => VerticalAlignment::Top,
-            },
-            direction: match paragraph.direction {
-                WritingDirection::LeftToRight => BaseDirection::Ltr,
-                WritingDirection::RightToLeft => BaseDirection::Rtl,
-                _ => BaseDirection::Auto,
-            },
-            line_break: match paragraph.line_break {
-                ffi::LineBreak::Normal => LineBreak::Normal,
-                ffi::LineBreak::Loose => LineBreak::Loose,
-                _ => LineBreak::Strict,
-            },
-            max_lines: NonZeroUsize::new(paragraph.max_lines),
-            ellipsize,
-            min_scale,
-        };
+        let paragraph = to_paragraph(&paragraph, min_scale);
         let bounds = Bounds {
             min_width: bounds.min_width,
             max_width: bounds.max_width,
@@ -130,6 +135,43 @@ impl LayoutHandle {
     pub fn run_at(&self, x: f32, y: f32) -> isize {
         let run = self.0.run_at(Point::new(x.into(), y.into()));
         run.map_or(-1, |run| run as isize)
+    }
+}
+
+fn to_paragraph(paragraph: &TextParagraph, min_scale: f32) -> Paragraph {
+    Paragraph {
+        alignment: match paragraph.alignment {
+            TextAlignment::End => Alignment::End,
+            TextAlignment::Left => Alignment::Left,
+            TextAlignment::Center => Alignment::Center,
+            TextAlignment::Right => Alignment::Right,
+            TextAlignment::Justified => Alignment::Justify,
+            _ => Alignment::Start,
+        },
+        vertical_alignment: match paragraph.vertical_alignment {
+            TextAlignmentVertical::Center => VerticalAlignment::Center,
+            TextAlignmentVertical::Bottom => VerticalAlignment::Bottom,
+            _ => VerticalAlignment::Top,
+        },
+        direction: match paragraph.direction {
+            WritingDirection::LeftToRight => BaseDirection::Ltr,
+            WritingDirection::RightToLeft => BaseDirection::Rtl,
+            _ => BaseDirection::Auto,
+        },
+        line_break: match paragraph.line_break {
+            ffi::LineBreak::Normal => LineBreak::Normal,
+            ffi::LineBreak::Loose => LineBreak::Loose,
+            _ => LineBreak::Strict,
+        },
+        max_lines: NonZeroUsize::new(paragraph.max_lines),
+        ellipsize: match paragraph.ellipsize_mode {
+            EllipsizeMode::Head => Ellipsize::Head,
+            EllipsizeMode::Middle => Ellipsize::Middle,
+            EllipsizeMode::Clip => Ellipsize::Clip,
+            _ => Ellipsize::Tail,
+        },
+        min_scale,
+        keeps_empty_line: false,
     }
 }
 

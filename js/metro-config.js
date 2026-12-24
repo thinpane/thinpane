@@ -15,7 +15,6 @@ const INTERNALS = /^#react-native\//;
 const SPECS = 'src/private/specs_DEPRECATED/modules';
 const overrides = {
   'Libraries/Alert/Alert.js': path.join(OVERRIDES, 'Alert.js'),
-  'Libraries/Components/TextInput/TextInput.js': path.join(OVERRIDES, 'TextInput.js'),
   // The one that says it only works on Android.
   'Libraries/Components/ToastAndroid/ToastAndroid.android.js':
     'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',

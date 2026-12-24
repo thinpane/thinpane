@@ -32,6 +32,7 @@ struct MouseEvent;
 struct Offset;
 struct TextContext;
 struct Touch;
+struct TextInputEvent;
 struct Transaction;
 struct WindowMetrics;
 
@@ -54,6 +55,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
   void key(facebook::react::Tag tag, const KeyPress& key);
+  void textInput(facebook::react::Tag tag, const TextInputEvent& event);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);

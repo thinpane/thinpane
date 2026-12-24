@@ -1,0 +1,346 @@
+//! Checks how text is edited.
+
+use kurbo::{Point, Rect};
+use text::{Bounds, Deletion, Editor, Motion, Paragraph, Run, Style, TextContext, Unit};
+
+/// Lines are 20 tall.
+struct Field {
+    editor: Editor,
+    context: TextContext,
+    width: f32,
+}
+
+impl Field {
+    /// The cursor is at the `|`, and between two of them is what's selected.
+    fn new(marked: &str) -> Self {
+        Self::with_width(marked, f32::INFINITY)
+    }
+
+    fn with_width(marked: &str, width: f32) -> Self {
+        let start = marked.find('|').expect("it has a cursor");
+        let end = marked.rfind('|').unwrap().saturating_sub(1).max(start);
+        let mut field = Self {
+            editor: Editor::new(marked.replace('|', ""), false),
+            context: TextContext::default(),
+            width,
+        };
+        let text = field.editor.text();
+        let count = |end: usize| text[..end].encode_utf16().count();
+        let range = count(start)..count(end);
+        field.editor.select_in_utf16(range);
+        field.lay_out();
+        field
+    }
+
+    fn lay_out(&mut self) {
+        let style = Style {
+            line_height: Some(20.0),
+            ..Style::default()
+        };
+        let text = self.editor.shown_text().into_owned();
+        let layout = self.context.layout(
+            &[Run::text(&text, style)],
+            Paragraph {
+                keeps_empty_line: true,
+                ..Paragraph::default()
+            },
+            Bounds {
+                min_width: 0.0,
+                max_width: self.width,
+                min_height: 0.0,
+                max_height: f32::INFINITY,
+                scale: 1.0,
+            },
+        );
+        self.editor.set_layout(layout);
+    }
+
+    fn marked(&self) -> String {
+        let selection = self.editor.selection();
+        let mut marked = self.editor.text().to_owned();
+        marked.insert(selection.end, '|');
+        if !selection.is_empty() {
+            marked.insert(selection.start, '|');
+        }
+        marked
+    }
+
+    fn insert(&mut self, text: &str) -> String {
+        self.editor.insert(text);
+        self.lay_out();
+        self.marked()
+    }
+
+    fn delete(&mut self, deletion: Deletion) -> String {
+        self.editor.delete(deletion);
+        self.lay_out();
+        self.marked()
+    }
+
+    fn move_by(&mut self, motion: Motion) -> String {
+        self.editor.move_by(motion, false);
+        self.marked()
+    }
+
+    fn select_by(&mut self, motion: Motion) -> String {
+        self.editor.move_by(motion, true);
+        self.marked()
+    }
+
+    /// Right before a character.
+    fn point(&mut self, index: usize) -> Point {
+        let selection = self.editor.selection_in_utf16();
+        self.editor.select_in_utf16(index..index);
+        let point = self.editor.cursor_rect().center() + (0.1, 0.0);
+        self.editor.select_in_utf16(selection);
+        point
+    }
+}
+
+fn moved(marked: &str, motion: Motion) -> String {
+    Field::new(marked).move_by(motion)
+}
+
+fn deleted(marked: &str, deletion: Deletion) -> String {
+    Field::new(marked).delete(deletion)
+}
+
+#[test]
+fn types() {
+    let mut field = Field::new("|");
+    assert_eq!(field.insert("a"), "a|");
+    assert_eq!(field.insert("é👋"), "aé👋|");
+    assert_eq!(field.insert("\n"), "aé👋\n|");
+    assert_eq!(field.insert("b"), "aé👋\nb|");
+    assert_eq!(Field::new("a|bc|d").insert("x"), "ax|d");
+}
+
+#[test]
+fn deletes() {
+    use Deletion::{Backward, Forward, WordBackward, WordForward};
+    assert_eq!(deleted("ab|c", Backward), "a|c");
+    assert_eq!(deleted("ab|c", Forward), "ab|");
+    assert_eq!(deleted("|ab", Backward), "|ab");
+    assert_eq!(deleted("ab|", Forward), "ab|");
+    for deletion in [Backward, Forward, WordBackward, WordForward] {
+        assert_eq!(deleted("a|bc|d", deletion), "a|d");
+        assert_eq!(deleted("|", deletion), "|");
+    }
+    assert_eq!(deleted("one two|", WordBackward), "one |");
+    assert_eq!(deleted("one |two", WordBackward), "|two");
+    assert_eq!(deleted("on|e two", WordForward), "on|two");
+    assert_eq!(deleted("one |two", WordForward), "one |");
+}
+
+#[test]
+fn keeps_characters_whole() {
+    use Deletion::{Backward, Forward};
+    // A family, a flag, and a skin tone.
+    for emoji in ["👨‍👩‍👧", "🇮🇹", "👋🏽"] {
+        assert_eq!(deleted(&format!("a{emoji}|b"), Backward), "a|b");
+        assert_eq!(deleted(&format!("a|{emoji}b"), Forward), "a|b");
+        let marked = format!("a{emoji}|b");
+        assert_eq!(moved(&marked, Motion::Left), format!("a|{emoji}b"));
+    }
+    // An accent of its own goes first, but the cursor can't be before it.
+    assert_eq!(deleted("e\u{301}|", Backward), "e|");
+    assert_eq!(deleted("|e\u{301}", Forward), "|");
+    assert_eq!(moved("e\u{301}|", Motion::Left), "|e\u{301}");
+}
+
+#[test]
+fn moves_the_cursor() {
+    assert_eq!(moved("ab|c", Motion::Left), "a|bc");
+    assert_eq!(moved("ab|c", Motion::Right), "abc|");
+    assert_eq!(moved("|a", Motion::Left), "|a");
+    assert_eq!(moved("a|", Motion::Right), "a|");
+    assert_eq!(moved("a\n|b", Motion::Left), "a|\nb");
+    assert_eq!(moved("a|\nb", Motion::Right), "a\n|b");
+    assert_eq!(moved("one two|", Motion::WordLeft), "one |two");
+    assert_eq!(moved("|one two", Motion::WordRight), "one| two");
+    assert_eq!(moved("one\nt|wo\nsix", Motion::LineStart), "one\n|two\nsix");
+    assert_eq!(moved("one\nt|wo\nsix", Motion::LineEnd), "one\ntwo|\nsix");
+    assert_eq!(moved("one\nt|wo", Motion::Start), "|one\ntwo");
+    assert_eq!(moved("o|ne\ntwo", Motion::End), "one\ntwo|");
+    // From a selection it goes to its side.
+    assert_eq!(moved("a|bc|d", Motion::Left), "a|bcd");
+    assert_eq!(moved("a|bc|d", Motion::Right), "abc|d");
+}
+
+#[test]
+fn moves_through_lines() {
+    let mut field = Field::new("iiii\ni\niiii|\n");
+    // It comes back to its column after the shorter line.
+    assert_eq!(field.move_by(Motion::Up), "iiii\ni|\niiii\n");
+    assert_eq!(field.move_by(Motion::Up), "iiii|\ni\niiii\n");
+    assert_eq!(field.move_by(Motion::Up), "|iiii\ni\niiii\n");
+    assert_eq!(field.move_by(Motion::Down), "iiii\ni|\niiii\n");
+    assert_eq!(field.move_by(Motion::PageDown(40.0)), "iiii\ni\niiii\n|");
+    assert_eq!(field.move_by(Motion::PageUp(40.0)), "iiii\ni|\niiii\n");
+    // Even if a page is smaller than a line.
+    assert_eq!(field.move_by(Motion::PageDown(1.0)), "iiii\ni\niiii|\n");
+    assert_eq!(field.move_by(Motion::PageUp(100.0)), "iiii|\ni\niiii\n");
+    assert_eq!(field.move_by(Motion::PageDown(1000.0)), "iiii\ni\niiii\n|");
+}
+
+#[test]
+fn selects_with_the_keyboard() {
+    let mut field = Field::new("one two|");
+    assert_eq!(field.select_by(Motion::Left), "one tw|o|");
+    assert_eq!(field.select_by(Motion::WordLeft), "one |two|");
+    assert_eq!(field.select_by(Motion::Start), "|one two|");
+    assert_eq!(field.select_by(Motion::Right), "o|ne two|");
+    assert_eq!(field.select_by(Motion::End), "one two|");
+    field.editor.select_all();
+    assert_eq!(field.marked(), "|one two|");
+}
+
+#[test]
+fn selects_with_the_mouse() {
+    let mut field = Field::new("|one two six\nten");
+    let points: Vec<_> = (0..=15).map(|index| field.point(index)).collect();
+    let editor = &mut field.editor;
+    editor.press(points[5], Unit::Character);
+    assert_eq!(editor.selection(), 5..5);
+    editor.drag(points[1]);
+    assert_eq!(editor.selection(), 1..5);
+    editor.press_extending(points[7]);
+    assert_eq!(editor.selection(), 5..7);
+
+    editor.press(points[5], Unit::Word);
+    assert_eq!(editor.selection(), 4..7);
+    editor.drag(points[1]);
+    assert_eq!(editor.selection(), 0..7);
+    editor.drag(points[9]);
+    assert_eq!(editor.selection(), 4..11);
+
+    editor.press(points[5], Unit::Paragraph);
+    assert_eq!(editor.selection(), 0..11);
+    editor.drag(points[13]);
+    assert_eq!(editor.selection(), 0..15);
+
+    // Outside, it's the closest.
+    editor.press(Point::new(-50.0, -50.0), Unit::Character);
+    assert_eq!(editor.selection(), 0..0);
+    editor.drag(Point::new(500.0, 500.0));
+    assert_eq!(editor.selection(), 0..15);
+}
+
+#[test]
+fn says_where_the_cursor_is() {
+    let y = |marked| {
+        let Rect { x0, y0, y1, .. } = Field::new(marked).editor.cursor_rect();
+        (x0 == 0.0, f64::midpoint(y0, y1))
+    };
+    assert_eq!(y("|"), (true, 10.0));
+    assert_eq!(y("|a"), (true, 10.0));
+    assert_eq!(y("a|"), (false, 10.0));
+    assert_eq!(y("a|\n"), (false, 10.0));
+    assert_eq!(y("a\n|"), (true, 30.0));
+    assert_eq!(y("a\n\n|b"), (true, 50.0));
+    assert_eq!(Field::new("|").editor.layout().height(), 20.0);
+    assert_eq!(Field::new("a\n|").editor.layout().height(), 40.0);
+}
+
+#[test]
+fn wrapped_lines_have_two_ends() {
+    let mut field = Field::with_width("one two|", 40.0);
+    assert_eq!(field.editor.layout().line_count(), 2);
+    let y = |field: &Field| field.editor.cursor_rect().center().y;
+    assert_eq!(
+        (field.move_by(Motion::LineStart), y(&field)),
+        ("one |two".into(), 30.0)
+    );
+    field.move_by(Motion::Up);
+    assert_eq!(
+        (field.move_by(Motion::LineEnd), y(&field)),
+        ("one |two".into(), 10.0)
+    );
+}
+
+#[test]
+fn covers_what_is_selected() {
+    let rects = |marked| Field::new(marked).editor.selection_rects();
+    assert_eq!(rects("a|b"), []);
+    let [first, second, third] = rects("a|b\nc\nd|e")[..] else {
+        panic!("expected three areas");
+    };
+    assert!(first.x0 > 0.0 && first.y0 < 20.0);
+    assert!(second.x0 == 0.0 && (20.0..40.0).contains(&second.center().y));
+    assert!(third.x0 == 0.0 && (40.0..60.0).contains(&third.center().y));
+}
+
+#[test]
+fn edits_right_to_left_text() {
+    // Its start is on the right.
+    assert_eq!(moved("|שלום", Motion::Left), "ש|לום");
+    assert_eq!(moved("ש|לום", Motion::Right), "|שלום");
+    assert_eq!(moved("ש|לו|ם", Motion::Left), "שלו|ם");
+    assert_eq!(deleted("של|ום", Deletion::Backward), "ש|ום");
+}
+
+#[test]
+fn edits_paragraphs_in_both_directions() {
+    // Each is laid out on its own.
+    let text = "ab\nשל\ncd";
+    let mut field = Field::new(&format!("|{text}"));
+    let mut seen = Vec::new();
+    loop {
+        seen.push(field.editor.selection().start);
+        let before = field.marked();
+        if field.move_by(Motion::Down) == before {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 4, "{seen:?}");
+
+    assert_eq!(moved("ab|\nשל\ncd", Motion::Right), "ab\n|של\ncd");
+    assert_eq!(moved("ab\n|של\ncd", Motion::Right), "ab|\nשל\ncd");
+    assert_eq!(moved("ab\nשל|\ncd", Motion::Left), "ab\nשל\n|cd");
+    assert_eq!(moved("ab\nשל\n|cd", Motion::Left), "ab\nשל|\ncd");
+    assert_eq!(deleted("ab\n|של\ncd", Deletion::Backward), "ab|של\ncd");
+    assert_eq!(deleted("ab\nשל|\ncd", Deletion::Forward), "ab\nשל|cd");
+    assert_eq!(deleted("ab\n|של\ncd", Deletion::WordBackward), "ab|של\ncd");
+    assert_eq!(Field::new("a|b\nשל\nc|d").editor.selection_rects().len(), 3);
+    let all = Field::new("|ab\nשל\ncd|");
+    assert_eq!(all.editor.selection(), 0..text.len());
+}
+
+#[test]
+fn keeps_the_cursor_when_the_app_changes_the_text() {
+    let changed = |marked: &str, text: &str| {
+        let mut field = Field::new(marked);
+        field.editor.set_text(text.to_owned());
+        field.lay_out();
+        field.marked()
+    };
+    assert_eq!(changed("abc|", "ABC"), "ABC|");
+    assert_eq!(changed("ab|c", "abc"), "ab|c");
+    assert_eq!(changed("1234|", "1,234"), "1,234|");
+    assert_eq!(changed("a|bc", "abcd"), "a|bcd");
+    assert_eq!(changed("abc|", ""), "|");
+    assert_eq!(changed("aé|", "aè"), "aè|");
+}
+
+#[test]
+fn hides_secrets() {
+    let mut field = Field::new("|a👋🏽b");
+    field.editor.set_secret(true);
+    field.lay_out();
+    assert_eq!(field.editor.layout().text(), "•••");
+    assert_eq!(field.move_by(Motion::Right), "a|👋🏽b");
+    assert_eq!(field.move_by(Motion::Right), "a👋🏽|b");
+    assert_eq!(field.delete(Deletion::Backward), "a|b");
+    assert_eq!(field.insert("c"), "ac|b");
+    assert_eq!(field.editor.layout().text(), "•••");
+}
+
+#[test]
+fn counts_like_javascript() {
+    let mut field = Field::new("a👋|b|");
+    assert_eq!(field.editor.selection_in_utf16(), 3..4);
+    field.editor.select_in_utf16(1..3);
+    assert_eq!(field.marked(), "a|👋|b");
+    field.editor.select_in_utf16(1..100);
+    assert_eq!(field.marked(), "a|👋b|");
+}

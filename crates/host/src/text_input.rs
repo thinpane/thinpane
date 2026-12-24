@@ -1,0 +1,558 @@
+//! What a `TextInput` does with keys and the mouse, and how it looks.
+
+use std::{mem, ops::Range};
+
+use anyrender::{AntiAliasing, PaintScene};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
+use peniko::{Color, Fill};
+use runtime::{
+    Offset, SubmitBehavior, TextContext, TextInput, TextInputEvent, TextInputEventKind, TextRun,
+};
+use text::{Bounds, Deletion, Editor, Motion, TextLayout, Unit, to_whole_pixels};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::keys::Edit;
+
+const CURSOR_WIDTH: f64 = 1.0;
+
+/// Behind what's selected, if the app doesn't choose.
+const SELECTION_COLOR: u32 = 0x6633_90ff;
+
+/// How much of the text's color its placeholder has, if the app doesn't choose.
+const PLACEHOLDER_OPACITY: f32 = 0.45;
+
+pub struct TextField {
+    input: TextInput,
+    context: TextContext,
+    editor: Editor,
+    /// Shown while there's no text.
+    placeholder: Option<TextLayout>,
+    /// How many times the user has changed the text.
+    event_count: i32,
+    /// How far its text moved up and to the left.
+    scroll: Vec2,
+    /// Whether to scroll to the cursor once it's laid out with what was typed. Until then
+    /// it isn't known if it gets taller instead.
+    awaits_layout: bool,
+    is_focused: bool,
+    /// Whether moving the mouse selects.
+    follows_mouse: bool,
+    events: Vec<TextInputEvent>,
+    /// What the app was told last.
+    reported_selection: Option<Range<usize>>,
+    reported_size: Option<(f32, f32)>,
+}
+
+/// What happened because of a key.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Handled {
+    /// It means nothing here.
+    No,
+    Yes,
+    /// It's done, and should lose the focus.
+    Finished,
+}
+
+impl TextField {
+    pub fn new(input: TextInput, context: TextContext) -> Self {
+        let text = to_lines(&input.text, input.multiline);
+        let editor = Editor::new(text, input.secret);
+        let mut field = Self {
+            input,
+            context,
+            editor,
+            placeholder: None,
+            event_count: 0,
+            scroll: Vec2::ZERO,
+            awaits_layout: false,
+            is_focused: false,
+            follows_mouse: false,
+            events: Vec::new(),
+            reported_selection: None,
+            reported_size: None,
+        };
+        field.lay_out();
+        field.measure_again();
+        field
+    }
+
+    /// Takes what the app changed.
+    pub fn set(&mut self, input: TextInput) {
+        // While it doesn't know of all that was typed, its text is an old one.
+        let text = (input.text != self.input.text && input.event_count == self.event_count)
+            .then(|| to_lines(&input.text, input.multiline))
+            .filter(|text| text != self.editor.text());
+        self.input.text.clone_from(&input.text);
+        self.input.measured_text.clone_from(&input.measured_text);
+        self.input.event_count = input.event_count;
+        let looks_different = self.input != input;
+        self.input = input;
+        if let Some(text) = &text {
+            self.editor.set_text(text.clone());
+        }
+        if text.is_some() || looks_different {
+            self.editor.set_secret(self.input.secret);
+            self.lay_out();
+            self.scroll_by(Vec2::ZERO);
+        }
+        if text.is_some() {
+            self.show_cursor();
+        }
+        self.measure_again();
+    }
+
+    /// Changes the text or what's selected, if the app knows of all that was typed.
+    pub fn edit(
+        &mut self,
+        event_count: i32,
+        text: Option<String>,
+        selection: Option<Range<usize>>,
+    ) {
+        if event_count != self.event_count {
+            return;
+        }
+        if let Some(text) = text {
+            let text = to_lines(&text, self.input.multiline);
+            if text != self.editor.text() {
+                self.editor.set_text(text);
+                self.lay_out();
+                self.measure_again();
+            }
+        }
+        if let Some(selection) = selection {
+            self.editor.select_in_utf16(selection);
+        }
+        self.show_cursor();
+        self.report_selection();
+    }
+
+    /// Has yoga use the text that's there, if it had another one.
+    fn measure_again(&mut self) {
+        if self.input.measured_text != self.editor.text() {
+            self.report(TextInputEventKind::Measure);
+        }
+    }
+
+    pub fn set_focused(&mut self, is_focused: bool) {
+        if mem::replace(&mut self.is_focused, is_focused) == is_focused {
+            return;
+        }
+        if is_focused {
+            if self.input.selects_on_focus {
+                self.editor.select_all();
+            }
+            self.show_cursor();
+            self.report_selection();
+        } else {
+            self.report(TextInputEventKind::EndEditing);
+        }
+    }
+
+    /// Selects everything if there's a single line, as when it's reached with Tab.
+    pub fn select_line(&mut self) {
+        if !self.input.multiline {
+            self.editor.select_all();
+            self.report_selection();
+        }
+    }
+
+    /// Does what a key means.
+    pub fn press_key(&mut self, edit: &Edit, is_repeated: bool) -> Handled {
+        let page = f64::from(self.input.area.height);
+        match edit {
+            Edit::Type(text) => self.type_text(text),
+            Edit::Enter { shift } => {
+                let submits = self.input.submit_behavior != SubmitBehavior::NewLine;
+                if self.input.multiline && (*shift || !submits) {
+                    self.type_text("\n");
+                } else if submits && !is_repeated {
+                    self.report_key("\n");
+                    self.report(TextInputEventKind::Submit);
+                    if self.input.submit_behavior == SubmitBehavior::SubmitAndBlur {
+                        return Handled::Finished;
+                    }
+                }
+            }
+            Edit::Delete(deletion) => self.delete(*deletion),
+            Edit::Page { .. } if !self.input.multiline => return Handled::No,
+            Edit::Page {
+                is_backwards,
+                extend,
+            } => {
+                let motion = if *is_backwards {
+                    Motion::PageUp(page)
+                } else {
+                    Motion::PageDown(page)
+                };
+                self.move_by(motion, *extend);
+            }
+            Edit::Move { motion, extend } => self.move_by(*motion, *extend),
+            Edit::SelectAll => {
+                // The end of the text doesn't have to be seen for it.
+                self.editor.select_all();
+                self.report_selection();
+            }
+        }
+        Handled::Yes
+    }
+
+    fn move_by(&mut self, motion: Motion, extend: bool) {
+        self.editor.move_by(motion, extend);
+        self.show_cursor();
+        self.report_selection();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        let typed = to_lines(text, self.input.multiline);
+        let typed: String = typed
+            .chars()
+            .filter(|character| *character == '\n' || !character.is_control())
+            .collect();
+        if typed.is_empty() {
+            return;
+        }
+        self.report_key(&typed);
+        let length = self.editor.text().encode_utf16().count();
+        let left = self.input.max_length + self.editor.selection_in_utf16().len();
+        let typed = cut(&typed, left.saturating_sub(length));
+        if !typed.is_empty() {
+            self.editor.insert(typed);
+            self.changed();
+        }
+    }
+
+    fn delete(&mut self, deletion: Deletion) {
+        if matches!(deletion, Deletion::Backward | Deletion::WordBackward) {
+            self.report_key("");
+        }
+        let length = self.editor.text().len();
+        self.editor.delete(deletion);
+        if self.editor.text().len() != length {
+            self.changed();
+        }
+    }
+
+    /// Has to be called after the user changed the text.
+    fn changed(&mut self) {
+        self.event_count += 1;
+        self.lay_out();
+        if self.input.multiline {
+            self.scroll_by(Vec2::ZERO);
+            self.awaits_layout = true;
+        } else {
+            self.show_cursor();
+        }
+        self.report(TextInputEventKind::Change);
+        self.report_selection();
+    }
+
+    /// Puts the cursor at a point in the view, or selects around it.
+    pub fn press(&mut self, point: Point, unit: Unit, extend: bool, was_focused: bool) {
+        // Otherwise it wouldn't stay selected.
+        self.follows_mouse = was_focused || !self.input.selects_on_focus;
+        if !self.follows_mouse {
+            return;
+        }
+        let point = self.to_text(point);
+        if extend {
+            self.editor.press_extending(point);
+        } else {
+            self.editor.press(point, unit);
+        }
+        self.show_cursor();
+        self.report_selection();
+    }
+
+    /// Selects up to a point in the view.
+    pub fn drag(&mut self, point: Point) {
+        if !self.follows_mouse {
+            return;
+        }
+        self.editor.drag(self.to_text(point));
+        self.show_cursor();
+        self.report_selection();
+    }
+
+    fn to_text(&self, point: Point) -> Point {
+        point - self.origin() + self.scroll
+    }
+
+    /// Where the text starts in the view when it isn't scrolled.
+    fn origin(&self) -> Vec2 {
+        let area = &self.input.area;
+        // A line that's too tall is still in the middle.
+        let excess = self.editor.layout().height() - area.height;
+        let y = if self.input.multiline || excess <= 0.0 {
+            area.y
+        } else {
+            area.y - excess / 2.0
+        };
+        Vec2::new(area.x.into(), y.into())
+    }
+
+    fn area(&self) -> Size {
+        Size::new(self.input.area.width.into(), self.input.area.height.into())
+    }
+
+    /// How large the text is, with the cursor also after spaces at the end.
+    fn content(&self) -> Size {
+        let layout = self.editor.layout();
+        let width = f64::from(layout.width());
+        if self.input.multiline {
+            Size::new(width, layout.height().into())
+        } else {
+            let cursor = self.editor.cursor_rect().x1;
+            Size::new(width.max(cursor), self.area().height)
+        }
+    }
+
+    /// Returns what's left of the distance.
+    pub fn scroll_by(&mut self, delta: Vec2) -> Vec2 {
+        let wanted = self.scroll + delta;
+        let range = (self.content() - self.area()).max(Size::ZERO);
+        let to = Vec2::new(
+            wanted.x.clamp(0.0, range.width),
+            wanted.y.clamp(0.0, range.height),
+        );
+        if mem::replace(&mut self.scroll, to) != to {
+            self.report(TextInputEventKind::Scroll);
+        }
+        wanted - to
+    }
+
+    /// Scrolls to the cursor if that had to wait and doesn't any more. Returns whether
+    /// it did.
+    pub fn follow_cursor(&mut self) -> bool {
+        let follows = self.awaits_layout && self.input.measured_text == self.editor.text();
+        if follows {
+            self.show_cursor();
+        }
+        follows
+    }
+
+    /// Scrolls as little as needed to have the cursor in view.
+    fn show_cursor(&mut self) {
+        self.awaits_layout = false;
+        let cursor = self.cursor();
+        let area = self.area();
+        let nearest = |scroll: f64, space: f64, start: f64, end: f64| {
+            scroll.max(end - space).min(start) - scroll
+        };
+        let delta = Vec2::new(
+            nearest(self.scroll.x, area.width, cursor.x0, cursor.x1),
+            nearest(self.scroll.y, area.height, cursor.y0, cursor.y1),
+        );
+        let delta = if self.input.multiline {
+            delta
+        } else {
+            Vec2::new(delta.x, 0.0)
+        };
+        self.scroll_by(delta);
+    }
+
+    /// Where the cursor is in the text.
+    fn cursor(&self) -> Rect {
+        let rect = self.editor.cursor_rect();
+        // At the end of a full line it would be cut off.
+        let end = self.content().width.max(self.area().width);
+        let x = rect.x0.min(end - CURSOR_WIDTH).max(0.0);
+        Rect::new(x, rect.y0, x + CURSOR_WIDTH, rect.y1)
+    }
+
+    /// Where the cursor is in the view, unless that's about to change.
+    pub fn cursor_in_view(&self) -> Option<Rect> {
+        (!self.awaits_layout).then(|| self.cursor() + self.origin() - self.scroll)
+    }
+
+    /// How often the text changed and where the cursor is in it, if there's one.
+    pub fn cursor_state(&self) -> Option<(i32, usize)> {
+        let selection = self.editor.selection();
+        let has_cursor = self.is_focused && !self.input.hides_cursor && selection.is_empty();
+        has_cursor.then_some((self.event_count, selection.start))
+    }
+
+    fn lay_out(&mut self) {
+        let layout = self.lay_out_text(&self.editor.shown_text(), &self.input.style);
+        self.editor.set_layout(layout);
+        let has_placeholder = self.editor.text().is_empty() && !self.input.placeholder.is_empty();
+        self.placeholder = has_placeholder.then(|| {
+            let mut style = self.input.style.clone();
+            if self.input.placeholder_color == 0 {
+                style.opacity *= PLACEHOLDER_OPACITY;
+            } else {
+                style.color = self.input.placeholder_color;
+            }
+            let text = to_lines(&self.input.placeholder, self.input.multiline);
+            self.lay_out_text(&text, &style)
+        });
+
+        let layout = self.editor.layout();
+        let size = (layout.width(), layout.content_height());
+        if self.reported_size.replace(size) != Some(size) {
+            self.report(TextInputEventKind::Resize);
+        }
+    }
+
+    fn lay_out_text(&self, text: &str, style: &TextRun) -> TextLayout {
+        let TextInput {
+            area,
+            scale,
+            multiline,
+            paragraph,
+            ..
+        } = &self.input;
+        let bounds = Bounds {
+            min_width: area.width,
+            max_width: if *multiline {
+                area.width
+            } else {
+                f32::INFINITY
+            },
+            min_height: area.height,
+            max_height: f32::INFINITY,
+            scale: *scale,
+        };
+        self.context.layout_input(text, style, paragraph, bounds)
+    }
+
+    /// Draws it with the view's coordinates. `inside` is the view without its borders.
+    pub fn draw(
+        &self,
+        scene: &mut impl PaintScene,
+        transform: Affine,
+        inside: Rect,
+        shows_cursor: bool,
+    ) {
+        let area = self.area();
+        let start = f64::from(self.input.area.x);
+        // Only what's too long can reach out of it.
+        let overflows = self.content().width > area.width
+            || f64::from(self.editor.layout().height()) > area.height;
+        if overflows {
+            let clip = Rect::new(start, inside.y0, start + area.width, inside.y1);
+            scene.push_clip_layer(Fill::NonZero, transform, &clip);
+        }
+        // By whole pixels, so that it stays sharp.
+        let scale = f64::from(self.input.scale);
+        let scroll = (self.scroll * scale).round() / scale;
+        let transform = transform * Affine::translate(self.origin() - scroll);
+        let mut fill = |area: Rect, color: Color| {
+            let smooth = AntiAliasing::Enabled;
+            scene.fill(Fill::NonZero, transform, color, None, &area, smooth);
+        };
+        if self.is_focused {
+            let color = or_default(self.input.selection_color, SELECTION_COLOR);
+            for area in self.editor.selection_rects() {
+                fill(to_whole_pixels(area, transform), color);
+            }
+        }
+        let layout = self.placeholder.as_ref();
+        layout
+            .unwrap_or(self.editor.layout())
+            .draw(scene, transform);
+        if shows_cursor && self.cursor_state().is_some() {
+            let color = or_default(self.input.cursor_color, self.input.style.color);
+            let cursor = self.cursor();
+            let area = to_whole_pixels(cursor, transform);
+            // On whole pixels it could have no width.
+            let width = area.width().max(1.0 / scale);
+            let area = Rect::new(area.x0, area.y0, area.x0 + width, area.y1);
+            let smooth = AntiAliasing::Enabled;
+            scene.fill(Fill::NonZero, transform, color, None, &area, smooth);
+        }
+        if overflows {
+            scene.pop_layer();
+        }
+    }
+
+    /// What to tell the app, since the last call.
+    pub fn take_events(&mut self) -> Vec<TextInputEvent> {
+        mem::take(&mut self.events)
+    }
+
+    fn report_selection(&mut self) {
+        let selection = self.editor.selection_in_utf16();
+        // Before it's focused, it has no cursor.
+        if (self.is_focused || self.reported_selection.is_some())
+            && self.reported_selection.as_ref() != Some(&selection)
+        {
+            self.reported_selection = Some(selection);
+            self.report(TextInputEventKind::Select);
+        }
+    }
+
+    fn report_key(&mut self, key: &str) {
+        self.push_event(TextInputEventKind::Key, key.to_owned());
+    }
+
+    fn report(&mut self, kind: TextInputEventKind) {
+        self.push_event(kind, String::new());
+    }
+
+    fn push_event(&mut self, kind: TextInputEventKind, key: String) {
+        let selection = self.editor.selection_in_utf16();
+        let count = |index: usize| i32::try_from(index).unwrap_or(i32::MAX);
+        let (content_width, content_height) = self.reported_size.unwrap_or_default();
+        self.events.push(TextInputEvent {
+            kind,
+            key,
+            text: self.editor.text().to_owned(),
+            selection_start: count(selection.start),
+            selection_end: count(selection.end),
+            event_count: self.event_count,
+            content_width,
+            content_height,
+            scroll: Offset {
+                x: self.scroll.x as f32,
+                y: self.scroll.y as f32,
+            },
+        });
+    }
+}
+
+fn or_default(color: u32, default: u32) -> Color {
+    let [a, r, g, b] = if color == 0 { default } else { color }.to_be_bytes();
+    Color::from_rgba8(r, g, b, a)
+}
+
+/// The text with `\n` for all line breaks, or none if it has to be a single line.
+fn to_lines(text: &str, multiline: bool) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    if multiline {
+        text
+    } else {
+        text.replace('\n', "")
+    }
+}
+
+/// As much of a text as fits in a length that's counted like JavaScript does, without
+/// parts of characters.
+fn cut(text: &str, max_length: usize) -> &str {
+    let mut length = 0;
+    let end = text.grapheme_indices(true).find_map(|(index, grapheme)| {
+        length += grapheme.encode_utf16().count();
+        (length > max_length).then_some(index)
+    });
+    &text[..end.unwrap_or(text.len())]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_between_characters() {
+        assert_eq!(cut("abc", 5), "abc");
+        assert_eq!(cut("abc", 2), "ab");
+        assert_eq!(cut("abc", 0), "");
+        // The family counts as 8.
+        assert_eq!(cut("a👨‍👩‍👧", 8), "a");
+        assert_eq!(cut("a👨‍👩‍👧", 9), "a👨‍👩‍👧");
+    }
+
+    #[test]
+    fn normalizes_line_breaks() {
+        assert_eq!(to_lines("a\r\nb\rc\n", true), "a\nb\nc\n");
+        assert_eq!(to_lines("a\r\nb\rc\n", false), "abc");
+    }
+}

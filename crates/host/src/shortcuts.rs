@@ -139,7 +139,7 @@ impl Press<'_> {
     /// Whether it's the key of a letter or digit. If the keyboard can't type those,
     /// like Cyrillic ones for letters and French ones for digits, it's the key that
     /// does on an American one.
-    fn types(&self, wanted: char) -> bool {
+    pub fn types(&self, wanted: char) -> bool {
         let typed = character(self.unmodified);
         if typed == Some(wanted) {
             return true;

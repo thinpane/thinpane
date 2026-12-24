@@ -14,10 +14,11 @@ use std::{
 use anyrender::{Paint, Scene, recording::RenderCommand};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
-    BorderStyle, CacheMode, ColorScheme, CornerRadius, Delegate, DragPhase, Edges, Frame,
+    BorderStyle, CacheMode, ColorScheme, CornerRadius, Cursor, Delegate, DragPhase, Edges, Frame,
     HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LinkRequest, LogLevel,
     Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents, ROOT_TAG,
-    ResizeMode, Runtime, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    ResizeMode, Runtime, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch,
+    TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -100,6 +101,7 @@ struct Node {
     view: Option<ViewData>,
     text: Option<Text>,
     image: Option<Image>,
+    input: Option<TextInput>,
     parent: Option<i32>,
     children: Vec<i32>,
 }
@@ -108,14 +110,15 @@ struct Node {
 #[derive(Debug)]
 struct Tree {
     nodes: HashMap<i32, Node>,
-    scrolls: Vec<MountOperation>,
+    /// Operations that only do something in a host.
+    commands: Vec<MountOperation>,
 }
 
 impl Tree {
     fn new() -> Self {
         Self {
             nodes: HashMap::from([(ROOT_TAG, Node::default())]),
-            scrolls: Vec::new(),
+            commands: Vec::new(),
         }
     }
 
@@ -151,11 +154,15 @@ impl Tree {
             MountOperation::ScrollTo { .. }
             | MountOperation::ScrollToEnd { .. }
             | MountOperation::Focus { .. }
-            | MountOperation::Blur { .. } => {
-                self.scrolls.push(operation.clone());
+            | MountOperation::Blur { .. }
+            | MountOperation::EditText { .. } => {
+                self.commands.push(operation.clone());
             }
             MountOperation::SetImage { tag, image } => {
                 self.node(*tag).image = Some(image.clone());
+            }
+            MountOperation::SetTextInput { tag, input, .. } => {
+                self.node(*tag).input = Some((**input).clone());
             }
             MountOperation::SetText { tag, x, y, layout } => {
                 self.node(*tag).text = Some(Text {
@@ -818,6 +825,84 @@ fn tells_which_keys_are_pressed() {
 }
 
 #[test]
+fn takes_what_is_typed() {
+    let mut app = App::start("Typing");
+    app.update_until(is_mounted);
+    let input = |tree: &Tree| tree.nodes[&tree.tag(0)].input.clone().unwrap();
+    let height = |tree: &Tree| tree.views()[0].frame.height;
+    let tag = app.tree.tag(0);
+    let first = input(&app.tree);
+    assert_eq!(first.text, "");
+    assert_eq!(first.placeholder, "Name");
+    assert_eq!(first.style.color, 0xff00_00ff);
+    assert_eq!(first.max_length, 20);
+    assert_eq!(first.submit_behavior, SubmitBehavior::NewLine);
+    assert!(first.multiline && !first.secret);
+    assert_eq!((first.area.x, first.area.y), (5.0, 5.0));
+    assert!(app.tree.views()[0].focusable);
+    assert_eq!(app.tree.views()[0].cursor, Cursor::Text);
+    // From `autoFocus`.
+    assert!(matches!(
+        app.tree.commands[..],
+        [MountOperation::Focus { tag: focused }] if focused == tag
+    ));
+    let one_line = height(&app.tree);
+    assert!(one_line > 30.0, "{one_line}");
+
+    let event = |kind, key: &str| TextInputEvent {
+        kind,
+        key: key.to_owned(),
+        text: "a\nb".to_owned(),
+        selection_start: 1,
+        selection_end: 3,
+        event_count: 1,
+        content_width: 90.0,
+        content_height: 60.0,
+        scroll: Offset { x: 0.0, y: 7.0 },
+    };
+    app.runtime
+        .text_input(tag, &event(TextInputEventKind::Change, ""));
+    // It grows before the app does anything with it.
+    app.update_until(|tree| height(tree) > one_line + 20.0);
+    assert_eq!(input(&app.tree).measured_text, "a\nb");
+    assert_eq!(input(&app.tree).text, "");
+
+    for (kind, key, expected) in [
+        (TextInputEventKind::Key, "a", "key a"),
+        (TextInputEventKind::Key, "", "key Backspace"),
+        (TextInputEventKind::Key, "\n", "key Enter"),
+        (TextInputEventKind::Select, "", "selected 1 to 3"),
+        (TextInputEventKind::Resize, "", "size 90 by 60"),
+        (TextInputEventKind::Scroll, "", "scrolled to 7"),
+        (TextInputEventKind::Submit, "", "submitted a\nb"),
+        (TextInputEventKind::EndEditing, "", "ended with a\nb"),
+    ] {
+        app.runtime.text_input(tag, &event(kind, key));
+        assert_eq!(app.log_until(expected).last().unwrap(), expected);
+    }
+
+    app.tree.commands.clear();
+    app.run("input.clear(); input.setSelection(2, 4)");
+    app.update_until(|tree| tree.commands.len() == 2);
+    let edits = app.tree.commands.iter().map(|command| {
+        let MountOperation::EditText {
+            event_count,
+            text,
+            selection,
+            ..
+        } = command
+        else {
+            panic!("{command:?}");
+        };
+        (*event_count, text.as_deref(), selection.clone())
+    });
+    assert_eq!(
+        edits.collect::<Vec<_>>(),
+        [(1, Some(""), Some(0..0)), (1, None, Some(2..4))]
+    );
+}
+
+#[test]
 fn cancels_presses() {
     let mut app = App::start("Button");
     app.update_until(is_mounted);
@@ -855,7 +940,7 @@ fn scrolls() {
     assert!(scrolling.enabled);
     let start = Offset { x: 0.0, y: 20.0 };
     assert!(
-        matches!(app.tree.scrolls[..], [MountOperation::ScrollTo { tag: t, offset }]
+        matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset }]
             if t == tag && offset == start)
     );
 
@@ -867,9 +952,9 @@ fn scrolls() {
     app.runtime.dragged(tag, DragPhase::Start, offset);
     app.runtime.dragged(tag, DragPhase::End, offset);
     app.log_until("let go at 50");
-    app.update_until(|tree| tree.scrolls.len() == 3);
+    app.update_until(|tree| tree.commands.len() == 3);
     assert!(matches!(
-        app.tree.scrolls[1..],
+        app.tree.commands[1..],
         [
             MountOperation::ScrollTo {
                 offset: Offset { x: 0.0, y: 30.0 },
@@ -936,9 +1021,8 @@ fn has_all_of_react_native() {
         &component("AndroidProgressBar"),
         &component("ModalHostView"),
         &component("Switch"),
-        &component("TextInput"),
         "ToastAndroid is not supported on this platform.",
-        "focused: false, state: active",
+        "focused: true, state: active",
         // Its Babel preset drops exported enums.
         "missing: VirtualViewMode",
         "rejected: The clipboard isn't supported yet.",

@@ -1,6 +1,6 @@
 //! Which view the keyboard goes to.
 
-use kurbo::{Affine, Vec2};
+use kurbo::{Affine, Rect, Vec2};
 use runtime::ROOT_TAG;
 
 use super::{ViewTree, placement, size};
@@ -34,7 +34,8 @@ impl ViewTree {
     pub(super) fn focus(&mut self, tag: i32) {
         if self.can_focus(tag) {
             self.set_focus(Some(tag));
-            self.scroll_into_view(tag);
+            let (_, data) = self.mounted(tag);
+            self.scroll_into_view(tag, size(data).to_rect());
         }
     }
 
@@ -73,7 +74,11 @@ impl ViewTree {
             (Some(index), true) if index > 0 => index - 1,
             (_, true) => last,
         };
-        self.focus(views[next]);
+        let next = views[next];
+        self.focus(next);
+        if let Some(field) = &mut self.view_mut(next).input {
+            field.select_line();
+        }
     }
 
     /// Takes the focus from a view that can't have it any more.
@@ -87,7 +92,13 @@ impl ViewTree {
 
     fn set_focus(&mut self, view: Option<i32>) {
         if self.focus.view != view {
-            self.focus.view = view;
+            let lost = std::mem::replace(&mut self.focus.view, view);
+            for (tag, is_focused) in [(lost, false), (view, true)] {
+                let view = tag.and_then(|tag| self.views.get_mut(&tag));
+                if let Some(field) = view.and_then(|view| view.input.as_mut()) {
+                    field.set_focused(is_focused);
+                }
+            }
             self.focus.is_shown = self.focus.uses_keyboard;
         } else if self.focus.uses_keyboard {
             self.focus.is_shown = true;
@@ -133,10 +144,8 @@ impl ViewTree {
         true
     }
 
-    /// Scrolls the views around one as little as needed to show it.
-    fn scroll_into_view(&mut self, mut tag: i32) {
-        let (_, data) = self.mounted(tag);
-        let mut area = size(data).to_rect();
+    /// Scrolls the views around one as little as needed to show an area in it.
+    pub(super) fn scroll_into_view(&mut self, mut tag: i32, mut area: Rect) {
         while let Some(parent) = self.views[&tag].parent {
             let (_, data) = self.mounted(tag);
             area = placement(data).transform_rect_bbox(area);

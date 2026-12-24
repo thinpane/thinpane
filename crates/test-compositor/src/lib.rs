@@ -42,20 +42,26 @@ const REPEAT_DELAY: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy)]
 pub enum Key {
     Escape = 1,
+    One = 2,
+    Backspace = 14,
     Tab = 15,
     Enter = 28,
     Ctrl = 29,
+    A = 30,
     K = 37,
     Shift = 42,
+    B = 48,
     Slash = 53,
     Space = 57,
     Home = 102,
     Up = 103,
     PageUp = 104,
+    Left = 105,
     Right = 106,
     End = 107,
     Down = 108,
     PageDown = 109,
+    Delete = 111,
 }
 
 /// An app running in a window of its own. It's killed if it's still running

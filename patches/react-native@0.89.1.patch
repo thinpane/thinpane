@@ -1,3 +1,63 @@
+diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
+index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b69de7ce1b 100644
+--- a/Libraries/Components/TextInput/TextInput.js
++++ b/Libraries/Components/TextInput/TextInput.js
+@@ -71,11 +71,7 @@ let RCTSinglelineTextInputNativeCommands;
+ let RCTMultilineTextInputView;
+ let RCTMultilineTextInputNativeCommands;
+ 
+-if (Platform.OS === 'android') {
+-  AndroidTextInput = require('./AndroidTextInputNativeComponent').default;
+-  AndroidTextInputCommands =
+-    require('./AndroidTextInputNativeComponent').Commands;
+-} else if (Platform.OS === 'ios') {
++if (Platform.OS === 'ios') {
+   RCTSinglelineTextInputView =
+     require('./RCTSingelineTextInputNativeComponent').default;
+   RCTSinglelineTextInputNativeCommands =
+@@ -84,6 +80,11 @@ if (Platform.OS === 'android') {
+     require('./RCTMultilineTextInputNativeComponent').default;
+   RCTMultilineTextInputNativeCommands =
+     require('./RCTMultilineTextInputNativeComponent').Commands;
++} else {
++  // Other platforms implement the same component as Android.
++  AndroidTextInput = require('./AndroidTextInputNativeComponent').default;
++  AndroidTextInputCommands =
++    require('./AndroidTextInputNativeComponent').Commands;
+ }
+ 
+ export type {
+@@ -606,7 +607,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+         text={text}
+       />
+     );
+-  } else if (Platform.OS === 'android') {
++  } else {
+     const autoCapitalize = props.autoCapitalize || 'sentences';
+     const _accessibilityLabelledBy =
+       props?.['aria-labelledby'] ?? props?.accessibilityLabelledBy;
+diff --git a/Libraries/Components/TextInput/TextInputState.js b/Libraries/Components/TextInput/TextInputState.js
+index 7df793453ffe1b9281dca72e0ed290fbf1211780..c661e14af4a49b77d59255fa96865a16953d4839 100644
+--- a/Libraries/Components/TextInput/TextInputState.js
++++ b/Libraries/Components/TextInput/TextInputState.js
+@@ -102,7 +102,7 @@ function focusTextInput(textField: ?HostInstance) {
+       // and multiline text inputs. Ideally we'll merge them into one component
+       // in the future.
+       iOSTextInputCommands.focus(textField);
+-    } else if (Platform.OS === 'android') {
++    } else {
+       AndroidTextInputCommands.focus(textField);
+     }
+   }
+@@ -133,7 +133,7 @@ function blurTextInput(textField: ?HostInstance) {
+       // and multiline text inputs. Ideally we'll merge them into one component
+       // in the future.
+       iOSTextInputCommands.blur(textField);
+-    } else if (Platform.OS === 'android') {
++    } else {
+       AndroidTextInputCommands.blur(textField);
+     }
+   }
 diff --git a/ReactCommon/jsinspector-modern/network/HttpUtils.h b/ReactCommon/jsinspector-modern/network/HttpUtils.h
 index 0b4d4bc32db5495645d204e1916d07388ed105fe..ce2427e6feed7c6d8de65948c8c44d06c0a74e7b 100644
 --- a/ReactCommon/jsinspector-modern/network/HttpUtils.h

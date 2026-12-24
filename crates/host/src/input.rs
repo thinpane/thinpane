@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use kurbo::Point;
 use runtime::{Cursor, Modifiers, MouseAction, MouseEvent, Runtime, Touch, TouchPhase};
 use winit::{
@@ -6,6 +8,10 @@ use winit::{
 };
 
 use crate::tree::{Target, ViewTree};
+
+/// How long and how far apart presses can be to count as one double click.
+const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
+const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
 /// The mouse, which React Native hears of in two ways: as pointer events, and as
 /// touches while the main button is held, which is how it knows about presses.
@@ -20,6 +26,9 @@ pub struct Pointer {
     hovered: Option<i32>,
     /// Where the main button went down.
     pressed: Option<Target>,
+    /// When and where the main button was pressed last, and how often until then.
+    last_press: Option<(Instant, Point)>,
+    clicks: u32,
     /// What the view under it wants it to look like.
     cursor: Option<Cursor>,
     /// What it looks like.
@@ -54,8 +63,13 @@ impl Pointer {
     }
 
     /// The view the main button is held on.
-    pub fn pressed(&self) -> Option<i32> {
-        self.pressed.map(|pressed| pressed.tag)
+    pub fn pressed(&self) -> Option<Target> {
+        self.pressed
+    }
+
+    /// How many times in a row the main button was pressed in the same place.
+    pub fn clicks(&self) -> u32 {
+        self.clicks
     }
 
     pub fn modifiers(&self) -> Modifiers {
@@ -100,6 +114,13 @@ impl Pointer {
             self.report_move(target, button, runtime);
         }
         if button == MAIN {
+            let now = Instant::now();
+            let is_next = self.last_press.is_some_and(|(time, position)| {
+                now.duration_since(time) <= DOUBLE_CLICK_TIME
+                    && position.distance(self.position) <= DOUBLE_CLICK_DISTANCE
+            });
+            self.clicks = if is_next { self.clicks + 1 } else { 1 };
+            self.last_press = Some((now, self.position));
             self.pressed = target;
             self.touch(TouchPhase::Start, runtime);
         }
@@ -118,7 +139,9 @@ impl Pointer {
             self.report_move(target, button, runtime);
         }
         if button == MAIN {
-            if target.is_some() && target.map(|target| target.tag) == self.pressed() {
+            if target.is_some()
+                && target.map(|target| target.tag) == self.pressed.map(|pressed| pressed.tag)
+            {
                 self.report(MouseAction::Click, target, button, runtime);
             }
             self.touch(TouchPhase::End, runtime);
