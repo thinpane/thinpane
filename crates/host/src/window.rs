@@ -12,8 +12,9 @@ use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     error::EventLoopError,
-    event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent},
+    event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{Key, NamedKey},
     window::{Window, WindowId},
 };
 
@@ -229,6 +230,7 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
+        self.report_focus();
         self.pointer.follow_views(&self.tree, &self.runtime);
         self.pointer.update_cursor(&self.window);
         let scale = self.window.scale_factor();
@@ -280,6 +282,43 @@ impl OpenWindow {
     fn report_drag(&self, tag: i32, phase: DragPhase) {
         if let Some(scroll) = self.tree.scroll_offset(tag) {
             self.runtime.dragged(tag, phase, offset(scroll));
+        }
+    }
+
+    fn press_key(&mut self, event: &KeyEvent) {
+        let Modifiers {
+            ctrl,
+            shift,
+            alt,
+            meta,
+        } = self.pointer.modifiers();
+        // Those are for shortcuts.
+        if ctrl || alt || meta {
+            return;
+        }
+        match event.logical_key {
+            Key::Named(NamedKey::Tab) => {
+                self.tree.move_focus(shift);
+                self.report_focus();
+                self.window.request_redraw();
+            }
+            Key::Named(NamedKey::Enter | NamedKey::Space) if !event.repeat => {
+                if let Some(tag) = self.tree.focused() {
+                    self.runtime.press(tag);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn report_focus(&mut self) {
+        if let Some((lost, got)) = self.tree.take_focus_change() {
+            if let Some(tag) = lost {
+                self.runtime.focus_changed(tag, false);
+            }
+            if let Some(tag) = got {
+                self.runtime.focus_changed(tag, true);
+            }
         }
     }
 
@@ -419,12 +458,25 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 // JavaScript looks up where the pressed view is.
                 open.report_scrolling();
                 match state {
-                    ElementState::Pressed => open.pointer.press(button, &open.tree, &open.runtime),
+                    ElementState::Pressed => {
+                        open.pointer.press(button, &open.tree, &open.runtime);
+                        if button == MouseButton::Left {
+                            open.tree.focus_pressed(open.pointer.pressed());
+                            open.report_focus();
+                            open.window.request_redraw();
+                        }
+                    }
                     ElementState::Released => {
                         open.pointer.release(button, &open.tree, &open.runtime)
                     }
                 }
             }
+            WindowEvent::KeyboardInput {
+                event,
+                // Those only repeat what was already pressed.
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => open.press_key(&event),
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {

@@ -5,6 +5,8 @@ use std::{
     sync::Arc,
 };
 
+mod focus;
+
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
@@ -16,6 +18,8 @@ use crate::{
     image::{ImageEvent, ImageView},
     image_loader::ImageLoader,
 };
+
+use focus::Focus;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -29,6 +33,7 @@ pub struct ViewTree {
     loading: HashSet<i32>,
     /// How many physical pixels a logical one is, for images.
     scale: f64,
+    focus: Focus,
 }
 
 #[derive(Default)]
@@ -84,6 +89,7 @@ impl ViewTree {
             scrolled: BTreeSet::new(),
             loading: HashSet::new(),
             scale: 1.0,
+            focus: Focus::default(),
         }
     }
 
@@ -94,13 +100,14 @@ impl ViewTree {
             .map(|&tag| (tag, self.kept_item(tag)))
             .collect();
         let mut operations = transaction.into_iter().peekable();
-        while let Some(operation) = operations.next_if(|operation| !scrolls(operation)) {
+        while let Some(operation) = operations.next_if(|operation| !is_command(operation)) {
             self.apply_one(operation);
         }
         for (tag, item) in before {
             self.keep_scroll(tag, item);
         }
         operations.for_each(|operation| self.apply_one(operation));
+        self.check_focus();
     }
 
     /// The first item that's at least partly visible in a view that should keep
@@ -229,6 +236,8 @@ impl ViewTree {
                     self.scroll_to(tag, end);
                 }
             }
+            MountOperation::Focus { tag } => self.focus(tag),
+            MountOperation::Blur { tag } => self.blur(tag),
         }
     }
 
@@ -457,6 +466,9 @@ impl ViewTree {
                     scene.pop_layer();
                 }
             }
+            if self.focus.is_shown && self.focus.view == Some(tag) {
+                boxes::draw_focus(data, scene, transform);
+            }
             if is_group {
                 scene.pop_layer();
             }
@@ -595,10 +607,13 @@ fn placement(data: &ViewData) -> Affine {
 }
 
 /// These depend on what the rest of the transaction did.
-fn scrolls(operation: &MountOperation) -> bool {
+fn is_command(operation: &MountOperation) -> bool {
     matches!(
         operation,
-        MountOperation::ScrollTo { .. } | MountOperation::ScrollToEnd { .. }
+        MountOperation::ScrollTo { .. }
+            | MountOperation::ScrollToEnd { .. }
+            | MountOperation::Focus { .. }
+            | MountOperation::Blur { .. }
     )
 }
 
@@ -707,6 +722,7 @@ mod tests {
             clips: false,
             pointer_events: PointerEvents::Auto,
             cursor: Cursor::Auto,
+            focusable: false,
             hit_slop: none,
             scrolling: Scrolling {
                 range: Offset { x: 0.0, y: 0.0 },
@@ -771,6 +787,50 @@ mod tests {
                 cursor: Cursor::Default,
             })
         );
+    }
+
+    #[test]
+    fn loses_focus_with_the_view() {
+        let mut tree = family();
+        data(&mut tree, 6).focusable = true;
+        let focus = |tree: &mut ViewTree| {
+            tree.apply(vec![MountOperation::Focus { tag: 6 }]);
+            assert_eq!(tree.take_focus_change(), Some((None, Some(6))));
+        };
+        let lost = Some((Some(6), None));
+
+        // This one can't be focused.
+        tree.apply(vec![MountOperation::Focus { tag: 4 }]);
+        assert_eq!(tree.take_focus_change(), None);
+
+        focus(&mut tree);
+        tree.apply(vec![MountOperation::Blur { tag: 4 }]);
+        assert_eq!(tree.take_focus_change(), None);
+        tree.apply(vec![MountOperation::Blur { tag: 6 }]);
+        assert_eq!(tree.take_focus_change(), lost);
+
+        // With the view around it.
+        focus(&mut tree);
+        let mut hidden = view(10.0, 0.0, 50.0, 50.0);
+        hidden.hidden = true;
+        tree.apply(vec![MountOperation::Update {
+            tag: 2,
+            view: hidden,
+        }]);
+        assert_eq!(tree.take_focus_change(), lost);
+
+        data(&mut tree, 2).hidden = false;
+        focus(&mut tree);
+        let index = tree.views[&2].children.iter().position(|tag| *tag == 6);
+        tree.apply(vec![
+            MountOperation::Remove {
+                tag: 6,
+                parent: 2,
+                index: index.unwrap(),
+            },
+            MountOperation::Delete { tag: 6 },
+        ]);
+        assert_eq!(tree.take_focus_change(), lost);
     }
 
     #[test]

@@ -53,6 +53,15 @@ impl Pointer {
         }
     }
 
+    /// The view the main button is held on.
+    pub fn pressed(&self) -> Option<i32> {
+        self.pressed.map(|pressed| pressed.tag)
+    }
+
+    pub fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+
     pub fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
@@ -109,8 +118,7 @@ impl Pointer {
             self.report_move(target, button, runtime);
         }
         if button == MAIN {
-            let pressed = self.pressed.map(|pressed| pressed.tag);
-            if target.is_some() && target.map(|target| target.tag) == pressed {
+            if target.is_some() && target.map(|target| target.tag) == self.pressed() {
                 self.report(MouseAction::Click, target, button, runtime);
             }
             self.touch(TouchPhase::End, runtime);

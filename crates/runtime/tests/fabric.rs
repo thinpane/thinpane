@@ -142,7 +142,10 @@ impl Tree {
                 assert_eq!(self.node(*tag).parent.take(), Some(*parent));
             }
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
-            MountOperation::ScrollTo { .. } | MountOperation::ScrollToEnd { .. } => {
+            MountOperation::ScrollTo { .. }
+            | MountOperation::ScrollToEnd { .. }
+            | MountOperation::Focus { .. }
+            | MountOperation::Blur { .. } => {
                 self.scrolls.push(operation.clone());
             }
             MountOperation::SetImage { tag, image } => {

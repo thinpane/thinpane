@@ -435,7 +435,8 @@ ImageSource toImageSource(const react::ImageSource& source) {
 } // namespace
 
 ViewData toViewData(const react::ShadowView& shadowView) {
-  const auto& props = static_cast<const react::BaseViewProps&>(*shadowView.props);
+  const auto& props = static_cast<const react::ViewProps&>(*shadowView.props);
+  const auto& state = props.accessibilityState;
   const auto borders = props.resolveBorderMetrics(shadowView.layoutMetrics);
   const auto& radii = borders.borderRadii;
   auto toRadius = [](const react::CornerRadii& radius) {
@@ -523,6 +524,8 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .bottom = props.hitSlop.bottom,
           },
       .cursor = toCursor(props.cursor),
+      // As on Android, disabled ones can't.
+      .focusable = props.focusable && !(state && state->disabled),
       .scrolling = toScrolling(shadowView),
   };
 }

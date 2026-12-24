@@ -23,7 +23,7 @@ use rustix::{
     process::{Pid, PidfdFlags, pidfd_open},
 };
 use smithay::{
-    backend::input::{Axis, ButtonState},
+    backend::input::{Axis, ButtonState, KeyState},
     reexports::wayland_server::Display,
 };
 
@@ -34,6 +34,15 @@ pub use picture::Picture;
 
 /// How long the app has to do what a test waits for.
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A key, with the code Linux gives it.
+#[derive(Clone, Copy)]
+pub enum Key {
+    Tab = 15,
+    Enter = 28,
+    Shift = 42,
+    Space = 57,
+}
 
 /// An app running in a window of its own. It's killed if it's still running
 /// when this is dropped.
@@ -253,6 +262,18 @@ impl App {
                 }
                 Progress::Exited => panic!("the app ended"),
             }
+        }
+    }
+
+    /// Presses a key and lets go of it, while others are held.
+    pub fn press_key(&mut self, held: &[Key], key: Key) {
+        for key in held {
+            self.compositor.key(*key, KeyState::Pressed);
+        }
+        self.compositor.key(key, KeyState::Pressed);
+        self.compositor.key(key, KeyState::Released);
+        for key in held {
+            self.compositor.key(*key, KeyState::Released);
         }
     }
 

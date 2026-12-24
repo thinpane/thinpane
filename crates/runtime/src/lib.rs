@@ -86,6 +86,8 @@ mod ffi {
         hit_slop: Edges,
         /// `Auto` is the parent's.
         cursor: Cursor,
+        /// Whether the keyboard can go to it.
+        focusable: bool,
         scrolling: Scrolling,
     }
 
@@ -798,6 +800,8 @@ mod ffi {
         fn update(self: &mut Transaction, tag: i32, view: ViewData);
         fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset);
         fn scroll_to_end(self: &mut Transaction, tag: i32);
+        fn focus(self: &mut Transaction, tag: i32);
+        fn blur(self: &mut Transaction, tag: i32);
         fn set_text(self: &mut Transaction, tag: i32, x: f32, y: f32, layout: &LayoutHandle);
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
 
@@ -842,6 +846,8 @@ mod ffi {
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn mouse(&self, event: &MouseEvent);
+        fn focus_changed(&self, tag: i32, is_focused: bool);
+        fn press(&self, tag: i32);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
@@ -1023,14 +1029,22 @@ pub enum MountOperation {
         tag: i32,
         image: Image,
     },
-    /// Scrolls a view that the app can have deleted meanwhile. This and the next
-    /// come last in a transaction.
+    /// Scrolls a view that the app can have deleted meanwhile. This and those
+    /// below come last in a transaction.
     ScrollTo {
         tag: i32,
         offset: Offset,
     },
     /// Scrolls to the right end if it's horizontal, and otherwise to the bottom.
     ScrollToEnd {
+        tag: i32,
+    },
+    /// Gives a view the focus.
+    Focus {
+        tag: i32,
+    },
+    /// Takes the focus from a view, if it has it.
+    Blur {
         tag: i32,
     },
 }
@@ -1074,6 +1088,14 @@ impl Transaction {
 
     fn scroll_to_end(&mut self, tag: i32) {
         self.0.push(MountOperation::ScrollToEnd { tag });
+    }
+
+    fn focus(&mut self, tag: i32) {
+        self.0.push(MountOperation::Focus { tag });
+    }
+
+    fn blur(&mut self, tag: i32) {
+        self.0.push(MountOperation::Blur { tag });
     }
 
     fn set_text(&mut self, tag: i32, x: f32, y: f32, layout: &LayoutHandle) {
@@ -1256,6 +1278,16 @@ impl Runtime {
     /// Tells the app about the mouse. It learns from this what's hovered.
     pub fn mouse(&self, event: MouseEvent) {
         self.instance.mouse(&event);
+    }
+
+    /// Tells the app that a view got the focus or lost it.
+    pub fn focus_changed(&self, tag: i32, is_focused: bool) {
+        self.instance.focus_changed(tag, is_focused);
+    }
+
+    /// Presses a view without touching it, as with a key.
+    pub fn press(&self, tag: i32) {
+        self.instance.press(tag);
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where

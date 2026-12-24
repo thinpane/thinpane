@@ -21,6 +21,10 @@ add_compile_definitions(RN_BUILDING)
 # Some of React Native's CMake files use this without including it.
 include(${REACT_COMMON_DIR}/cmake-utils/internal/react-native-platform-selector.cmake)
 
+# Our versions of the headers that React Native has for each platform. They have to be
+# found before its own.
+include_directories(BEFORE platform)
+
 set(react_common_directories
   callinvoker
   cxxreact
@@ -110,6 +114,7 @@ add_library(host STATIC
   js_thread.cpp
   native_modules.cpp
   networking.cpp
+  platform/react/renderer/components/view/HostPlatformViewProps.cpp
   text_layouts.cpp
   view_data.cpp
   web_sockets.cpp)

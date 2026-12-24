@@ -50,6 +50,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
   void mouse(const MouseEvent& mouse);
+  void focusChanged(facebook::react::Tag tag, bool isFocused);
+  void press(facebook::react::Tag tag);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);

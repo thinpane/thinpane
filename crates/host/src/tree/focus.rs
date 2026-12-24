@@ -1,0 +1,176 @@
+//! Which view the keyboard goes to.
+
+use kurbo::{Affine, Vec2};
+use runtime::ROOT_TAG;
+
+use super::{ViewTree, placement, size};
+
+#[derive(Default)]
+pub struct Focus {
+    pub view: Option<i32>,
+    /// Whether it's marked, which only those who use the keyboard need.
+    pub is_shown: bool,
+    /// Whether the keyboard was used last.
+    uses_keyboard: bool,
+    /// The one the app was told about.
+    reported: Option<i32>,
+}
+
+impl ViewTree {
+    pub fn focused(&self) -> Option<i32> {
+        self.focus.view
+    }
+
+    /// The view that lost the focus and the one that got it since the last call, if
+    /// the app has to be told.
+    pub fn take_focus_change(&mut self) -> Option<(Option<i32>, Option<i32>)> {
+        let Focus { view, reported, .. } = &mut self.focus;
+        (reported != view).then(|| (std::mem::replace(reported, *view), *view))
+    }
+
+    /// Focuses a view that can be, and scrolls to it.
+    pub(super) fn focus(&mut self, tag: i32) {
+        if self.can_focus(tag) {
+            self.set_focus(Some(tag));
+            self.scroll_into_view(tag);
+        }
+    }
+
+    pub(super) fn blur(&mut self, tag: i32) {
+        if self.focus.view == Some(tag) {
+            self.set_focus(None);
+        }
+    }
+
+    /// Focuses the view that was pressed with the mouse or one around it, or none if
+    /// they can't be.
+    pub fn focus_pressed(&mut self, pressed: Option<i32>) {
+        self.focus.uses_keyboard = false;
+        let mut next = pressed;
+        while let Some(tag) = next
+            && !self.can_focus(tag)
+        {
+            next = self.views.get(&tag).and_then(|view| view.parent);
+        }
+        self.set_focus(next);
+    }
+
+    /// Focuses the next view, or the one before. After the last comes the first.
+    pub fn move_focus(&mut self, is_backwards: bool) {
+        self.focus.uses_keyboard = true;
+        let mut views = Vec::new();
+        self.find_focusable(ROOT_TAG, &mut views);
+        let Some(last) = views.len().checked_sub(1) else {
+            return;
+        };
+        let current = views.iter().position(|tag| Some(*tag) == self.focus.view);
+        let next = match (current, is_backwards) {
+            (Some(index), false) if index < last => index + 1,
+            (_, false) => 0,
+            (Some(index), true) if index > 0 => index - 1,
+            (_, true) => last,
+        };
+        self.focus(views[next]);
+    }
+
+    /// Takes the focus from a view that can't have it any more.
+    pub(super) fn check_focus(&mut self) {
+        if let Some(tag) = self.focus.view
+            && !self.can_focus(tag)
+        {
+            self.set_focus(None);
+        }
+    }
+
+    fn set_focus(&mut self, view: Option<i32>) {
+        if self.focus.view != view {
+            self.focus.view = view;
+            self.focus.is_shown = self.focus.uses_keyboard;
+        } else if self.focus.uses_keyboard {
+            self.focus.is_shown = true;
+        }
+    }
+
+    /// Adds those in a view, in the order they're in.
+    fn find_focusable(&self, tag: i32, found: &mut Vec<i32>) {
+        for &child in &self.views[&tag].children {
+            let (_, data) = self.mounted(child);
+            if data.hidden {
+                continue;
+            }
+            if data.focusable {
+                found.push(child);
+            }
+            self.find_focusable(child, found);
+        }
+    }
+
+    fn can_focus(&self, tag: i32) -> bool {
+        let is_focusable = |tag| {
+            let view = self.views.get(&tag)?;
+            Some(view.data.as_ref()?.focusable)
+        };
+        is_focusable(tag) == Some(true) && self.is_shown(tag)
+    }
+
+    /// Whether neither it nor a view around it is hidden.
+    fn is_shown(&self, mut tag: i32) -> bool {
+        while tag != ROOT_TAG {
+            let Some(view) = self.views.get(&tag) else {
+                return false;
+            };
+            let (Some(data), Some(parent)) = (&view.data, view.parent) else {
+                return false;
+            };
+            if data.hidden {
+                return false;
+            }
+            tag = parent;
+        }
+        true
+    }
+
+    /// Scrolls the views around one as little as needed to show it.
+    fn scroll_into_view(&mut self, mut tag: i32) {
+        let (_, data) = self.mounted(tag);
+        let mut area = size(data).to_rect();
+        while let Some(parent) = self.views[&tag].parent {
+            let (_, data) = self.mounted(tag);
+            area = placement(data).transform_rect_bbox(area);
+            let around = &self.views[&parent];
+            let Some(data) = &around.data else {
+                return;
+            };
+            if data.scrolling.enabled {
+                let shown = size(data);
+                let scroll = around.scroll;
+                let to = Vec2::new(
+                    nearest(scroll.x, shown.width, area.x0, area.x1),
+                    nearest(scroll.y, shown.height, area.y0, area.y1),
+                );
+                self.scroll_to(parent, to);
+            }
+            area = Affine::translate(-self.views[&parent].scroll).transform_rect_bbox(area);
+            tag = parent;
+        }
+    }
+}
+
+/// How far to scroll to show what's from `start` to `end`. Where it starts matters
+/// most, if there isn't enough space.
+fn nearest(scroll: f64, space: f64, start: f64, end: f64) -> f64 {
+    scroll.max(end - space).min(start)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest;
+
+    #[test]
+    fn scrolls_as_little_as_needed() {
+        assert_eq!(nearest(50.0, 100.0, 60.0, 80.0), 50.0);
+        assert_eq!(nearest(50.0, 100.0, 20.0, 40.0), 20.0);
+        assert_eq!(nearest(50.0, 100.0, 140.0, 160.0), 60.0);
+        assert_eq!(nearest(50.0, 100.0, 80.0, 300.0), 80.0);
+    }
+}

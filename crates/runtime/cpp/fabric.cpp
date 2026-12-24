@@ -345,11 +345,14 @@ void Fabric::runAnimations() {
 
 void Fabric::schedulerDidDispatchCommand(
     const react::ShadowView& view, const std::string& name, const folly::dynamic& arguments) {
-  if (!isScrollView(view)) {
-    return;
-  }
   std::function<void(Transaction&)> command;
-  if (name == "scrollTo") {
+  if (name == "focus") {
+    command = [tag = view.tag](Transaction& transaction) { transaction.focus(tag); };
+  } else if (name == "blur") {
+    command = [tag = view.tag](Transaction& transaction) { transaction.blur(tag); };
+  } else if (!isScrollView(view)) {
+    return;
+  } else if (name == "scrollTo") {
     auto x = static_cast<float>(arguments[0].asDouble());
     auto y = static_cast<float>(arguments[1].asDouble());
     command = [tag = view.tag, x, y](Transaction& transaction) {
@@ -570,6 +573,30 @@ void Fabric::mouse(const MouseEvent& mouse) {
     case MouseAction::Cancel:
       emitter->onPointerCancel(std::move(event));
       break;
+  }
+}
+
+void Fabric::focusChanged(react::Tag tag, bool isFocused) {
+  // It may be gone, and then JavaScript doesn't expect to hear of it.
+  auto view = views_.find(tag);
+  if (view == views_.end()) {
+    return;
+  }
+  const auto& emitter = static_cast<const react::ViewEventEmitter&>(*view->second.eventEmitter);
+  if (isFocused) {
+    emitter.onFocus();
+  } else {
+    emitter.onBlur();
+  }
+}
+
+void Fabric::press(react::Tag tag) {
+  if (auto view = views_.find(tag); view != views_.end()) {
+    // Without a pointer, React Native takes it for a press.
+    view->second.eventEmitter->dispatchEvent(
+        "click",
+        react::EventEmitter::defaultPayloadFactory(),
+        react::RawEvent::Category::Discrete);
   }
 }
 

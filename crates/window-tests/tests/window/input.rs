@@ -1,6 +1,8 @@
 //! Checks how views respond to the mouse.
 
-use crate::{open, open_scaled};
+use test_compositor::{Key, Picture};
+
+use crate::{assert_picture, open, open_scaled};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -127,4 +129,52 @@ fn shows_cursors() {
     app.move_mouse(175, 25);
     app.press();
     app.wait_for_cursor(Some("grabbing"));
+}
+
+/// Those that can be focused are at 25, 125 and 475.
+#[test]
+fn moves_focus_with_the_keyboard() {
+    const FOCUSED: [u8; 3] = [0, 255, 0];
+    let mut app = open("FocusedButtons", 150, 200);
+    app.wait_for(|picture| picture.pixel(50, 25) == RED);
+    app.press_key(&[], Key::Tab);
+    app.wait_for(|picture| picture.pixel(50, 25) == FOCUSED);
+    // It skips the disabled and the hidden one.
+    app.press_key(&[], Key::Tab);
+    let picture =
+        app.wait_for(|picture| picture.pixel(50, 25) == RED && picture.pixel(50, 125) == FOCUSED);
+    assert_eq!(picture.pixel(50, 75), RED);
+    assert_picture("Focus", &picture);
+
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| picture.pixel(50, 125) == BLUE);
+    app.press_key(&[Key::Shift], Key::Tab);
+    app.wait_for(|picture| picture.pixel(50, 25) == FOCUSED);
+    app.press_key(&[], Key::Space);
+    app.wait_for(|picture| picture.pixel(50, 25) == BLUE);
+
+    // The last comes before the first. It has to scroll to the end for it.
+    app.press_key(&[Key::Shift], Key::Tab);
+    app.wait_for(|picture| picture.pixel(50, 175) == FOCUSED);
+    // It focuses the first, which scrolls back.
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| picture.pixel(50, 25) == FOCUSED && picture.pixel(50, 125) == RED);
+}
+
+#[test]
+fn clicks_focus_without_a_mark() {
+    let mut app = open("FocusedButtons", 150, 200);
+    app.wait_for(|picture| picture.pixel(50, 25) == RED);
+    app.move_mouse(50, 25);
+    app.press();
+    let is_even =
+        |picture: &Picture, color| picture.pixel(50, 25) == color && picture.pixel(50, 1) == color;
+    app.wait_for(|picture| is_even(picture, PRESSED));
+    app.release();
+    app.wait_for(|picture| is_even(picture, BLUE));
+    // Next to it, which takes the focus away.
+    app.click(125, 25);
+    app.wait_for(|picture| is_even(picture, RED));
+    app.press_key(&[], Key::Tab);
+    app.wait_for(|picture| picture.pixel(50, 25) == PRESSED && picture.pixel(50, 1) != PRESSED);
 }

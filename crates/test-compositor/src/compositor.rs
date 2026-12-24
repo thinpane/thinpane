@@ -6,14 +6,14 @@ use smithay::{
     backend::{
         allocator::{Fourcc, dmabuf::Dmabuf},
         egl::{EGLContext, EGLDevice, EGLDisplay},
-        input::{Axis, AxisSource, ButtonState},
+        input::{Axis, AxisSource, ButtonState, KeyState},
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
     delegate_compositor, delegate_cursor_shape, delegate_dmabuf, delegate_fractional_scale,
     delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
-        keyboard::{KeyboardHandle, XkbConfig},
+        keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
     },
     reexports::{
@@ -54,7 +54,7 @@ use smithay::{
     },
 };
 
-use crate::Picture;
+use crate::{Key, Picture};
 
 /// The code Linux gives the main mouse button, `BTN_LEFT`.
 pub const MAIN_BUTTON: u32 = 0x110;
@@ -174,6 +174,17 @@ impl Compositor {
         let mouse = self.mouse.clone();
         mouse.button(self, &event);
         mouse.frame(self);
+    }
+
+    pub fn key(&mut self, key: Key, state: KeyState) {
+        // XKB's codes are higher than Linux's.
+        let code = Keycode::new(key as u32 + 8);
+        let keyboard = self.keyboard.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = self.time();
+        keyboard.input::<(), _>(self, code, state, serial, time, |_, _, _| {
+            FilterResult::Forward
+        });
     }
 
     /// Gives the window the keyboard, or takes it away.

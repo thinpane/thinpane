@@ -112,6 +112,21 @@ fn frame(data: &ViewData) -> NonUniformRoundedRect {
     NonUniformRoundedRect::new(size(data).to_rect(), radii(&data.corner_radii))
 }
 
+/// Marks the view the keyboard goes to. Two colors show on any background, and what's
+/// inside the frame isn't cut off by the views around it.
+pub fn draw_focus(data: &ViewData, scene: &mut impl PaintScene, transform: Affine) {
+    let frame = frame(data);
+    for (width, offset, color) in [(2.0, -2.0, 0xff1a_73e8), (1.0, -3.0, 0xffff_ffff)] {
+        let outline = Outline {
+            width,
+            offset,
+            color,
+            style: BorderStyle::Solid,
+        };
+        draw_outline(&outline, &frame, scene, transform);
+    }
+}
+
 fn draw_shadows<'a>(
     shadows: impl DoubleEndedIterator<Item = &'a BoxShadow>,
     shape: &NonUniformRoundedRect,

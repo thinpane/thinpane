@@ -44,6 +44,8 @@ class Instance {
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void mouse(const MouseEvent& event) const;
+  void focus_changed(int32_t tag, bool is_focused) const;
+  void press(int32_t tag) const;
   void scrolled(int32_t tag, Offset offset) const;
   void dragged(int32_t tag, DragPhase phase, Offset offset) const;
   void image_loading(int32_t tag) const;

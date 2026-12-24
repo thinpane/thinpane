@@ -396,6 +396,37 @@ function Cursors() {
   );
 }
 
+// Buttons that are green while focused, and blue once pressed. The keyboard skips two
+// of them. The last is further down, and pressing it focuses the first.
+function FocusedButtons() {
+  const first = useRef(null);
+  return (
+    <ScrollView>
+      <FocusedButton ref={first} />
+      <FocusedButton disabled />
+      <View style={{display: 'none'}}>
+        <FocusedButton />
+      </View>
+      <FocusedButton style={{borderRadius: 15}} />
+      <View style={{height: 300}} />
+      <FocusedButton onPress={() => first.current.focus()} />
+    </ScrollView>
+  );
+}
+
+function FocusedButton({onPress, style, ...props}) {
+  const [color, setColor] = useState('#ff0000');
+  return (
+    <Pressable
+      {...props}
+      onFocus={() => setColor('#00ff00')}
+      onBlur={() => setColor('#ff0000')}
+      onPress={onPress ?? (() => setColor('#0000ff'))}
+      style={[{width: 100, height: 50, backgroundColor: color}, style]}
+    />
+  );
+}
+
 // A button that's half cut off, in front of another that fills the window. Both
 // change color once pressed.
 function ClippedButton() {
@@ -1193,6 +1224,7 @@ AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('FocusedButtons', () => FocusedButtons);
 AppRegistry.registerComponent('HoveredButtons', () => HoveredButtons);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('ImageEffects', () => ImageEffects);

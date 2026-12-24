@@ -53,6 +53,11 @@ class FeatureFlags final : public react::ReactNativeFeatureFlagsOverridesOSSStab
   bool shouldPressibilityUseW3CPointerEventsForHover() override {
     return true;
   }
+
+  // For `focus()` and `blur()` on views.
+  bool enableImperativeFocus() override {
+    return true;
+  }
 };
 
 // The flags belong to the process and can be set only once.
@@ -261,6 +266,14 @@ void Instance::touch(const Touch& touch) const {
 
 void Instance::mouse(const MouseEvent& event) const {
   state_->fabric->mouse(event);
+}
+
+void Instance::focus_changed(int32_t tag, bool isFocused) const {
+  state_->fabric->focusChanged(tag, isFocused);
+}
+
+void Instance::press(int32_t tag) const {
+  state_->fabric->press(tag);
 }
 
 void Instance::scrolled(int32_t tag, Offset offset) const {
