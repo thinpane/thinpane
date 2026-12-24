@@ -238,6 +238,24 @@ impl App {
         self.compositor.remove_mouse();
     }
 
+    /// Runs the app until the mouse cursor has this name, or is hidden.
+    #[track_caller]
+    pub fn wait_for_cursor(&mut self, name: Option<&str>) {
+        let deadline = Instant::now() + TIMEOUT;
+        while self.compositor.cursor != name {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => {
+                    panic!(
+                        "the cursor is {:?} and not {name:?}",
+                        self.compositor.cursor
+                    )
+                }
+                Progress::Exited => panic!("the app ended"),
+            }
+        }
+    }
+
     /// Gives the window the keyboard, which it has at first, or takes it away.
     pub fn focus(&mut self, is_focused: bool) {
         self.compositor.focus_window(is_focused);

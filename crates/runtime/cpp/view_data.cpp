@@ -18,6 +18,83 @@ namespace react = facebook::react;
 
 namespace {
 
+Cursor toCursor(react::Cursor cursor) {
+  switch (cursor) {
+    case react::Cursor::Auto:
+      return Cursor::Auto;
+    case react::Cursor::Alias:
+      return Cursor::Alias;
+    case react::Cursor::AllScroll:
+      return Cursor::AllScroll;
+    case react::Cursor::Cell:
+      return Cursor::Cell;
+    case react::Cursor::ColResize:
+      return Cursor::ColResize;
+    case react::Cursor::ContextMenu:
+      return Cursor::ContextMenu;
+    case react::Cursor::Copy:
+      return Cursor::Copy;
+    case react::Cursor::Crosshair:
+      return Cursor::Crosshair;
+    case react::Cursor::Default:
+      return Cursor::Default;
+    case react::Cursor::EResize:
+      return Cursor::EResize;
+    case react::Cursor::EWResize:
+      return Cursor::EWResize;
+    case react::Cursor::Grab:
+      return Cursor::Grab;
+    case react::Cursor::Grabbing:
+      return Cursor::Grabbing;
+    case react::Cursor::Help:
+      return Cursor::Help;
+    case react::Cursor::Move:
+      return Cursor::Move;
+    case react::Cursor::NEResize:
+      return Cursor::NEResize;
+    case react::Cursor::NESWResize:
+      return Cursor::NESWResize;
+    case react::Cursor::NResize:
+      return Cursor::NResize;
+    case react::Cursor::NSResize:
+      return Cursor::NSResize;
+    case react::Cursor::NWResize:
+      return Cursor::NWResize;
+    case react::Cursor::NWSEResize:
+      return Cursor::NWSEResize;
+    case react::Cursor::NoDrop:
+      return Cursor::NoDrop;
+    case react::Cursor::None:
+      return Cursor::None;
+    case react::Cursor::NotAllowed:
+      return Cursor::NotAllowed;
+    case react::Cursor::Pointer:
+      return Cursor::Pointer;
+    case react::Cursor::Progress:
+      return Cursor::Progress;
+    case react::Cursor::RowResize:
+      return Cursor::RowResize;
+    case react::Cursor::SResize:
+      return Cursor::SResize;
+    case react::Cursor::SEResize:
+      return Cursor::SEResize;
+    case react::Cursor::SWResize:
+      return Cursor::SWResize;
+    case react::Cursor::Text:
+      return Cursor::Text;
+    case react::Cursor::Url:
+      return Cursor::Url;
+    case react::Cursor::WResize:
+      return Cursor::WResize;
+    case react::Cursor::Wait:
+      return Cursor::Wait;
+    case react::Cursor::ZoomIn:
+      return Cursor::ZoomIn;
+    case react::Cursor::ZoomOut:
+      return Cursor::ZoomOut;
+  }
+}
+
 PointerEvents toPointerEvents(react::PointerEventsMode mode) {
   switch (mode) {
     case react::PointerEventsMode::Auto:
@@ -445,6 +522,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
               .right = props.hitSlop.right,
               .bottom = props.hitSlop.bottom,
           },
+      .cursor = toCursor(props.cursor),
       .scrolling = toScrolling(shadowView),
   };
 }

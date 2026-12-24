@@ -6,6 +6,7 @@ export default {
   ...AndroidViewConfig,
   validAttributes: {
     ...AndroidViewConfig.validAttributes,
+    cursor: true,
     // Android sends these events to all views, but React Native's C++ only to those
     // that have a listener.
     onPointerDown: true,

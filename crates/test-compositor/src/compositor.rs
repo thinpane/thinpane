@@ -9,8 +9,8 @@ use smithay::{
         input::{Axis, AxisSource, ButtonState},
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
-    delegate_compositor, delegate_dmabuf, delegate_fractional_scale, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_compositor, delegate_cursor_shape, delegate_dmabuf, delegate_fractional_scale,
+    delegate_seat, delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{KeyboardHandle, XkbConfig},
@@ -36,6 +36,7 @@ use smithay::{
             BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
             SurfaceAttributes, with_states,
         },
+        cursor_shape::CursorShapeManagerState,
         dmabuf::{
             DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
             get_dmabuf,
@@ -48,6 +49,7 @@ use smithay::{
             decoration::{XdgDecorationHandler, XdgDecorationState},
         },
         shm::{ShmHandler, ShmState},
+        tablet_manager::TabletSeatHandler,
         viewporter::ViewporterState,
     },
 };
@@ -73,6 +75,8 @@ pub struct Compositor {
     started: Instant,
     window: Option<ToplevelSurface>,
     pub opened_windows: u32,
+    /// The name of the mouse cursor, unless it's hidden.
+    pub cursor: Option<&'static str>,
     /// What the window shows.
     pub picture: Option<Picture>,
     /// How many frames the window has shown.
@@ -101,6 +105,8 @@ impl Compositor {
         // How apps learn the scale, and say that they drew for it.
         FractionalScaleManagerState::new::<Self>(display);
         ViewporterState::new::<Self>(display);
+        // Apps say which cursor they want, instead of drawing it.
+        CursorShapeManagerState::new::<Self>(display);
         // Apps ask who draws the title bar. Here nobody does.
         XdgDecorationState::new::<Self>(display);
         let mut seats = SeatState::new();
@@ -124,6 +130,7 @@ impl Compositor {
             started: Instant::now(),
             window: None,
             opened_windows: 0,
+            cursor: None,
             picture: None,
             frames: 0,
             copies_frames: true,
@@ -429,10 +436,19 @@ impl SeatHandler for Compositor {
 
     fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
 
-    fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
+    fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor = match image {
+            CursorImageStatus::Named(icon) => Some(icon.name()),
+            _ => None,
+        };
+    }
 }
 
+// Cursors need it, but there are no tablets.
+impl TabletSeatHandler for Compositor {}
+
 delegate_compositor!(Compositor);
+delegate_cursor_shape!(Compositor);
 delegate_dmabuf!(Compositor);
 delegate_fractional_scale!(Compositor);
 delegate_seat!(Compositor);

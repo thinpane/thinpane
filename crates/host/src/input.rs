@@ -1,6 +1,9 @@
 use kurbo::Point;
-use runtime::{Modifiers, MouseAction, MouseEvent, Runtime, Touch, TouchPhase};
-use winit::event::MouseButton;
+use runtime::{Cursor, Modifiers, MouseAction, MouseEvent, Runtime, Touch, TouchPhase};
+use winit::{
+    event::MouseButton,
+    window::{CursorIcon, Window},
+};
 
 use crate::tree::{Target, ViewTree};
 
@@ -17,6 +20,10 @@ pub struct Pointer {
     hovered: Option<i32>,
     /// Where the main button went down.
     pressed: Option<Target>,
+    /// What the view under it wants it to look like.
+    cursor: Option<Cursor>,
+    /// What it looks like.
+    shown_cursor: Option<Cursor>,
 }
 
 impl Pointer {
@@ -35,6 +42,17 @@ impl Pointer {
         self.is_inside.then_some(self.position)
     }
 
+    /// Makes it look like the view under it wants.
+    pub fn update_cursor(&mut self, window: &Window) {
+        let cursor = self.cursor.unwrap_or(Cursor::Default);
+        if self.shown_cursor.replace(cursor) != Some(cursor) {
+            if let Some(icon) = icon(cursor) {
+                window.set_cursor(icon);
+            }
+            window.set_cursor_visible(cursor != Cursor::None);
+        }
+    }
+
     pub fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
@@ -42,7 +60,8 @@ impl Pointer {
     pub fn move_to(&mut self, position: Point, tree: &ViewTree, runtime: &Runtime) {
         self.position = position;
         self.is_inside = true;
-        self.report_move(self.target(tree), -1, runtime);
+        let target = self.target(tree);
+        self.report_move(target, -1, runtime);
         self.touch(TouchPhase::Move, runtime);
     }
 
@@ -104,7 +123,8 @@ impl Pointer {
     pub fn cancel(&mut self, tree: &ViewTree, runtime: &Runtime) {
         if self.buttons != 0 {
             self.buttons = 0;
-            self.report(MouseAction::Cancel, self.target(tree), -1, runtime);
+            let target = self.target(tree);
+            self.report(MouseAction::Cancel, target, -1, runtime);
             // This leaves all views too.
             self.hovered = None;
         }
@@ -112,8 +132,10 @@ impl Pointer {
         self.pressed = None;
     }
 
-    fn target(&self, tree: &ViewTree) -> Option<Target> {
-        tree.hit_test(self.position()?)
+    fn target(&mut self, tree: &ViewTree) -> Option<Target> {
+        let target = self.position().and_then(|position| tree.hit_test(position));
+        self.cursor = target.map(|target| target.cursor);
+        target
     }
 
     fn report_move(&mut self, target: Option<Target>, button: i32, runtime: &Runtime) {
@@ -175,4 +197,45 @@ fn number(button: MouseButton) -> Option<(i32, i32)> {
         MouseButton::Forward => Some((4, 16)),
         MouseButton::Other(_) => None,
     }
+}
+
+/// None hides it.
+fn icon(cursor: Cursor) -> Option<CursorIcon> {
+    Some(match cursor {
+        Cursor::None => return None,
+        Cursor::Alias => CursorIcon::Alias,
+        Cursor::AllScroll => CursorIcon::AllScroll,
+        Cursor::Cell => CursorIcon::Cell,
+        Cursor::ColResize => CursorIcon::ColResize,
+        Cursor::ContextMenu => CursorIcon::ContextMenu,
+        Cursor::Copy => CursorIcon::Copy,
+        Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::EResize => CursorIcon::EResize,
+        Cursor::EWResize => CursorIcon::EwResize,
+        Cursor::Grab => CursorIcon::Grab,
+        Cursor::Grabbing => CursorIcon::Grabbing,
+        Cursor::Help => CursorIcon::Help,
+        Cursor::Move => CursorIcon::Move,
+        Cursor::NEResize => CursorIcon::NeResize,
+        Cursor::NESWResize => CursorIcon::NeswResize,
+        Cursor::NResize => CursorIcon::NResize,
+        Cursor::NSResize => CursorIcon::NsResize,
+        Cursor::NWResize => CursorIcon::NwResize,
+        Cursor::NWSEResize => CursorIcon::NwseResize,
+        Cursor::NoDrop => CursorIcon::NoDrop,
+        Cursor::NotAllowed => CursorIcon::NotAllowed,
+        Cursor::Pointer => CursorIcon::Pointer,
+        Cursor::Progress => CursorIcon::Progress,
+        Cursor::RowResize => CursorIcon::RowResize,
+        Cursor::SResize => CursorIcon::SResize,
+        Cursor::SEResize => CursorIcon::SeResize,
+        Cursor::SWResize => CursorIcon::SwResize,
+        Cursor::Text => CursorIcon::Text,
+        Cursor::WResize => CursorIcon::WResize,
+        Cursor::Wait => CursorIcon::Wait,
+        Cursor::ZoomIn => CursorIcon::ZoomIn,
+        Cursor::ZoomOut => CursorIcon::ZoomOut,
+        // There's no way to say which picture `Url` means.
+        _ => CursorIcon::Default,
+    })
 }

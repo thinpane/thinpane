@@ -230,6 +230,7 @@ impl OpenWindow {
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
         self.pointer.follow_views(&self.tree, &self.runtime);
+        self.pointer.update_cursor(&self.window);
         let scale = self.window.scale_factor();
         for (tag, event) in self.tree.load_images(&mut self.images, scale) {
             self.report_image(tag, &event);
@@ -402,6 +403,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     &open.tree,
                     &open.runtime,
                 );
+                open.pointer.update_cursor(&open.window);
             }
             WindowEvent::CursorLeft { .. } => open.pointer.leave(&open.tree, &open.runtime),
             WindowEvent::ModifiersChanged(modifiers) => {

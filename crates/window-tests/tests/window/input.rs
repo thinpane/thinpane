@@ -108,3 +108,23 @@ fn right_clicks_do_not_press() {
     let picture = app.wait_for(|picture| picture.pixel(150, 50) == BLUE);
     assert_eq!(picture.pixel(50, 350), RED);
 }
+
+#[test]
+fn shows_cursors() {
+    let mut app = open("Cursors", 300, 100);
+    app.wait_for(|picture| picture.pixel(25, 25) == RED);
+    for (x, cursor) in [
+        (25, Some("pointer")),
+        (75, Some("text")),
+        (125, None),
+        (175, Some("nesw-resize")),
+        (250, Some("default")),
+    ] {
+        app.move_mouse(x, 25);
+        app.wait_for_cursor(cursor);
+    }
+    // It also changes without the mouse moving.
+    app.move_mouse(175, 25);
+    app.press();
+    app.wait_for_cursor(Some("grabbing"));
+}

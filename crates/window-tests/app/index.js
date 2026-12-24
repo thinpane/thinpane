@@ -378,6 +378,24 @@ function HoveredButton({onPress}) {
   );
 }
 
+// Four squares in a row, in a view with a cursor. The first uses that one, and the
+// last changes its own when pressed.
+function Cursors() {
+  const [isPressed, setPressed] = useState(false);
+  const square = {width: 50, height: 50, backgroundColor: '#ff0000'};
+  return (
+    <View style={{cursor: 'pointer', flexDirection: 'row', alignSelf: 'flex-start'}}>
+      <View style={square} />
+      <Text style={[square, {cursor: 'text'}]}>text</Text>
+      <View style={[square, {cursor: 'none'}]} />
+      <Pressable
+        onPressIn={() => setPressed(true)}
+        style={[square, {cursor: isPressed ? 'grabbing' : 'nesw-resize'}]}
+      />
+    </View>
+  );
+}
+
 // A button that's half cut off, in front of another that fills the window. Both
 // change color once pressed.
 function ClippedButton() {
@@ -1156,6 +1174,7 @@ AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
+AppRegistry.registerComponent('Cursors', () => Cursors);
 AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
 AppRegistry.registerComponent('TextLines', () => TextLines);

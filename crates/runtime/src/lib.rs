@@ -20,10 +20,10 @@ use text::{LayoutHandle, TextContext};
 pub use blobs::Blobs;
 pub use ffi::{
     Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorScheme, ColorStop,
-    CornerRadii, CornerRadius, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame, Gradient,
-    GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Modifiers, MouseAction,
-    MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling,
-    StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame,
+    Gradient, GradientDirection, HttpHeader, Image, ImageSource, JsError, Length, Modifiers,
+    MouseAction, MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat, ResizeMode,
+    Scrolling, StackFrame, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 
 #[cxx::bridge(namespace = "host")]
@@ -84,7 +84,50 @@ mod ffi {
         pointer_events: PointerEvents,
         /// How far outside of its frame it can be touched.
         hit_slop: Edges,
+        /// `Auto` is the parent's.
+        cursor: Cursor,
         scrolling: Scrolling,
+    }
+
+    /// What the mouse looks like, with the names CSS has.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Cursor {
+        Auto,
+        Alias,
+        AllScroll,
+        Cell,
+        ColResize,
+        ContextMenu,
+        Copy,
+        Crosshair,
+        Default,
+        EResize,
+        EWResize,
+        Grab,
+        Grabbing,
+        Help,
+        Move,
+        NEResize,
+        NESWResize,
+        NResize,
+        NSResize,
+        NWResize,
+        NWSEResize,
+        NoDrop,
+        None,
+        NotAllowed,
+        Pointer,
+        Progress,
+        RowResize,
+        SResize,
+        SEResize,
+        SWResize,
+        Text,
+        Url,
+        WResize,
+        Wait,
+        ZoomIn,
+        ZoomOut,
     }
 
     /// A position relative to the parent, and a size, in logical pixels.

@@ -8,7 +8,7 @@ use std::{
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
-use runtime::{MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
+use runtime::{Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
 use crate::{
@@ -72,6 +72,8 @@ pub struct Target {
     pub tag: i32,
     /// From the window's coordinates to its own.
     pub from_window: Affine,
+    /// Its own, or that of the nearest view around it that has one.
+    pub cursor: Cursor,
 }
 
 impl ViewTree {
@@ -508,7 +510,12 @@ impl ViewTree {
 
     /// The frontmost view that can be touched at a point in the window.
     pub fn hit_test(&self, point: Point) -> Option<Target> {
-        self.hit_test_children(&self.views[&ROOT_TAG], point, Affine::IDENTITY)
+        self.hit_test_children(
+            &self.views[&ROOT_TAG],
+            point,
+            Affine::IDENTITY,
+            Cursor::Default,
+        )
     }
 
     /// `from_window` is from the window's coordinates to the parent's.
@@ -517,6 +524,7 @@ impl ViewTree {
         parent: &View,
         point: Point,
         from_window: Affine,
+        cursor: Cursor,
     ) -> Option<Target> {
         let from_window = Affine::translate(parent.scroll) * from_window;
         let in_content = from_window * point;
@@ -531,6 +539,10 @@ impl ViewTree {
             }
             let from_window = placement.inverse() * from_window;
             let local = from_window * point;
+            let cursor = match data.cursor {
+                Cursor::Auto => cursor,
+                own => own,
+            };
             let (itself, children) = match data.pointer_events {
                 PointerEvents::None => (false, false),
                 PointerEvents::BoxNone => (false, true),
@@ -540,10 +552,14 @@ impl ViewTree {
             // Children can be outside of their parent, unless it cuts them off.
             let is_visible = !data.clips || boxes::inside(data).contains(local);
             let child = (children && is_visible)
-                .then(|| self.hit_test_children(view, point, from_window))
+                .then(|| self.hit_test_children(view, point, from_window, cursor))
                 .flatten();
             child.or_else(|| {
-                (itself && boxes::is_touchable(data, local)).then_some(Target { tag, from_window })
+                (itself && boxes::is_touchable(data, local)).then_some(Target {
+                    tag,
+                    from_window,
+                    cursor,
+                })
             })
         })
     }
@@ -690,6 +706,7 @@ mod tests {
             },
             clips: false,
             pointer_events: PointerEvents::Auto,
+            cursor: Cursor::Auto,
             hit_slop: none,
             scrolling: Scrolling {
                 range: Offset { x: 0.0, y: 0.0 },
@@ -750,9 +767,20 @@ mod tests {
             tree.hit_test(Point::new(100.0, 15.0)),
             Some(Target {
                 tag: 6,
-                from_window: Affine::translate((-30.0, -10.0))
+                from_window: Affine::translate((-30.0, -10.0)),
+                cursor: Cursor::Default,
             })
         );
+    }
+
+    #[test]
+    fn inherits_cursors() {
+        let mut tree = family();
+        data(&mut tree, 2).cursor = Cursor::Pointer;
+        data(&mut tree, 6).cursor = Cursor::Text;
+        let cursor = |x, y| tree.hit_test(Point::new(x, y)).unwrap().cursor;
+        assert_eq!(cursor(15.0, 5.0), Cursor::Pointer);
+        assert_eq!(cursor(35.0, 15.0), Cursor::Text);
     }
 
     #[test]
