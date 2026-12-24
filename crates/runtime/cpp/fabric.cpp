@@ -13,6 +13,7 @@
 #include <react/renderer/components/view/ViewComponentDescriptor.h>
 #include <react/renderer/runtimescheduler/RuntimeScheduler.h>
 
+#include "accessibility.h"
 #include "image_view.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
@@ -281,6 +282,7 @@ void Fabric::takeMutations(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Insert:
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
+        transaction.set_accessibility(newView.tag, toAccessibility(newView));
         setContent(transaction, newView);
         mount(newView);
         break;
@@ -289,6 +291,9 @@ void Fabric::takeMutations(Transaction& transaction) {
         break;
       case react::ShadowViewMutation::Update:
         transaction.update(newView.tag, toViewData(newView));
+        if (newView.props != oldView.props) {
+          transaction.set_accessibility(newView.tag, toAccessibility(newView));
+        }
         setContent(transaction, newView);
         mount(newView);
         if (isScrollView(newView)) {

@@ -106,6 +106,7 @@ add_library(yoga ALIAS yogacore)
 include(codegen.cmake)
 
 add_library(host STATIC
+  accessibility.cpp
   animation_frames.cpp
   blobs.cpp
   environment.cpp

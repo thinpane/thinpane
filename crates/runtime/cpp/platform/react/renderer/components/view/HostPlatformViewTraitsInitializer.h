@@ -6,8 +6,11 @@
 // Also takes the place of React Native's header.
 namespace facebook::react::HostPlatformViewTraitsInitializer {
 
-inline bool formsStackingContext(const ViewProps& /*props*/) {
-  return false;
+// Whether a view has to be mounted with its children in it. React Native only knows of
+// some of what assistive tools are told.
+inline bool formsStackingContext(const ViewProps& props) {
+  return props.role || !props.accessibilityRole.empty() || !props.accessibilityLabel.empty() ||
+      !props.accessibilityLabelledBy.value.empty();
 }
 
 // Whether a view has to be mounted, even if it shows nothing.

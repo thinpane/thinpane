@@ -424,6 +424,21 @@ impl App {
         }
     }
 
+    /// Runs the app until something else that it does is noticed. Panics with a message if
+    /// it never is.
+    #[track_caller]
+    pub fn run_until(&mut self, mut is_done: impl FnMut() -> bool, message: impl Fn() -> String) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !is_done() {
+            assert!(Instant::now() < deadline, "{}", message());
+            // The app doesn't wake the test for what this waits for.
+            let next = Instant::now() + Duration::from_millis(5);
+            if let Progress::Exited = self.run(next) {
+                panic!("the app ended");
+            }
+        }
+    }
+
     /// Gives the window the keyboard, which it has at first, or takes it away.
     pub fn focus(&mut self, is_focused: bool) {
         self.compositor.focus_window(is_focused);

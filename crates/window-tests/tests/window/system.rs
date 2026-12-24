@@ -8,9 +8,14 @@ use tokio::{
     runtime::Runtime,
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
-use zbus::{Connection, Guid, Message, connection::Builder, fdo, interface, zvariant::Value};
+use zbus::{Connection, Message, fdo, interface, zvariant::Value};
 
-use crate::{BUNDLE, clipboard::has_length, open, output};
+use crate::{
+    BUNDLE,
+    bus::{self, Address},
+    clipboard::has_length,
+    open, output,
+};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -20,32 +25,10 @@ const BLUE: [u8; 3] = [0, 0, 255];
 const DARK: u32 = 1;
 const LIGHT: u32 = 2;
 
-/// The name that messages from the desktop's settings come from.
-const SETTINGS: &str = ":1.1";
+/// The program with the desktop's settings, and the name its messages come from.
+const SETTINGS: (&str, &str) = ("org.freedesktop.portal.Desktop", ":1.1");
 
 const SETTINGS_PATH: &str = "/org/freedesktop/portal/desktop";
-
-/// Stands in for the bus that programs of a desktop talk over, with the app as the
-/// only other one on it.
-struct Bus;
-
-#[interface(name = "org.freedesktop.DBus")]
-impl Bus {
-    fn hello(&self) -> &str {
-        ":1.2"
-    }
-
-    fn add_match(&self, _rule: &str) {}
-
-    fn remove_match(&self, _rule: &str) {}
-
-    fn get_name_owner(&self, name: &str) -> fdo::Result<&str> {
-        match name {
-            "org.freedesktop.portal.Desktop" => Ok(SETTINGS),
-            _ => Err(fdo::Error::NameHasNoOwner(name.to_owned())),
-        }
-    }
-}
 
 struct Settings {
     /// When the app starts.
@@ -82,27 +65,16 @@ struct Desktop {
 impl Desktop {
     /// Opens an app on a desktop with this color scheme.
     fn open(name: &str, color_scheme: u32) -> (Self, App) {
-        let path = output(&format!("{name}.bus"));
-        let _ = fs::remove_file(&path);
+        let address = Address::new(name);
         let runtime = Runtime::new().unwrap();
-        let listener = {
-            let _context = runtime.enter();
-            UnixListener::bind(&path).unwrap()
-        };
+        let listener = address.listen(&runtime);
         let (color_schemes, changes) = unbounded_channel();
         runtime.spawn(serve_settings(listener, color_scheme, changes));
         let desktop = Self {
             color_schemes,
             _runtime: runtime,
         };
-
-        let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-        command.arg(&*BUNDLE).arg(name);
-        command.env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            format!("unix:path={}", path.display()),
-        );
-        (desktop, App::launch(command, 200, 240, 1.0))
+        (desktop, address.open(name, 200, 240))
     }
 
     fn change_color_scheme(&self, color_scheme: u32) {
@@ -132,7 +104,7 @@ async fn serve_settings(
         let interface = "org.freedesktop.portal.Settings";
         let message = Message::signal(SETTINGS_PATH, interface, "SettingChanged")
             .unwrap()
-            .sender(SETTINGS)
+            .sender(SETTINGS.1)
             .unwrap()
             .build(&change)
             .unwrap();
@@ -141,18 +113,10 @@ async fn serve_settings(
 }
 
 async fn accept(listener: &UnixListener, color_scheme: u32) -> Connection {
-    let (stream, _) = listener.accept().await.unwrap();
-    Builder::unix_stream(stream)
-        .server(Guid::generate())
-        .unwrap()
-        .p2p()
-        .serve_at("/org/freedesktop/DBus", Bus)
-        .unwrap()
-        .serve_at(SETTINGS_PATH, Settings { color_scheme })
-        .unwrap()
-        .build()
-        .await
-        .unwrap()
+    bus::accept(listener, SETTINGS, |builder| {
+        builder.serve_at(SETTINGS_PATH, Settings { color_scheme })
+    })
+    .await
 }
 
 #[test]

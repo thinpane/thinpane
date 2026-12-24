@@ -33,6 +33,8 @@ pub enum Wake {
     Clipboard(ClipboardRequest),
     /// The text that was asked for to paste it.
     Paste(Place, String),
+    /// An assistive tool wants to know what's in the window.
+    Accessibility,
     /// The app should start again, with what its script is now.
     Reload,
     /// Metro made the script.

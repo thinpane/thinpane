@@ -1526,6 +1526,82 @@ const styles = StyleSheet.create({
   blue: {left: 60, top: 60, backgroundColor: '#0000ff'},
 });
 
+// What a screen reader is told about the usual parts of an app. Pressing the first button
+// changes some of it.
+function Accessible() {
+  const [isSent, setIsSent] = useState(false);
+  return (
+    <View style={styles.window}>
+      <Text role="heading">Chats</Text>
+      <Text>
+        Two <Text style={{fontWeight: 'bold'}}>new</Text> messages
+      </Text>
+      <Pressable role="button" accessibilityHint="To everyone" onPress={() => setIsSent(true)}>
+        <Text>Send</Text>
+        <View>
+          <Image alt="Paper plane" source={require('./images/small.png')} />
+          <Image source={require('./images/small.png')} />
+        </View>
+      </Pressable>
+      <Pressable role="button" aria-label="Close" disabled>
+        <Text>x</Text>
+      </Pressable>
+      <View aria-live="polite">
+        <Text>{isSent ? 'Sent' : 'Not sent'}</Text>
+      </View>
+      {!isSent && <Text>Draft</Text>}
+      <Pressable aria-selected={isSent}>
+        <Text>Alice</Text>
+        <Text>Hello</Text>
+        <Pressable role="button">
+          <Text>Call</Text>
+        </Pressable>
+      </Pressable>
+      <View role="list">
+        <View role="listitem">
+          <Text>One</Text>
+        </View>
+      </View>
+      <View role="checkbox" aria-checked={isSent ? 'mixed' : true} aria-label="Sound" />
+      <View role="switch" aria-checked aria-label="Dark" />
+      <View role="progressbar" aria-label="Upload" aria-valuemax={10} aria-valuenow={4} aria-busy />
+      <Text nativeID="name">Name</Text>
+      <TextInput aria-labelledby="name" defaultValue="Bob" />
+      <TextInput multiline placeholder="Message" readOnly />
+      <TextInput secureTextEntry aria-label="Password" defaultValue="secret" />
+      <Image source={require('./images/small.png')} />
+      <Text aria-hidden>Hidden</Text>
+      <View style={{display: 'none'}}>
+        <Text>Not shown</Text>
+      </View>
+      <View importantForAccessibility="no" aria-label="Ignored">
+        <Text>Shown</Text>
+      </View>
+      <View accessibilityElementsHidden>
+        <Text>Hidden too</Text>
+      </View>
+    </View>
+  );
+}
+
+// Only the box in front can be used, and only some of the list is in view.
+function AccessibleDialog() {
+  return (
+    <View>
+      <Text>Behind</Text>
+      <View role="dialog" aria-label="Pick one" aria-modal style={{position: 'absolute', top: 20, left: 10}}>
+        <ScrollView contentOffset={{y: 50}} style={{width: 80, height: 40, flexGrow: 0}}>
+          {[1, 2, 3, 4, 5, 6].map(number => (
+            <Text key={number} style={{height: 20}}>
+              {number}
+            </Text>
+          ))}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
@@ -1583,3 +1659,5 @@ AppRegistry.registerComponent('ReplacedWord', () => () => <EditedField wants="aa
 AppRegistry.registerComponent('ReplacedLine', () => () => <EditedField wants="a" />);
 AppRegistry.registerComponent('SelectedField', () => () => <EditedField wants="a" selectTextOnFocus />);
 AppRegistry.registerComponent('PasswordField', () => () => <EditedField wants="aa bb aaa" secureTextEntry />);
+AppRegistry.registerComponent('Accessible', () => Accessible);
+AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);

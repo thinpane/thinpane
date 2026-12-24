@@ -159,6 +159,18 @@ impl TextField {
         self.input.measured_text == self.editor.composed_text()
     }
 
+    pub fn is_multiline(&self) -> bool {
+        self.input.multiline
+    }
+
+    pub fn text(&self) -> &str {
+        self.editor.text()
+    }
+
+    pub fn placeholder(&self) -> &str {
+        &self.input.placeholder
+    }
+
     pub fn is_secret(&self) -> bool {
         self.input.secret
     }

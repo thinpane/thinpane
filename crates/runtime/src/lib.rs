@@ -19,13 +19,13 @@ use text::{LayoutHandle, change_runs};
 
 pub use blobs::Blobs;
 pub use ffi::{
-    Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage, ColorScheme, ColorStop,
-    CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges, Filter, FilterKind, Frame,
-    Gradient, GradientDirection, HttpHeader, Image, ImageSource, JsError, KeyPress, Length,
-    Modifiers, MouseAction, MouseEvent, Offset, Outline, PointerEvents, RadialSize, Repeat,
-    ResizeMode, Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
-    TextInputEventKind, TextParagraph, TextRun, Touch, TouchPhase, Transform, ViewData,
-    WindowMetrics,
+    Accessibility, Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage,
+    ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges,
+    Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
+    JsError, KeyPress, Length, LiveRegion, Modifiers, MouseAction, MouseEvent, Offset,
+    OptionalNumber, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame,
+    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextParagraph, TextRun, Toggle,
+    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 pub use text::TextContext;
 
@@ -507,6 +507,66 @@ mod ffi {
         None,
     }
 
+    /// What assistive tools, like screen readers, are told about a view.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    struct Accessibility {
+        /// The `nativeID`, for `labelled_by`.
+        id: String,
+        /// Whether it's a single thing, together with the text in it.
+        is_element: bool,
+        /// One of React Native's names, or empty.
+        role: String,
+        label: String,
+        /// The ids of the views whose text is its label.
+        labelled_by: Vec<String>,
+        hint: String,
+        /// With all that's in it.
+        is_hidden: bool,
+        /// Only the view itself.
+        is_ignored: bool,
+        /// Whether nothing next to it can be used.
+        is_modal: bool,
+        live_region: LiveRegion,
+        is_disabled: bool,
+        is_busy: bool,
+        is_read_only: bool,
+        selected: Toggle,
+        expanded: Toggle,
+        checked: Toggle,
+        value: OptionalNumber,
+        min_value: OptionalNumber,
+        max_value: OptionalNumber,
+        /// Instead of the number.
+        value_text: String,
+    }
+
+    /// Whether changes in a view are read aloud.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    enum LiveRegion {
+        #[default]
+        None,
+        /// Once nothing else is.
+        Polite,
+        /// At once.
+        Assertive,
+    }
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    enum Toggle {
+        /// It has no such state.
+        #[default]
+        Unknown,
+        Off,
+        On,
+        Mixed,
+    }
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    struct OptionalNumber {
+        is_set: bool,
+        number: i32,
+    }
+
     /// When the user moves the content of a `ScrollView` directly.
     #[derive(Debug, Clone, Copy)]
     enum DragPhase {
@@ -901,6 +961,7 @@ mod ffi {
             selectable: bool,
             selection_color: u32,
         );
+        fn set_accessibility(self: &mut Transaction, tag: i32, accessibility: Accessibility);
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
         fn set_text_input(self: &mut Transaction, tag: i32, input: TextInput);
         fn edit_text(
@@ -1159,6 +1220,12 @@ pub enum MountOperation {
         tag: i32,
         view: ViewData,
     },
+    /// Follows `Insert`, and `Update` if it may have changed.
+    SetAccessibility {
+        tag: i32,
+        /// None if there's nothing to tell.
+        accessibility: Option<Box<Accessibility>>,
+    },
     /// Follows `Insert` and `Update` for a `Text`.
     SetText {
         tag: i32,
@@ -1279,6 +1346,14 @@ impl Transaction {
             layout: layout.0.clone(),
             selectable,
             selection_color,
+        });
+    }
+
+    fn set_accessibility(&mut self, tag: i32, accessibility: Accessibility) {
+        let is_plain = accessibility == Accessibility::default();
+        self.operations.push(MountOperation::SetAccessibility {
+            tag,
+            accessibility: (!is_plain).then(|| Box::new(accessibility)),
         });
     }
 

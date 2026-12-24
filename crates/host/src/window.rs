@@ -30,7 +30,9 @@ use winit::{
 };
 
 use crate::{
-    App, appearance,
+    App,
+    accessibility::Accessibility,
+    appearance,
     blink::Blink,
     clipboard::{Board, Clipboard},
     delegate::{HostDelegate, Place, Wake},
@@ -106,6 +108,8 @@ struct OpenWindow {
     /// The view that fingers on a touchpad are scrolling.
     dragged: Option<i32>,
     renderer: SkiaWindowRenderer,
+    accessibility: Accessibility,
+    title: String,
     /// Whether nothing of the window can be seen, as far as the system tells.
     is_occluded: bool,
     /// Whether it has the keyboard.
@@ -123,10 +127,14 @@ impl Host<'_> {
     fn open(&self, event_loop: &ActiveEventLoop, script: &[u8]) -> OpenWindow {
         let attributes = Window::default_attributes()
             .with_title(self.app.title)
-            .with_theme(appearance::theme(self.color_scheme, None));
+            .with_theme(appearance::theme(self.color_scheme, None))
+            // Assistive tools have to know of it before it's shown.
+            .with_visible(false);
         let window = event_loop
             .create_window(attributes)
             .expect("failed to create a window");
+        let accessibility = Accessibility::new(event_loop, &window, self.proxy.clone());
+        window.set_visible(true);
         let window = Arc::new(window);
 
         // The app starts on its own thread while the renderer does on this one.
@@ -149,6 +157,8 @@ impl Host<'_> {
             shortcut_keys: HashSet::new(),
             dragged: None,
             renderer,
+            accessibility,
+            title: self.app.title.to_owned(),
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
@@ -168,6 +178,8 @@ impl Host<'_> {
             pointer,
             shortcut_keys,
             renderer,
+            accessibility,
+            title,
             is_occluded,
             is_focused,
             mut input_method,
@@ -193,6 +205,8 @@ impl Host<'_> {
             shortcut_keys,
             dragged: None,
             renderer,
+            accessibility,
+            title,
             is_occluded,
             is_focused,
             blink: Blink::default(),
@@ -296,6 +310,7 @@ impl OpenWindow {
         for (tag, event) in self.tree.load_images(&mut self.images, scale) {
             self.report_image(tag, &event);
         }
+        self.update_accessibility();
         self.renderer.set_size(physical.width, physical.height);
         let size: LogicalSize<f64> = physical.to_logical(scale);
         self.window.pre_present_notify();
@@ -306,6 +321,14 @@ impl OpenWindow {
                 Affine::scale(scale),
             );
         });
+    }
+
+    fn update_accessibility(&mut self) {
+        let scale = self.window.scale_factor();
+        let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
+        let size = Size::new(size.width, size.height);
+        self.accessibility
+            .update(&self.tree, &self.title, size, scale);
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
@@ -692,6 +715,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.images
                     .query(uris, move |images| promise.resolve(images));
             }
+            (Wake::Accessibility, Some(open)) => open.update_accessibility(),
             (Wake::Clipboard(ClipboardRequest::Write(text)), Some(open)) => {
                 open.clipboard.write(Board::Clipboard, text);
             }
@@ -723,6 +747,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         let Some(open) = &mut self.open else {
             return;
         };
+        open.accessibility.handle(&open.window, &event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => open.resize(),

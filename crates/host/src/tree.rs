@@ -5,6 +5,7 @@ use std::{
     sync::Arc,
 };
 
+mod accessibility;
 mod focus;
 mod key_scrolling;
 mod selection;
@@ -13,7 +14,7 @@ mod text_input;
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
-use runtime::{Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
+use runtime::{Accessibility, Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
 use text::TextLayout;
 
 use crate::{
@@ -23,6 +24,7 @@ use crate::{
     text_input::TextField,
 };
 
+pub use accessibility::ROOT;
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
 use selection::Selection;
@@ -53,6 +55,8 @@ struct View {
     text: Option<Text>,
     image: Option<ImageView>,
     input: Option<TextField>,
+    /// What assistive tools are told, if there's anything.
+    accessibility: Option<Box<Accessibility>>,
     parent: Option<i32>,
     children: Vec<i32>,
     /// One for each child, kept until that child or something in it changes. Those
@@ -227,6 +231,9 @@ impl ViewTree {
                 self.forget_extent(parent);
             }
             MountOperation::Update { tag, view } => self.update(tag, view),
+            MountOperation::SetAccessibility { tag, accessibility } => {
+                self.view_mut(tag).accessibility = accessibility;
+            }
             MountOperation::SetText {
                 tag,
                 x,
@@ -733,7 +740,7 @@ mod tests {
 
     use super::*;
 
-    fn view(x: f32, y: f32, width: f32, height: f32) -> ViewData {
+    pub(super) fn view(x: f32, y: f32, width: f32, height: f32) -> ViewData {
         let sharp = CornerRadius {
             horizontal: 0.0,
             vertical: 0.0,
@@ -802,7 +809,7 @@ mod tests {
         }
     }
 
-    fn insert(tree: &mut ViewTree, tag: i32, parent: i32, index: usize, view: ViewData) {
+    pub(super) fn insert(tree: &mut ViewTree, tag: i32, parent: i32, index: usize, view: ViewData) {
         tree.apply(vec![
             MountOperation::Create { tag },
             MountOperation::Insert {
@@ -816,7 +823,7 @@ mod tests {
 
     /// A view with two children that overlap from (30, 10) to (40, 20) in the
     /// window. The second is in front, and reaches out of the parent.
-    fn family() -> ViewTree {
+    pub(super) fn family() -> ViewTree {
         let mut tree = ViewTree::new();
         insert(&mut tree, 2, ROOT_TAG, 0, view(10.0, 0.0, 50.0, 50.0));
         insert(&mut tree, 6, 2, 0, view(20.0, 10.0, 100.0, 10.0));

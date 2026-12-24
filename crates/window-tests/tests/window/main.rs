@@ -1,7 +1,9 @@
 //! Opens apps in a window and checks what they show.
 #![cfg(target_os = "linux")]
 
+mod accessibility;
 mod animation;
+mod bus;
 mod clipboard;
 mod development;
 mod input;

@@ -1,5 +1,6 @@
 //! Shows a React Native app in a window.
 
+mod accessibility;
 mod appearance;
 mod blink;
 mod boxes;

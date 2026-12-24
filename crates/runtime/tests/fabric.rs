@@ -167,6 +167,10 @@ impl Tree {
             | MountOperation::EditText { .. } => {
                 self.commands.push(operation.clone());
             }
+            // The window's tests check what it says.
+            MountOperation::SetAccessibility { tag, .. } => {
+                self.node(*tag);
+            }
             MountOperation::SetImage { tag, image } => {
                 self.node(*tag).image = Some(image.clone());
             }
