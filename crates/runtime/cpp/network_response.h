@@ -17,6 +17,7 @@ class NetworkResponse {
   virtual void started(uint16_t status, rust::String url, rust::Vec<HttpHeader> headers) = 0;
   // All of the data.
   virtual void received(rust::String data) = 0;
+  virtual void received_blob(rust::Vec<uint8_t> data, rust::String type) = 0;
   // The next part of a text.
   virtual void received_part(rust::String text, double loaded, double total) = 0;
   virtual void progressed(double loaded, double total) = 0;

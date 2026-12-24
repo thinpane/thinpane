@@ -1,5 +1,6 @@
 //! React Native's C++ runtime, driven from Rust.
 
+mod blobs;
 mod requests;
 mod text;
 
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use ::text::TextLayout;
 use cxx::UniquePtr;
 
+use blobs::{Blobs, new_blobs};
 use requests::{Requests, new_requests};
 use text::{LayoutHandle, TextContext, new_text_context};
 
@@ -423,8 +425,7 @@ mod ffi {
         timeout_ms: f64,
         /// Whether it sends cookies, and keeps those it gets.
         uses_cookies: bool,
-        /// Whether JavaScript wants text. Otherwise it gets base64.
-        is_text: bool,
+        response_kind: ResponseKind,
         reports_progress: bool,
     }
 
@@ -444,6 +445,29 @@ mod ffi {
         Base64,
     }
 
+    /// What JavaScript wants the data of a response as.
+    #[derive(Debug, Clone, Copy)]
+    enum ResponseKind {
+        Text,
+        Base64,
+        Blob,
+    }
+
+    /// A part of a blob, in bytes. The numbers are JavaScript's.
+    struct BlobSlice {
+        id: String,
+        offset: f64,
+        size: f64,
+    }
+
+    /// What a new blob is made of.
+    struct BlobPart {
+        is_text: bool,
+        text: String,
+        /// If it isn't text.
+        blob: BlobSlice,
+    }
+
     extern "Rust" {
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -451,6 +475,15 @@ mod ffi {
         fn transaction_ready(self: &Events);
         fn frame_requested(self: &Events);
         fn image_size_requested(self: &Events, uri: String, promise: UniquePtr<ImageSizePromise>);
+
+        type Blobs;
+        fn new_blobs() -> Box<Blobs>;
+        fn add(self: &Blobs, data: Vec<u8>) -> String;
+        fn join(self: &Blobs, id: String, parts: Vec<BlobPart>) -> Result<()>;
+        fn size(self: &Blobs, id: &str) -> usize;
+        fn remove(self: &Blobs, id: &str);
+        fn read_text(self: &Blobs, blob: &BlobSlice, encoding: &str) -> Result<String>;
+        fn read_data_url(self: &Blobs, blob: &BlobSlice, kind: &str) -> Result<String>;
 
         type Requests;
         fn new_requests() -> Box<Requests>;
@@ -526,6 +559,7 @@ mod ffi {
             headers: Vec<HttpHeader>,
         );
         fn received(self: Pin<&mut NetworkResponse>, data: String);
+        fn received_blob(self: Pin<&mut NetworkResponse>, data: Vec<u8>, kind: String);
         fn received_part(self: Pin<&mut NetworkResponse>, text: String, loaded: f64, total: f64);
         fn progressed(self: Pin<&mut NetworkResponse>, loaded: f64, total: f64);
         fn completed(self: Pin<&mut NetworkResponse>);

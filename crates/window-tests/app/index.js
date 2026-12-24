@@ -32,6 +32,17 @@ function Stacking() {
   );
 }
 
+// Fills the window with the color that the server at `global.server` answers with.
+function Fetching() {
+  const [backgroundColor, setColor] = useState('#ffffff');
+  useEffect(() => {
+    fetch(global.server)
+      .then(response => response.json())
+      .then(({color}) => setColor(color));
+  }, []);
+  return <View style={{flex: 1, backgroundColor}} />;
+}
+
 // Each is 80 by 80, and 20 from the others.
 function Borders() {
   const colors = {
@@ -723,6 +734,7 @@ AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
+AppRegistry.registerComponent('Fetching', () => Fetching);
 AppRegistry.registerComponent('Filters', () => Filters);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);

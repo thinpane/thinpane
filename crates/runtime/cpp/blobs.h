@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+#include <ReactCommon/CallInvoker.h>
+#include <ReactCommon/TurboModule.h>
+#include <jsi/jsi.h>
+
+#include "rust/cxx.h"
+
+namespace host {
+
+struct Blobs;
+
+using SharedBlobs = std::shared_ptr<const rust::Box<Blobs>>;
+
+// Stores data, and returns what JavaScript makes a `Blob` from. The data goes when
+// JavaScript has let go of that.
+facebook::jsi::Object storeBlob(
+    facebook::jsi::Runtime& runtime,
+    const SharedBlobs& blobs,
+    rust::Vec<uint8_t> data,
+    const rust::String& type);
+
+// The native module behind `Blob`.
+std::shared_ptr<facebook::react::TurboModule> makeBlobModule(
+    facebook::jsi::Runtime& runtime,
+    std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+    SharedBlobs blobs);
+
+// The native module behind `FileReader`.
+std::shared_ptr<facebook::react::TurboModule> makeFileReader(
+    std::shared_ptr<facebook::react::CallInvoker> jsInvoker, SharedBlobs blobs);
+
+} // namespace host

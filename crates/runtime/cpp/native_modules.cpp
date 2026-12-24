@@ -6,6 +6,7 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
+#include "blobs.h"
 #include "image_size_promise.h"
 #include "networking.h"
 #include "runtime/src/lib.rs.h"
@@ -161,16 +162,23 @@ void installNativeModules(
       [jsInvoker = std::move(jsInvoker),
        events = std::move(events),
        dimensions = std::move(dimensions),
-       scriptUrl = std::move(scriptUrl)](
-          jsi::Runtime&, const std::string& name) -> std::shared_ptr<react::TurboModule> {
+       scriptUrl = std::move(scriptUrl),
+       blobs = std::make_shared<const rust::Box<Blobs>>(new_blobs())](
+          jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
         if (name == DeviceInfo::kModuleName) {
           return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
         }
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);
         }
+        if (name == "BlobModule") {
+          return makeBlobModule(runtime, jsInvoker, blobs);
+        }
+        if (name == "FileReaderModule") {
+          return makeFileReader(jsInvoker, blobs);
+        }
         if (name == "Networking") {
-          return makeNetworking(jsInvoker);
+          return makeNetworking(jsInvoker, blobs);
         }
         if (name == SourceCode::kModuleName) {
           return std::make_shared<SourceCode>(jsInvoker, scriptUrl);

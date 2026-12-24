@@ -12,7 +12,7 @@ use cxx::UniquePtr;
 use encoding_rs::{Decoder, Encoding, UTF_8};
 use network::{Client, Error, Event, Request, Response, Sending};
 
-use crate::ffi::{BodyKind, HttpHeader, HttpRequest, NetworkResponse, RequestBody};
+use crate::ffi::{BodyKind, HttpHeader, HttpRequest, NetworkResponse, RequestBody, ResponseKind};
 
 /// How often JavaScript is told how much of a file was downloaded.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -110,6 +110,8 @@ fn to_request(request: HttpRequest) -> Result<Request, Error> {
 struct Receiver {
     response: ResponseHandle,
     body: Body,
+    /// The response's MIME type, or empty.
+    kind: String,
     reports_progress: bool,
     loaded: u64,
     total: Option<u64>,
@@ -127,21 +129,27 @@ enum Body {
         decoder: Decoder,
         text: String,
     },
-    Binary(Vec<u8>),
+    Binary {
+        bytes: Vec<u8>,
+        is_blob: bool,
+    },
 }
 
 impl Receiver {
     fn new(request: &HttpRequest, response: UniquePtr<NetworkResponse>) -> Self {
         Self {
             response: ResponseHandle(response),
-            body: if request.is_text {
-                Body::Text {
+            body: match request.response_kind {
+                ResponseKind::Text => Body::Text {
                     decoder: UTF_8.new_decoder(),
                     text: String::new(),
-                }
-            } else {
-                Body::Binary(Vec::new())
+                },
+                kind => Body::Binary {
+                    bytes: Vec::new(),
+                    is_blob: kind == ResponseKind::Blob,
+                },
             },
+            kind: String::new(),
             reports_progress: request.reports_progress,
             loaded: 0,
             total: None,
@@ -161,7 +169,7 @@ impl Receiver {
                             self.send_part();
                         }
                     }
-                    Body::Binary(bytes) => {
+                    Body::Binary { bytes, .. } => {
                         bytes.extend_from_slice(&data);
                         if self.reports_progress && self.reported.elapsed() >= PROGRESS_INTERVAL {
                             self.report_progress();
@@ -180,8 +188,14 @@ impl Receiver {
     fn start(&mut self, response: Response) {
         self.total = response.length;
         self.reported = Instant::now();
+        self.kind = response
+            .headers
+            .iter()
+            .find(|(name, _)| name == "content-type")
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default();
         if let Body::Text { decoder, .. } = &mut self.body {
-            *decoder = encoding(&response.headers).new_decoder();
+            *decoder = encoding(&self.kind).new_decoder();
         }
         let headers = join_repeated(response.headers);
         self.response()
@@ -200,12 +214,18 @@ impl Receiver {
                     self.send_part();
                 }
             }
-            Body::Binary(bytes) => {
-                let data = BASE64_STANDARD.encode(mem::take(bytes));
+            Body::Binary { bytes, is_blob } => {
+                let bytes = mem::take(bytes);
+                let is_blob = *is_blob;
                 if self.reports_progress {
                     self.report_progress();
                 }
-                self.response().received(data);
+                if is_blob {
+                    let kind = mem::take(&mut self.kind);
+                    self.response().received_blob(bytes, kind);
+                } else {
+                    self.response().received(BASE64_STANDARD.encode(bytes));
+                }
             }
         }
         self.response().completed();
@@ -244,12 +264,10 @@ fn decode(decoder: &mut Decoder, bytes: &[u8], text: &mut String, is_last: bool)
     let _ = decoder.decode_to_string(bytes, text, is_last);
 }
 
-/// What the server says the text is encoded as.
-fn encoding(headers: &[(String, String)]) -> &'static Encoding {
-    headers
-        .iter()
-        .filter(|(name, _)| name == "content-type")
-        .flat_map(|(_, value)| value.split(';').skip(1))
+/// What a MIME type says text is encoded as.
+fn encoding(kind: &str) -> &'static Encoding {
+    kind.split(';')
+        .skip(1)
         .filter_map(|parameter| parameter.split_once('='))
         .find(|(name, _)| name.trim().eq_ignore_ascii_case("charset"))
         .and_then(|(_, label)| Encoding::for_label(label.trim().trim_matches('"').as_bytes()))

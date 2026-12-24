@@ -3,6 +3,7 @@
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <react/bridging/Bridging.h>
 
+#include "js_strings.h"
 #include "network_response.h"
 #include "runtime/src/lib.rs.h"
 
@@ -13,17 +14,13 @@ namespace react = facebook::react;
 
 namespace {
 
-jsi::String toJs(jsi::Runtime& runtime, const rust::String& text) {
-  return jsi::String::createFromUtf8(
-      runtime, reinterpret_cast<const uint8_t*>(text.data()), text.size());
-}
-
 // Sends the events that `RCTNetworking` in JavaScript listens to. Their only
 // argument is an array that starts with the request's id.
 class ResponseEvents final : public NetworkResponse {
  public:
-  ResponseEvents(std::shared_ptr<react::CallInvoker> jsInvoker, int32_t requestId)
-      : jsInvoker_(std::move(jsInvoker)), requestId_(requestId) {}
+  ResponseEvents(
+      std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs, int32_t requestId)
+      : jsInvoker_(std::move(jsInvoker)), blobs_(std::move(blobs)), requestId_(requestId) {}
 
   void started(uint16_t status, rust::String url, rust::Vec<HttpHeader> headers) override {
     emit(
@@ -47,6 +44,16 @@ class ResponseEvents final : public NetworkResponse {
         "didReceiveNetworkData",
         [data = std::move(data)](jsi::Runtime& runtime, int32_t requestId) {
           return jsi::Array::createWithElements(runtime, requestId, toJs(runtime, data));
+        });
+  }
+
+  void received_blob(rust::Vec<uint8_t> data, rust::String type) override {
+    emit(
+        "didReceiveNetworkData",
+        [blobs = blobs_, data = std::move(data), type = std::move(type)](
+            jsi::Runtime& runtime, int32_t requestId) mutable {
+          return jsi::Array::createWithElements(
+              runtime, requestId, storeBlob(runtime, blobs, std::move(data), type));
         });
   }
 
@@ -86,7 +93,7 @@ class ResponseEvents final : public NetworkResponse {
   template <typename MakeArguments>
   void emit(const char* event, MakeArguments makeArguments) {
     jsInvoker_->invokeAsync([event, requestId = requestId_, makeArguments = std::move(makeArguments)](
-                                jsi::Runtime& runtime) {
+                                jsi::Runtime& runtime) mutable {
       // Missing until JavaScript has set up React Native.
       auto emitter = runtime.global().getProperty(runtime, "__rctDeviceEventEmitter");
       if (emitter.isObject()) {
@@ -98,12 +105,15 @@ class ResponseEvents final : public NetworkResponse {
   }
 
   std::shared_ptr<react::CallInvoker> jsInvoker_;
+  SharedBlobs blobs_;
   int32_t requestId_;
 };
 
-// JavaScript can make strings with unpaired surrogates, which Rust's can't have.
-rust::String toRust(const std::string& text) {
-  return rust::String::lossy(text);
+ResponseKind toResponseKind(const std::string& type) {
+  if (type == "blob") {
+    return ResponseKind::Blob;
+  }
+  return type == "base64" ? ResponseKind::Base64 : ResponseKind::Text;
 }
 
 RequestBody toBody(jsi::Runtime& runtime, const jsi::Object& data) {
@@ -124,8 +134,10 @@ RequestBody toBody(jsi::Runtime& runtime, const jsi::Object& data) {
 
 class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking> {
  public:
-  explicit Networking(std::shared_ptr<react::CallInvoker> jsInvoker)
-      : NativeNetworkingAndroidCxxSpec(std::move(jsInvoker)), requests_(new_requests()) {}
+  Networking(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
+      : NativeNetworkingAndroidCxxSpec(std::move(jsInvoker)),
+        blobs_(std::move(blobs)),
+        requests_(new_requests()) {}
 
   void sendRequest(
       jsi::Runtime& runtime,
@@ -145,7 +157,7 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
         .body = toBody(runtime, data),
         .timeout_ms = timeout,
         .uses_cookies = withCredentials,
-        .is_text = responseType == "text",
+        .response_kind = toResponseKind(responseType),
         .reports_progress = useIncrementalUpdates,
     };
     for (const auto& header : headers) {
@@ -153,7 +165,8 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
           HttpHeader{.name = toRust(header.at(0)), .value = toRust(header.at(1))});
     }
     auto id = static_cast<int32_t>(requestId);
-    requests_->send(id, std::move(request), std::make_unique<ResponseEvents>(jsInvoker_, id));
+    requests_->send(
+        id, std::move(request), std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id));
   }
 
   void abortRequest(jsi::Runtime&, double requestId) {
@@ -169,14 +182,15 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
   void removeListeners(jsi::Runtime&, double) {}
 
  private:
+  SharedBlobs blobs_;
   rust::Box<Requests> requests_;
 };
 
 } // namespace
 
 std::shared_ptr<react::TurboModule> makeNetworking(
-    std::shared_ptr<react::CallInvoker> jsInvoker) {
-  return std::make_shared<Networking>(std::move(jsInvoker));
+    std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs) {
+  return std::make_shared<Networking>(std::move(jsInvoker), std::move(blobs));
 }
 
 } // namespace host

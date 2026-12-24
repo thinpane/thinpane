@@ -4,6 +4,7 @@
 mod animation;
 mod input;
 mod list;
+mod network;
 mod scroll;
 mod view;
 

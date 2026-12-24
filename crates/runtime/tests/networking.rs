@@ -434,3 +434,192 @@ fn keeps_cookies() {
     app.then("send('GET', server, {withCredentials: false});");
     assert_eq!(app.next(), "load 200 none");
 }
+
+/// Answers with some text, some JSON or bytes that aren't text.
+fn serve_files() -> String {
+    serve(|request, connection| {
+        let (headers, body): (_, &[u8]) = match request.split(' ').nth(1).unwrap() {
+            "/text" => ("200 OK\r\nContent-Type: text/plain", "ciào 👋".as_bytes()),
+            "/json" => (
+                "201 Created\r\nContent-Type: application/json",
+                r#"{"text": "ciào"}"#.as_bytes(),
+            ),
+            "/bytes" => ("200 OK\r\nContent-Type: a/b, c/d", &[0, 255, 128]),
+            "/empty" => ("204 No Content", b""),
+            _ => ("404 Not Found", b"nothing here"),
+        };
+        write(&connection, headers, body);
+    })
+}
+
+#[test]
+fn fetches() {
+    let server = serve_files();
+    let app = App::run(
+        &server,
+        "async function log(read) {
+            try {
+                console.log(await read());
+            } catch (error) {
+                console.log(`${error.name}: ${error.message}`);
+            }
+        }",
+    );
+    for (script, expected) in [
+        ("(await fetch(`${server}/text`)).text()", "ciào 👋"),
+        (
+            "(await (await fetch(`${server}/json`)).json()).text",
+            "ciào",
+        ),
+        (
+            "String(new Uint8Array(await (await fetch(`${server}/bytes`)).arrayBuffer()))",
+            "0,255,128",
+        ),
+        ("(await (await fetch(`${server}/text`)).blob()).size", "10"),
+        (
+            "(await (await fetch(`${server}/text`)).blob()).type",
+            "text/plain",
+        ),
+        ("`[${await (await fetch(`${server}/empty`)).text()}]`", "[]"),
+        // Not finding something isn't an error.
+        ("(await fetch(server)).ok", "false"),
+        ("(await fetch(server)).text()", "nothing here"),
+        ("(await fetch(`${server}/json`)).status", "201"),
+        (
+            "(await fetch(`${server}/json`)).headers.get('Content-Type')",
+            "application/json",
+        ),
+        (
+            "fetch('http://127.0.0.1:1')",
+            "TypeError: Network request failed",
+        ),
+    ] {
+        app.then(&format!("log(async () => {script});"));
+        assert_eq!(app.next(), expected, "{script}");
+    }
+    app.then("fetch(`${server}/text`).then(response => console.log(response.url));");
+    assert_eq!(app.next(), format!("{server}/text"));
+}
+
+#[test]
+fn posts_with_fetch() {
+    let app = App::run(
+        &echo(),
+        "fetch(server, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify([1, 2]),
+        }).then(response => response.text()).then(console.log);",
+    );
+    let received = app.next();
+    assert!(received.starts_with("POST / "), "{received}");
+    assert!(
+        received.contains("\r\ncontent-type: application/json\r\n"),
+        "{received}"
+    );
+    assert!(received.ends_with("\r\n\r\n[1,2]"), "{received}");
+}
+
+#[test]
+fn aborts_fetches() {
+    let (server, has_stopped) = serve_endlessly();
+    let app = App::run(
+        &server,
+        "const controller = new AbortController();
+        const fail = error => console.log(error.name);
+        fetch(server, {signal: controller.signal}).catch(fail);
+        setTimeout(() => {
+            controller.abort();
+            fetch(server, {signal: controller.signal}).catch(fail);
+        }, 100);",
+    );
+    // The second never starts.
+    assert_eq!(app.next(), "AbortError");
+    assert_eq!(app.next(), "AbortError");
+    has_stopped.recv_timeout(LONG).unwrap();
+    assert!(
+        has_stopped
+            .recv_timeout(Duration::from_millis(100))
+            .is_err()
+    );
+}
+
+/// Logs what's in a blob.
+const READ: &str = "
+    function read(blob, method = 'readAsText', ...options) {
+        const reader = new FileReader();
+        reader.onload = () => console.log(reader.result);
+        reader.onerror = () => console.log(`error: ${reader.error.message}`);
+        reader[method](blob, ...options);
+    }
+";
+
+#[test]
+fn makes_and_reads_blobs() {
+    let app = App::run(
+        "",
+        &format!(
+            "{READ}
+            const blob = new Blob(['ciào', ' 👋'], {{type: 'text/a,b'}});
+            console.log(`${{blob.size}} ${{blob.type}}`);
+            read(blob);
+            read(blob, 'readAsText', 'latin1');
+            read(blob, 'readAsText', 'nonsense');
+            read(blob, 'readAsDataURL');
+            // From one slice of another.
+            read(new Blob(['<', blob.slice(1).slice(0, 3), blob.slice(-4), '>']));
+            read(new Blob());"
+        ),
+    );
+    for expected in [
+        "10 text/a,b",
+        "ciào 👋",
+        "ciÃ\u{a0}o ðŸ‘‹",
+        "ciào 👋",
+        "data:text/a%2Cb;base64,Y2nDoG8g8J+Riw==",
+        "<ià👋>",
+        "",
+    ] {
+        assert_eq!(app.next(), expected);
+    }
+
+    app.then(
+        "const closed = new Blob(['a']);
+        // A copy that doesn't keep the data.
+        const {blobId, offset, size} = closed.data;
+        closed.close();
+        read({data: {blobId, offset, size}});",
+    );
+    assert_eq!(app.next(), "error: The blob is closed or invalid.");
+}
+
+#[test]
+fn frees_blobs_nobody_has() {
+    let app = App::run(
+        &serve_files(),
+        &format!(
+            "{READ}
+            const kept = {{}};
+            // Copies that don't keep the data.
+            const copies = [];
+            function copy({{data: {{blobId, offset, size}}}}) {{
+                copies.push({{data: {{blobId, offset, size}}}});
+            }}
+            async function load() {{
+                const blob = await (await fetch(`${{server}}/text`)).blob();
+                copy(blob);
+                kept.slice = blob.slice(0, 2);
+                copy(await (await fetch(`${{server}}/text`)).blob());
+                copy(new Blob(['made']));
+            }}
+            load().then(() => setTimeout(() => {{
+                gc();
+                copies.forEach(blob => read(blob));
+            }}, 50));"
+        ),
+    );
+    // A slice keeps all of the data.
+    assert_eq!(app.next(), "ciào 👋");
+    assert_eq!(app.next(), "error: The blob is closed or invalid.");
+    assert_eq!(app.next(), "error: The blob is closed or invalid.");
+}
