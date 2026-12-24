@@ -12,6 +12,7 @@ use crate::{
     change::common,
     fonts,
     history::{Change, History},
+    spans::{self, Span, SpanPosition},
 };
 
 /// Shown for each character of a secret.
@@ -257,6 +258,42 @@ impl Editor {
             self.text.len()
         };
         self.select(find(range.start)..find(range.end));
+    }
+
+    /// Where the selection's ends are in the layout's spans: the one that stays in place,
+    /// and the one that moves.
+    pub fn selection_in(&self, spans: &[Span]) -> Option<(SpanPosition, SpanPosition)> {
+        let (anchor, focus) = if self.composition.is_some() {
+            let Range { start, end } = self.active_range();
+            let at = |index, affinity| Caret { index, affinity };
+            (at(start, Affinity::Upstream), at(end, Affinity::Upstream))
+        } else {
+            (self.anchor, self.focus)
+        };
+        let find = |caret: Caret| {
+            let index = self.shown(caret.index);
+            spans::find(spans, self.layout.text(), index, caret.affinity)
+        };
+        Some((find(anchor)?, find(focus)?))
+    }
+
+    /// Selects what's between two places in the layout's spans. Returns false if they aren't
+    /// there.
+    pub fn select_in(&mut self, spans: &[Span], anchor: SpanPosition, focus: SpanPosition) -> bool {
+        let caret = |position| {
+            let (index, affinity) = spans::index_at(spans, self.layout.text(), position)?;
+            Some(Caret {
+                index: self.unshown(index),
+                affinity,
+            })
+        };
+        let (Some(anchor), Some(focus)) = (caret(anchor), caret(focus)) else {
+            return false;
+        };
+        self.history.close();
+        (self.anchor, self.focus) = (anchor, focus);
+        self.column = None;
+        true
     }
 
     pub fn select_all(&mut self) {

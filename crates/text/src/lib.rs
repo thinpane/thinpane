@@ -8,6 +8,7 @@ mod draw;
 mod editor;
 mod fonts;
 mod history;
+mod spans;
 mod transform;
 
 use std::{borrow::Cow, fmt, num::NonZeroUsize};
@@ -25,6 +26,7 @@ pub use draw::{Highlight, LineInfo, to_whole_pixels};
 pub use editor::{Deletion, Editor, Motion, Unit};
 pub use fonts::FontFile;
 pub use parley::{Alignment, BaseDirection, LineBreak};
+pub use spans::{Character, Span, SpanPosition};
 pub use transform::Transform;
 
 use fonts::Fonts;

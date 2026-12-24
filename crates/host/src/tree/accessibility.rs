@@ -8,7 +8,7 @@ use accesskit::{
 use kurbo::{Affine, Size};
 use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
 
-use super::{View, ViewTree, placement, size};
+use super::{View, ViewTree, placement, size, text_runs::from_id};
 
 /// What assistive tools call the window.
 pub const ROOT: NodeId = NodeId(ROOT_TAG as u64);
@@ -26,8 +26,8 @@ pub enum Request {
 }
 
 #[derive(Default)]
-struct Description {
-    nodes: Vec<(NodeId, Node)>,
+pub(super) struct Description {
+    pub(super) nodes: Vec<(NodeId, Node)>,
     /// What's left out because it's cut off.
     out_of_view: HashSet<i32>,
 }
@@ -66,7 +66,7 @@ impl ViewTree {
 
     /// Does what an assistive tool wants, unless only the app can.
     pub fn perform(&mut self, request: &ActionRequest) -> Option<Request> {
-        let tag = i32::try_from(request.target_node.0).ok()?;
+        let (tag, part) = from_id(request.target_node)?;
         let (view, link) = if self.views.contains_key(&tag) {
             (tag, None)
         } else {
@@ -79,7 +79,8 @@ impl ViewTree {
         }
         if request.action == Action::ScrollIntoView {
             let (_, data) = self.mounted(view);
-            let area = link.unwrap_or(size(data).to_rect());
+            let part = part.and_then(|part| self.views[&view].span_area(part));
+            let area = link.or(part).unwrap_or(size(data).to_rect());
             self.scroll_into_view(view, area);
             return None;
         }
@@ -93,6 +94,20 @@ impl ViewTree {
         if request.action == Action::Focus {
             self.focus(tag);
             return None;
+        }
+        let is_read_only = told.is_some_and(|told| told.is_read_only);
+        match (request.action, &request.data) {
+            (Action::SetTextSelection, Some(ActionData::SetTextSelection(selection))) => {
+                self.select_described(tag, selection);
+                return None;
+            }
+            (Action::SetValue, Some(ActionData::Value(text))) => {
+                if !is_read_only {
+                    self.replace_field_text(tag, text);
+                }
+                return None;
+            }
+            _ => {}
         }
         let told = told?;
         if request.action == Action::Click {
@@ -183,7 +198,15 @@ impl ViewTree {
                     self.leave_out_of_view(view, in_element, &mut description.out_of_view);
                 }
                 let mut children = describe_links(view, &mut description.nodes);
+                let first = description.nodes.len();
                 children.extend(self.describe_children(view, in_element, description));
+                // AccessKit would take the letters of a text in it for its own.
+                let has_letters = description.nodes[first..]
+                    .iter()
+                    .any(|(_, node)| node.role() == Role::TextRun);
+                if !has_letters && self.has_letters(tag, &node) {
+                    children.extend(self.describe_text(tag, &mut node, description));
+                }
                 node.set_children(children);
                 node.set_bounds(to_rect(size(data)));
                 let to_parent = Affine::translate(-parent.scroll) * placement(data);
@@ -192,6 +215,17 @@ impl ViewTree {
                 Some(to_id(tag))
             })
             .collect()
+    }
+
+    /// Whether assistive tools can read a view's text by letter. AccessKit lets them only
+    /// in some, and what's called differently isn't read as it's written.
+    fn has_letters(&self, tag: i32, node: &Node) -> bool {
+        let view = &self.views[&tag];
+        let has_label = view
+            .told()
+            .is_some_and(|told| !told.label.is_empty() || !told.labelled_by.is_empty());
+        let is_skipped = node.role() == Role::GenericContainer;
+        !is_skipped && (view.input.is_some() || (node.role() == Role::Label && !has_label))
     }
 
     /// Leaves out what a view cuts off, but not what's next to the rest, to scroll to it.
@@ -325,6 +359,8 @@ impl ViewTree {
         if let Some(field) = &view.input {
             if told.is_read_only {
                 node.set_read_only();
+            } else if !told.is_disabled {
+                node.add_action(Action::SetValue);
             }
             if !field.placeholder().is_empty() {
                 node.set_placeholder(field.placeholder());
@@ -603,7 +639,7 @@ fn to_role(name: &str) -> Option<Role> {
     })
 }
 
-fn to_id(tag: i32) -> NodeId {
+pub(super) fn to_id(tag: i32) -> NodeId {
     NodeId(u64::try_from(tag).expect("tags aren't negative"))
 }
 

@@ -167,6 +167,15 @@ impl TextField {
         self.editor.text()
     }
 
+    pub fn editor(&self) -> &Editor {
+        &self.editor
+    }
+
+    /// Where its text starts in the view.
+    pub fn text_offset(&self) -> Vec2 {
+        self.origin() - self.scroll
+    }
+
     pub fn placeholder(&self) -> &str {
         &self.input.placeholder
     }
@@ -312,6 +321,27 @@ impl TextField {
         self.insert(text, true);
     }
 
+    /// Changes all of the text, as if the user did.
+    pub fn replace(&mut self, text: &str) {
+        self.interrupt();
+        self.editor.select_all();
+        if !text.is_empty() {
+            self.insert(text, true);
+        } else if !self.editor.text().is_empty() {
+            self.editor.paste("");
+            self.changed();
+        }
+    }
+
+    /// Changes what's selected, as if the user did.
+    pub fn select_with(&mut self, select: impl FnOnce(&mut Editor) -> bool) {
+        self.interrupt();
+        if select(&mut self.editor) {
+            self.show_cursor();
+            self.report_selection();
+        }
+    }
+
     /// Types what an input method finished.
     pub fn commit(&mut self, text: &str) {
         self.compose(String::new(), None);
@@ -405,7 +435,7 @@ impl TextField {
     }
 
     fn to_text(&self, point: Point) -> Point {
-        point - self.origin() + self.scroll
+        point - self.text_offset()
     }
 
     /// Where the text starts in the view when it isn't scrolled.
@@ -492,7 +522,7 @@ impl TextField {
 
     /// Where the cursor is in the view, unless that's about to change.
     pub fn cursor_in_view(&self) -> Option<Rect> {
-        (!self.awaits_layout).then(|| self.cursor() + self.origin() - self.scroll)
+        (!self.awaits_layout).then(|| self.cursor() + self.text_offset())
     }
 
     /// How often the text changed and where the cursor is in it, if there's one.

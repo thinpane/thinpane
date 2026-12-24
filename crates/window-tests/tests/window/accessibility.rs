@@ -19,10 +19,10 @@ use tokio::{
 };
 use zbus::{
     Connection, Message, MessageStream, Proxy,
-    export::futures_core::Stream,
+    export::{futures_core::Stream, serde::Serialize},
     interface,
     proxy::CacheProperties,
-    zvariant::{ObjectPath, OwnedObjectPath, Value},
+    zvariant::{DynamicDeserialize, DynamicType, ObjectPath, OwnedObjectPath, Value},
 };
 
 use crate::bus::{self, Address};
@@ -190,8 +190,16 @@ enum Act {
 struct ScreenReader<'a> {
     runtime: &'a Runtime,
     app: Connection,
-    /// Texts that should be read without the user asking.
+    /// Texts that should be read without the user asking, and changes to those in fields.
     announced: UnboundedReceiver<String>,
+}
+
+/// What screen readers read text by.
+#[derive(Debug, Clone, Copy)]
+enum By {
+    Letter = 0,
+    Word = 1,
+    Line = 3,
 }
 
 impl ScreenReader<'_> {
@@ -249,6 +257,47 @@ impl ScreenReader<'_> {
             };
             assert!(is_done, "{name} doesn't do {action:?}");
             Ok(())
+        })
+    }
+
+    /// Asks something about the text of a view with this name.
+    fn ask<A, R>(&self, name: &str, question: &'static str, about: &A) -> zbus::Result<R>
+    where
+        A: Serialize + DynamicType,
+        R: for<'d> DynamicDeserialize<'d>,
+    {
+        self.runtime.block_on(async {
+            let path = self.path(name).await?;
+            let text = self.proxy(&path, "org.a11y.atspi.Text").await?;
+            text.call(question, about).await
+        })
+    }
+
+    /// What's around an index in a text.
+    fn read_by(&self, name: &str, by: By, index: i32) -> String {
+        let about = (index, by as u32);
+        let (text, _, _): (String, i32, i32) = self.ask(name, "GetStringAtOffset", &about).unwrap();
+        text
+    }
+
+    fn text(&self, name: &str) -> zbus::Result<String> {
+        self.ask(name, "GetText", &(0, -1))
+    }
+
+    fn cursor(&self, name: &str) -> zbus::Result<i32> {
+        self.runtime.block_on(async {
+            let path = self.path(name).await?;
+            let text = self.proxy(&path, "org.a11y.atspi.Text").await?;
+            text.get_property("CaretOffset").await
+        })
+    }
+
+    /// Returns false if the text can't be changed.
+    fn set_text(&self, name: &str, text: &str) -> zbus::Result<bool> {
+        self.runtime.block_on(async {
+            let path = self.path(name).await?;
+            let field = self.proxy(&path, "org.a11y.atspi.EditableText").await?;
+            field.call("SetTextContents", &(text,)).await
         })
     }
 
@@ -349,7 +398,7 @@ impl ScreenReader<'_> {
     fn wait_for_announcement(&mut self, app: &mut App, expected: &str) {
         app.run_until(
             || self.announced.try_recv().is_ok_and(|text| text == expected),
-            || format!("{expected} isn't announced"),
+            || format!("{expected:?} isn't announced"),
         );
     }
 }
@@ -357,16 +406,19 @@ impl ScreenReader<'_> {
 async fn collect_announcements(app: Connection, announce: UnboundedSender<String>) {
     let mut messages = MessageStream::from(app);
     while let Some(Ok(message)) = poll_fn(|cx| Pin::new(&mut messages).poll_next(cx)).await {
+        type Event<'a> = (&'a str, i32, i32, Value<'a>, HashMap<&'a str, Value<'a>>);
         let header = message.header();
-        if header
-            .member()
-            .is_some_and(|name| name.as_str() == "Announcement")
-        {
-            type Event<'a> = (&'a str, i32, i32, Value<'a>, HashMap<&'a str, Value<'a>>);
-            let body = message.body();
-            let (_, _, _, text, _): Event = body.deserialize().unwrap();
-            let _ = announce.send(String::try_from(text).unwrap());
-        }
+        let body = message.body();
+        let name = header.member().map(|name| name.as_str());
+        let Some(name @ ("Announcement" | "TextChanged" | "TextCaretMoved")) = name else {
+            continue;
+        };
+        let (kind, index, _, text, _): Event = body.deserialize().unwrap();
+        let _ = announce.send(match name {
+            "Announcement" => String::try_from(text).unwrap(),
+            "TextChanged" => format!("{kind} {}", String::try_from(text).unwrap()),
+            _ => format!("cursor at {index}"),
+        });
     }
 }
 
@@ -577,4 +629,125 @@ fn screen_readers_can_move_the_focus() {
     app.press_key(&[], Key::Tab);
     reader.wait_for_line(&mut app, "button \"Next\" focused");
     reader.wait_for_line(&mut app, "text \"After\"");
+}
+
+#[test]
+fn screen_readers_can_read_by_letter() {
+    const TEXT: &str = "Hello big world\nBye";
+    let (mut desktop, mut app) = Desktop::open("AssistedText", true);
+    let reader = desktop.wait(&mut app);
+    app.run_until(
+        || reader.text(TEXT).is_ok_and(|text| text == TEXT),
+        || format!("it says {:?}", reader.read()),
+    );
+    assert_eq!(reader.read_by(TEXT, By::Letter, 1), "e");
+    assert_eq!(reader.read_by(TEXT, By::Word, 7), "big ");
+    // It's too long for a single line.
+    assert_eq!(reader.read_by(TEXT, By::Line, 0), "Hello big ");
+    assert_eq!(reader.read_by(TEXT, By::Line, 12), "world\n");
+    assert_eq!(reader.read_by(TEXT, By::Line, 17), "Bye");
+
+    // Where they are in the window.
+    let area = |index: i32| -> (i32, i32, i32, i32) {
+        reader
+            .ask(TEXT, "GetCharacterExtents", &(index, 1u32))
+            .unwrap()
+    };
+    let (first, second, wrapped) = (area(0), area(1), area(10));
+    assert_eq!((first.0, first.1), (0, 0));
+    assert!(
+        (first.0 + first.2 - second.0).abs() <= 1,
+        "{first:?} {second:?}"
+    );
+    assert_eq!((wrapped.0, wrapped.1), (0, first.3));
+
+    assert!(
+        reader
+            .ask::<_, bool>(TEXT, "SetSelection", &(0, 6, 9))
+            .unwrap()
+    );
+    app.run_until(
+        || {
+            reader
+                .ask(TEXT, "GetSelection", &(0,))
+                .is_ok_and(|range: (i32, i32)| range == (6, 9))
+        },
+        || "it isn't selected".to_owned(),
+    );
+}
+
+#[test]
+fn screen_readers_can_edit() {
+    let (mut desktop, mut app) = Desktop::open("AssistedText", true);
+    let mut reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "field \"Message\" multiline");
+    assert_eq!(reader.text("Message").unwrap(), "");
+    reader.act("Message", Act::Focus).unwrap();
+    reader.wait_for_line(&mut app, "field \"Message\" focused multiline");
+
+    // They hear of what's typed.
+    app.press_key(&[], Key::A);
+    reader.wait_for_announcement(&mut app, "insert a");
+    app.press_key(&[], Key::B);
+    reader.wait_for_announcement(&mut app, "insert b");
+    reader.wait_for_line(&mut app, "text \"Typed ab\"");
+    assert_eq!(reader.cursor("Message").unwrap(), 2);
+    app.press_key(&[], Key::Left);
+    reader.wait_for_announcement(&mut app, "cursor at 1");
+    app.press_key(&[], Key::Backspace);
+    reader.wait_for_announcement(&mut app, "delete a");
+
+    // The app hears of what they do, as if it was typed.
+    assert!(reader.set_text("Message", "One\nand two").unwrap());
+    reader.wait_for_line(&mut app, "text \"Typed One\\nand two\"");
+    assert_eq!(reader.read_by("Message", By::Line, 5), "and two");
+    assert!(
+        reader
+            .ask::<_, bool>("Message", "SetCaretOffset", &(4,))
+            .unwrap()
+    );
+    reader.wait_for_line(&mut app, "text \"Selected 4 to 4\"");
+    assert!(
+        reader
+            .ask::<_, bool>("Message", "SetSelection", &(0, 0, 3))
+            .unwrap()
+    );
+    reader.wait_for_line(&mut app, "text \"Selected 0 to 3\"");
+    app.press_key(&[], Key::X);
+    app.run_until(
+        || {
+            reader
+                .text("Message")
+                .is_ok_and(|text| text == "x\nand two")
+        },
+        || format!("it's {:?}", reader.text("Message")),
+    );
+    reader.set_text("Message", &"long ".repeat(10)).unwrap();
+    let expected = "long ".repeat(4);
+    app.run_until(
+        || reader.text("Message").is_ok_and(|text| text == expected),
+        || format!("it's {:?}", reader.text("Message")),
+    );
+    reader.set_text("Message", "").unwrap();
+    app.run_until(
+        || reader.text("Message").is_ok_and(|text| text.is_empty()),
+        || format!("it's {:?}", reader.text("Message")),
+    );
+
+    assert!(!reader.set_text("Fixed", "Changed").unwrap_or(false));
+    assert_eq!(reader.text("Fixed").unwrap(), "Locked");
+}
+
+#[test]
+fn screen_readers_never_hear_passwords() {
+    let (mut desktop, mut app) = Desktop::open("AssistedText", true);
+    let mut reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "password \"Secret\"");
+    assert_eq!(reader.text("Secret").unwrap(), "•".repeat(7));
+    reader.act("Secret", Act::Focus).unwrap();
+    reader.wait_for_line(&mut app, "password \"Secret\" focused");
+    app.press_key(&[], Key::End);
+    app.press_key(&[], Key::X);
+    reader.wait_for_announcement(&mut app, "insert •");
+    assert_eq!(reader.text("Secret").unwrap(), "•".repeat(8));
 }

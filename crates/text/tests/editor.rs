@@ -3,7 +3,9 @@
 use std::{num::NonZeroUsize, sync::Arc};
 
 use kurbo::{Point, Rect};
-use text::{Bounds, Deletion, Editor, Motion, Paragraph, Run, Style, TextContext, Unit};
+use text::{
+    Bounds, Deletion, Editor, Motion, Paragraph, Run, SpanPosition, Style, TextContext, Unit,
+};
 
 /// Lines are 20 tall.
 struct Field {
@@ -511,4 +513,58 @@ fn keeps_changes_apart() {
     field.insert("a");
     field.editor.set_text("A".to_owned());
     assert!(!field.editor.undo());
+}
+
+#[test]
+fn selects_what_assistive_tools_want() {
+    let at = |span, character| SpanPosition { span, character };
+    let mut field = Field::with_width("one two|", 40.0);
+    let select = |field: &mut Field, anchor, focus| {
+        let spans = field.editor.layout().spans();
+        let is_there = field.editor.select_in(&spans, anchor, focus);
+        is_there.then(|| {
+            assert_eq!(field.editor.selection_in(&spans), Some((anchor, focus)));
+            field.marked()
+        })
+    };
+    assert_eq!(select(&mut field, at(0, 1), at(1, 1)).unwrap(), "o|ne t|wo");
+    // Where the line wraps, the cursor stays on the side it was put.
+    select(&mut field, at(0, 4), at(0, 4)).unwrap();
+    assert_eq!(field.editor.cursor_rect().y0, 0.0);
+    select(&mut field, at(1, 0), at(1, 0)).unwrap();
+    assert_eq!(field.editor.cursor_rect().y0, 20.0);
+    assert_eq!(select(&mut field, at(2, 0), at(2, 0)), None);
+    assert_eq!(select(&mut field, at(0, 9), at(0, 0)), None);
+
+    // Before the line break, and after it.
+    let mut lines = Field::new("a\n|");
+    let spans = lines.editor.layout().spans();
+    assert_eq!(
+        lines.editor.selection_in(&spans),
+        Some((at(1, 0), at(1, 0)))
+    );
+    assert_eq!(select(&mut lines, at(0, 1), at(0, 1)).unwrap(), "a|\n");
+
+    let empty = Field::new("|");
+    let spans = empty.editor.layout().spans();
+    assert_eq!(
+        empty.editor.selection_in(&spans),
+        Some((at(0, 0), at(0, 0)))
+    );
+
+    // Each bullet stands for a character.
+    let mut secret = Field::new("a👨‍👩‍👧b|");
+    secret.editor.set_secret(true);
+    secret.lay_out();
+    assert_eq!(select(&mut secret, at(0, 1), at(0, 2)).unwrap(), "a|👨‍👩‍👧|b");
+
+    // What an input method hasn't finished is there as well.
+    let mut composed = Field::new("ab|");
+    composed.editor.compose("cd".to_owned(), Some(1..1));
+    composed.lay_out();
+    let spans = composed.editor.layout().spans();
+    assert_eq!(
+        composed.editor.selection_in(&spans),
+        Some((at(0, 3), at(0, 3)))
+    );
 }

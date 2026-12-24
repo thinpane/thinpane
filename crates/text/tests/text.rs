@@ -1058,3 +1058,106 @@ fn finds_app_fonts_by_family_and_by_file() {
     let error = FontFile::load(&folder.join("Cargo.toml")).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
+
+/// The characters of each line, with a `|` where a word starts.
+fn words(layout: &TextLayout) -> Vec<String> {
+    let mut lines = vec![String::new(); layout.line_count()];
+    let mut end = 0;
+    for span in layout.spans() {
+        assert_eq!(span.range.start, end);
+        for character in &span.characters {
+            if character.starts_word {
+                lines[span.line].push('|');
+            }
+            let next = end + usize::from(character.length);
+            lines[span.line].push_str(&layout.text()[end..next]);
+            end = next;
+        }
+        assert_eq!(span.range.end, end);
+        let width: f32 = span
+            .characters
+            .iter()
+            .map(|character| character.width)
+            .sum();
+        assert!(
+            (f64::from(width) - span.area.width()).abs() < 0.1,
+            "{span:?}"
+        );
+    }
+    assert_eq!(end, layout.text().len());
+    lines
+}
+
+#[test]
+fn finds_letters_words_and_lines() {
+    let mut context = TextContext::default();
+    let mut layout = |text, bounds| context.layout(&[plain(text)], Paragraph::default(), bounds);
+    let wide = f64::from(layout("one two ", UNBOUNDED).width());
+    let wrapped = layout("one two, three\n\nfour\n", at_most(wide as f32 + 8.0));
+    let lines = ["|one |two|, ", "|three\n", "\n", "|four\n", ""];
+    assert_eq!(words(&wrapped), lines);
+
+    // Each is where it's drawn.
+    let spans = wrapped.spans();
+    let two = spans[0].characters[4];
+    let point = Point::new(f64::from(two.position + 1.0), 5.0);
+    assert!(spans[0].area.contains(point));
+    assert_eq!(spans[1].area.y0, spans[0].area.y1);
+
+    // What looks like a single character is one.
+    let emoji = layout("a👨‍👩‍👧e\u{301}", UNBOUNDED);
+    let lengths = emoji.spans().into_iter().flat_map(|span| span.characters);
+    let lengths: Vec<_> = lengths.map(|character| character.length).collect();
+    assert_eq!(lengths, [1, 18, 3]);
+
+    // AccessKit can't have more than 255 in one.
+    let long = "word ".repeat(100);
+    let long = layout(&long, UNBOUNDED);
+    assert_eq!(words(&long), ["|word ".repeat(100)]);
+    let spans = long.spans();
+    assert_eq!(spans.len(), 2);
+    assert!((spans[0].area.x1 - spans[1].area.x0).abs() < 0.1);
+    assert_eq!(spans[1].characters[0].position, 0.0);
+    let accents = "\u{301}".repeat(200);
+    words(&layout(&format!("e{accents}"), UNBOUNDED));
+}
+
+#[test]
+fn finds_letters_that_go_the_other_way() {
+    let mut context = TextContext::default();
+    let mut layout = |text| context.layout(&[plain(text)], Paragraph::default(), UNBOUNDED);
+    let mixed = layout("one שלום two");
+    assert_eq!(words(&mixed), ["|one |שלום |two"]);
+    let spans = mixed.spans();
+    let hebrew = spans.iter().find(|span| span.is_rtl).unwrap();
+    assert!(hebrew.area.x0 > spans[0].area.x0 && hebrew.area.x1 <= spans.last().unwrap().area.x1);
+
+    // The line break between them belongs to the first.
+    assert_eq!(words(&layout("one\nשלום")), ["|one\n", "|שלום"]);
+}
+
+#[test]
+fn finds_letters_of_what_is_cut() {
+    let mut context = TextContext::default();
+    let text = [plain("one two three four")];
+    let width = context.layout(&[plain("one two…")], Paragraph::default(), UNBOUNDED);
+    let bounds = at_most(width.width() + 1.0);
+    let tail = context.layout(&text, cut(1, Ellipsize::Tail), bounds);
+    assert_eq!(words(&tail).concat().replace('|', ""), tail.text());
+    let view = Run::view(Size::new(30.0, 40.0), Style::default());
+    let around = context.layout(
+        &[plain("one "), view, plain(" two")],
+        Paragraph::default(),
+        UNBOUNDED,
+    );
+    assert_eq!(words(&around).concat().replace('|', ""), "one \u{fffc} two");
+    let last = around.spans().pop().unwrap();
+    assert!(
+        (last.area.x1 - f64::from(around.width())).abs() < 1.5,
+        "{last:?}"
+    );
+    assert_eq!(
+        context.layout(&[], Paragraph::default(), UNBOUNDED).spans(),
+        []
+    );
+}

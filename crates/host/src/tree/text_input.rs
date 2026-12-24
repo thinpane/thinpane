@@ -14,7 +14,7 @@ use crate::{
 };
 
 impl ViewTree {
-    fn field_mut(&mut self, tag: i32) -> Option<&mut TextField> {
+    pub(super) fn field_mut(&mut self, tag: i32) -> Option<&mut TextField> {
         self.views.get_mut(&tag)?.input.as_mut()
     }
 
@@ -180,7 +180,7 @@ impl ViewTree {
         }
     }
 
-    fn show_field_cursor(&mut self, tag: i32) {
+    pub(super) fn show_field_cursor(&mut self, tag: i32) {
         let field = self.field_mut(tag);
         if let Some(cursor) = field.and_then(|field| field.cursor_in_view()) {
             self.scroll_into_view(tag, cursor);

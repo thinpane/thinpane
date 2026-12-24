@@ -1667,6 +1667,31 @@ function Assisted() {
   );
 }
 
+function AssistedText() {
+  const [message, setMessage] = useState('');
+  const [selection, setSelection] = useState('none');
+  const select = ({nativeEvent: {selection}}) => setSelection(`${selection.start} to ${selection.end}`);
+  return (
+    <View style={{flex: 1}}>
+      <Text selectable style={{width: 80}}>
+        Hello big world{'\n'}Bye
+      </Text>
+      <TextInput
+        aria-label="Message"
+        multiline
+        maxLength={20}
+        onChangeText={setMessage}
+        onSelectionChange={select}
+        style={{height: 60}}
+      />
+      <TextInput aria-label="Secret" secureTextEntry defaultValue="hunter2" />
+      <TextInput aria-label="Fixed" editable={false} defaultValue="Locked" />
+      <Text>Typed {message}</Text>
+      <Text>Selected {selection}</Text>
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
@@ -1727,3 +1752,4 @@ AppRegistry.registerComponent('PasswordField', () => () => <EditedField wants="a
 AppRegistry.registerComponent('Accessible', () => Accessible);
 AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
 AppRegistry.registerComponent('Assisted', () => Assisted);
+AppRegistry.registerComponent('AssistedText', () => AssistedText);

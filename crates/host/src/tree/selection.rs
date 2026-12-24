@@ -13,11 +13,11 @@ pub struct Selection {
     /// The view with the text.
     tag: i32,
     /// Nothing is ever typed in it.
-    editor: Editor,
+    pub(super) editor: Editor,
 }
 
 impl Selection {
-    fn new(tag: i32, text: &Text) -> Self {
+    pub(super) fn new(tag: i32, text: &Text) -> Self {
         let mut editor = Editor::new(text.layout.text().to_owned(), false);
         editor.set_layout(text.layout.clone());
         Self { tag, editor }
@@ -118,6 +118,12 @@ impl ViewTree {
         true
     }
 
+    /// What's selected in a text.
+    pub(super) fn selection_in(&self, tag: i32) -> Option<&Editor> {
+        let selection = self.selection.as_ref()?;
+        (selection.tag == tag).then_some(&selection.editor)
+    }
+
     pub fn has_selection(&self) -> bool {
         self.selection.is_some()
     }
@@ -147,11 +153,11 @@ impl ViewTree {
     }
 
     pub(super) fn highlight(&self, tag: i32, text: &Text) -> Option<Highlight> {
-        let selection = self.selection.as_ref().filter(|last| last.tag == tag)?;
+        let editor = self.selection_in(tag)?;
         // Blank space at the end of a line can reach out of the text.
         let width = f64::from(text.layout.width());
         let space = Rect::new(0.0, f64::MIN, width, f64::MAX);
-        let areas = selection.editor.selection_rects().into_iter();
+        let areas = editor.selection_rects().into_iter();
         Some(Highlight {
             areas: areas.map(|area| area.intersect(space)).collect(),
             color: colors::selection(text.selection_color),
@@ -165,7 +171,7 @@ impl ViewTree {
     }
 
     /// Scrolls to the end that moves.
-    fn show_selection(&mut self) {
+    pub(super) fn show_selection(&mut self) {
         if let Some((selection, text)) = self.selected() {
             let end = selection.editor.cursor_rect() + text.origin;
             let tag = selection.tag;

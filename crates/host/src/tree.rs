@@ -10,6 +10,7 @@ mod focus;
 mod key_scrolling;
 mod selection;
 mod text_input;
+mod text_runs;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
