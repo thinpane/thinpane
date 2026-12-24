@@ -580,6 +580,48 @@ fn reports_unsupported_components() {
 }
 
 #[test]
+fn has_all_of_react_native() {
+    let app = App::start("Everything");
+    let mut said = Vec::new();
+    loop {
+        match app.next() {
+            Event::TransactionReady => {
+                app.runtime.take_transaction();
+            }
+            Event::Log(message) if message == "used everything" => break,
+            Event::Log(message) => said.push(message),
+            // The others are logged too.
+            Event::Error(error) => assert!(!error.is_fatal, "{error:?}"),
+        }
+    }
+    // React Native says these about itself.
+    said.retain(|message| !message.contains("deprecated") && !message.contains("extracted"));
+    said.sort();
+    let component = |name| {
+        format!("The native component {name} isn't supported yet, so it's shown as a plain view.")
+    };
+    let expected = [
+        "<InputAccessoryView> is only supported on iOS.",
+        "Alerts aren't supported yet, so this one isn't shown: Title",
+        "Running \"Everything\"",
+        "The clipboard isn't supported yet.",
+        &component("ActivityIndicatorView"),
+        &component("AndroidDrawerLayout"),
+        &component("AndroidProgressBar"),
+        &component("ModalHostView"),
+        &component("Switch"),
+        &component("TextInput"),
+        "ToastAndroid is not supported on this platform.",
+        "WebSockets aren't supported yet.",
+        "focused: false, state: active",
+        // Its Babel preset drops exported enums.
+        "missing: VirtualViewMode",
+        "rejected: The clipboard isn't supported yet.",
+    ];
+    assert_eq!(said, expected);
+}
+
+#[test]
 fn stops_before_the_app_is_mounted() {
     drop(App::start("App"));
 }

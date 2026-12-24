@@ -37,6 +37,9 @@ class Fabric final : facebook::react::SchedulerDelegate {
  public:
   Fabric(facebook::react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> events);
 
+  // Whether we have a component, by its name in JavaScript.
+  static bool hasComponent(const std::string& name);
+
   void start(const std::string& app, const WindowMetrics& metrics);
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);

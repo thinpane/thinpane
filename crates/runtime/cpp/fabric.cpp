@@ -1,5 +1,8 @@
 #include "fabric.h"
 
+#include <algorithm>
+
+#include <react/renderer/componentregistry/componentNameByReactViewName.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
@@ -35,6 +38,18 @@ class ImmediateEventBeat final : public react::EventBeat {
   }
 };
 
+const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
+  static const std::vector components = {
+      react::concreteComponentDescriptorProvider<react::ImageComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>(),
+  };
+  return components;
+}
+
 // Shows a component we don't have as a plain view, and says so. React Native asks
 // for each one once.
 void addUnsupported(
@@ -60,12 +75,9 @@ void addUnsupported(
 std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents(
     std::shared_ptr<rust::Box<Events>> events) {
   auto components = std::make_unique<react::ComponentDescriptorProviderRegistry>();
-  components->add(react::concreteComponentDescriptorProvider<react::ImageComponentDescriptor>());
-  components->add(react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>());
-  components->add(react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>());
-  components->add(react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>());
-  components->add(react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>());
-  components->add(react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>());
+  for (const auto& component : supportedComponents()) {
+    components->add(component);
+  }
   components->setComponentDescriptorProviderRequest(
       [&components = *components, events = std::move(events)](react::ComponentName name) {
         addUnsupported(components, *events, name);
@@ -153,6 +165,13 @@ Fabric::Fabric(react::ReactInstance& react, std::shared_ptr<rust::Box<Events>> e
           makeToolbox(react, *components_, textLayouts_, choreographer_, animatedCommits_),
           nullptr,
           this) {}
+
+bool Fabric::hasComponent(const std::string& name) {
+  const auto nativeName = react::componentNameByReactViewName(name);
+  return std::ranges::any_of(supportedComponents(), [&](const auto& component) {
+    return component.name == nativeName;
+  });
+}
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
   surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);

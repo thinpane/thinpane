@@ -57,6 +57,7 @@ set(react_common_directories
   react/renderer/attributedstring
   react/renderer/bridging
   react/renderer/componentregistry
+  react/renderer/componentregistry/native
   react/renderer/components/image
   react/renderer/components/legacyviewmanagerinterop
   react/renderer/components/root

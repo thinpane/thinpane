@@ -6,6 +6,7 @@
 #include <hermes/hermes.h>
 #include <react/featureflags/ReactNativeFeatureFlags.h>
 #include <react/featureflags/ReactNativeFeatureFlagsOverridesOSSStable.h>
+#include <react/renderer/componentregistry/native/NativeComponentRegistryBinding.h>
 #include <react/runtime/JSRuntimeBindings.h>
 #include <react/runtime/JSRuntimeFactory.h>
 #include <react/runtime/ReactInstance.h>
@@ -127,6 +128,7 @@ Instance::Instance(
       (*events)->log(level, toRust(message));
     });
     installNativeModules(runtime, jsInvoker, events, requests, blobs, dimensions, scriptUrl);
+    react::bindHasComponentProvider(runtime, Fabric::hasComponent);
     frames->install(runtime);
   });
 }

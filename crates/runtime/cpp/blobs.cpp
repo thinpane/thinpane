@@ -42,7 +42,6 @@ class BlobModule final : public react::NativeBlobModuleCxxSpec<BlobModule> {
   BlobModule(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
       : NativeBlobModuleCxxSpec(std::move(jsInvoker)), blobs_(std::move(blobs)) {}
 
-  // Without a scheme, `URL.createObjectURL` says that it doesn't work.
   // `URL.createObjectURL` makes addresses with it.
   jsi::Object getConstants(jsi::Runtime& runtime) {
     jsi::Object constants(runtime);

@@ -1,6 +1,7 @@
 // The app the tests in fabric.rs run.
 
 import {useEffect, useRef, useState} from 'react';
+import * as ReactNative from 'react-native';
 import {
   AppRegistry,
   Image,
@@ -50,6 +51,64 @@ function Button({onPressIn}) {
 function Replaced() {
   const [key, setKey] = useState(0);
   return <Button key={key} onPressIn={() => setKey(1)} />;
+}
+
+// Uses what React Native has, to find what breaks.
+function Everything() {
+  useEffect(() => {
+    for (const name of Object.keys(ReactNative)) {
+      if (ReactNative[name] === undefined) {
+        console.log(`missing: ${name}`);
+      }
+    }
+    const {Alert, AppState, Clipboard, StatusBar, ToastAndroid, Vibration} = ReactNative;
+    Alert.alert('Title', 'Message', [{text: 'OK'}]);
+    AppState.addEventListener('change', () => {}).remove();
+    Clipboard.setString('text');
+    StatusBar.setHidden(true);
+    StatusBar.setBarStyle('auto');
+    ToastAndroid.show('text', ToastAndroid.SHORT);
+    Vibration.vibrate([1, 2], true);
+    Vibration.cancel();
+    try {
+      new WebSocket('ws://127.0.0.1:1');
+    } catch (error) {
+      console.log(error.message);
+    }
+    input.current.focus();
+    input.current.clear();
+    console.log(`focused: ${input.current.isFocused()}, state: ${AppState.currentState}`);
+    Clipboard.getString().catch(error => console.log(`rejected: ${error.message}`));
+  }, []);
+  const input = useRef(null);
+  return (
+    <>
+      <ReactNative.ActivityIndicator />
+      <ReactNative.Button title="Button" />
+      <ReactNative.DrawerLayoutAndroid renderNavigationView={() => null} />
+      <ReactNative.ImageBackground source={{uri: 'file:///a.png'}} />
+      <ReactNative.InputAccessoryView />
+      <ReactNative.KeyboardAvoidingView behavior="padding" />
+      <ReactNative.Modal />
+      <ReactNative.ProgressBarAndroid />
+      <ScrollView refreshControl={<ReactNative.RefreshControl refreshing={false} />} />
+      <ReactNative.SafeAreaView />
+      <ReactNative.StatusBar hidden barStyle="auto" />
+      <Switch />
+      <ReactNative.TextInput ref={input} value="text" onChangeText={() => {}} style={styles.box} />
+      <ReactNative.TouchableHighlight>
+        <View />
+      </ReactNative.TouchableHighlight>
+      <ReactNative.TouchableNativeFeedback>
+        <View />
+      </ReactNative.TouchableNativeFeedback>
+      <ReactNative.TouchableOpacity />
+      <ReactNative.TouchableWithoutFeedback>
+        <View />
+      </ReactNative.TouchableWithoutFeedback>
+      <View onLayout={() => setTimeout(() => console.log('used everything'), 50)} style={styles.box} />
+    </>
+  );
 }
 
 function Unsupported() {
@@ -159,6 +218,7 @@ const styles = StyleSheet.create({
 
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
+AppRegistry.registerComponent('Everything', () => Everything);
 AppRegistry.registerComponent('Images', () => Images);
 AppRegistry.registerComponent('Picture', () => Picture);
 AppRegistry.registerComponent('Replaced', () => Replaced);

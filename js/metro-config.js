@@ -9,10 +9,24 @@ const PLATFORM = 'thinpane';
 const OVERRIDES = path.join(__dirname, 'overrides');
 
 // React Native's modules we replace, by their path in the package.
+const SPECS = 'src/private/specs_DEPRECATED/modules';
 const overrides = {
-  'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
+  'Libraries/Alert/Alert.js': path.join(OVERRIDES, 'Alert.js'),
+  'Libraries/Components/TextInput/TextInput.js': path.join(OVERRIDES, 'TextInput.js'),
+  // The one that says it only works on Android.
+  'Libraries/Components/ToastAndroid/ToastAndroid.android.js':
+    'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',
   // Android's sets properties that native images only have on Android.
   'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
+  'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
+  'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
+  [`${SPECS}/NativeAppState.js`]: path.join(OVERRIDES, 'NativeAppState.js'),
+  [`${SPECS}/NativeClipboard.js`]: path.join(OVERRIDES, 'NativeClipboard.js'),
+  [`${SPECS}/NativeDevSettings.js`]: path.join(OVERRIDES, 'Unused.js'),
+  [`${SPECS}/NativeStatusBarManagerAndroid.js`]: path.join(OVERRIDES, 'Unused.js'),
+  [`${SPECS}/NativeStatusBarManagerIOS.js`]: path.join(OVERRIDES, 'Unused.js'),
+  [`${SPECS}/NativeWebSocketModule.js`]: path.join(OVERRIDES, 'NativeWebSocketModule.js'),
+  'src/private/devsupport/devmenu/specs/NativeDevMenu.js': path.join(OVERRIDES, 'Unused.js'),
 };
 
 function getThinpaneConfig(projectRoot) {
