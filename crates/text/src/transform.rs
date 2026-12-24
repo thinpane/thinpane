@@ -29,7 +29,7 @@ pub fn transform<'a>(runs: &[Run<'a>]) -> Vec<Cow<'a, str>> {
     };
     let mut offset = 0;
     runs.iter()
-        .map(|Run { text, style }| {
+        .map(|Run { text, style, .. }| {
             let start = offset;
             offset += text.len();
             match style.transform {

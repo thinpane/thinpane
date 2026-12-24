@@ -8,10 +8,10 @@ mod transform;
 
 use std::{fmt, num::NonZeroUsize};
 
-use kurbo::Vec2;
+use kurbo::{Size, Vec2};
 use parley::{
     AlignmentOptions, BaseDirection, FontFamily, FontFamilyName, FontStyle, FontWeight,
-    GenericFamily, Layout, LayoutContext, LineHeight, StyleProperty,
+    GenericFamily, InlineBox, Layout, LayoutContext, LineHeight, StyleProperty, VerticalAlign,
 };
 use peniko::Color;
 
@@ -22,11 +22,33 @@ pub use transform::Transform;
 
 use fonts::Fonts;
 
-/// Text with a single style.
+/// Text with a single style, or a view in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run<'a> {
     pub text: &'a str,
     pub style: Style<'a>,
+    /// For a view in the text, its size.
+    pub view: Option<Size>,
+}
+
+impl<'a> Run<'a> {
+    pub fn text(text: &'a str, style: Style<'a>) -> Self {
+        Self {
+            text,
+            style,
+            view: None,
+        }
+    }
+
+    /// A view that sits on the text's baseline.
+    pub fn view(size: Size, style: Style<'a>) -> Self {
+        Self {
+            // What Unicode has for objects in text.
+            text: "\u{fffc}",
+            style,
+            view: Some(size),
+        }
+    }
 }
 
 /// Lengths are in logical pixels.
@@ -64,6 +86,7 @@ pub struct Shadow {
 struct Piece<'a> {
     text: &'a str,
     style: &'a Style<'a>,
+    view: Option<Size>,
     run: usize,
 }
 
@@ -223,6 +246,7 @@ impl TextContext {
             .map(|(index, (run, text))| Piece {
                 text,
                 style: &run.style,
+                view: run.view,
                 run: index,
             })
             .collect();
@@ -335,8 +359,9 @@ impl TextContext {
         builder.push_default(StyleProperty::FontSize(0.0));
         builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(0.0)));
         let mut start = 0;
-        for (Piece { text, style, run }, families) in pieces.iter().zip(&families) {
-            let range = start..start + text.len();
+        for (piece, families) in pieces.iter().zip(&families) {
+            let Piece { style, run, .. } = *piece;
+            let range = start..start + piece.text.len();
             start = range.end;
             let mut push = |property| builder.push(property, range.clone());
 
@@ -357,7 +382,17 @@ impl TextContext {
             if !style.font_features.is_empty() {
                 push(StyleProperty::FontFeatures(style.font_features.into()));
             }
-            push(StyleProperty::Brush(Paint::new(style, *run)));
+            push(StyleProperty::Brush(Paint::new(style, run)));
+            if let Some(size) = piece.view {
+                builder.push_inline_box(InlineBox {
+                    id: run as u64,
+                    index: range.start,
+                    width: size.width as f32,
+                    height: size.height as f32,
+                    baseline: None,
+                    vertical_align: VerticalAlign::default(),
+                });
+            }
         }
         builder.build(text)
     }

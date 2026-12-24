@@ -86,6 +86,29 @@ function NestedText() {
   );
 }
 
+function ViewsInText() {
+  const [size, setSize] = useState(20);
+  global.setSize = setSize;
+  const box = <View style={{width: size, height: 30, backgroundColor: '#ff0000'}} />;
+  return (
+    <>
+      <Text style={{padding: 5}}>
+        {box}one
+        <Text onPress={() => console.log('pressed')}>
+          two
+          <View style={{width: 40, height: 50, padding: 10, backgroundColor: '#ff0000'}}>
+            <View style={{flex: 1, backgroundColor: '#0000ff'}} />
+          </View>
+        </Text>
+      </Text>
+      <Text numberOfLines={1}>
+        {'one\ntwo'}
+        {box}
+      </Text>
+    </>
+  );
+}
+
 function Button({onPressIn}) {
   return (
     <Pressable
@@ -298,6 +321,7 @@ AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('StyledText', () => StyledText);
 AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
+AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');
 });

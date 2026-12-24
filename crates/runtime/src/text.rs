@@ -11,11 +11,12 @@ use ::text::{
 };
 use peniko::{
     Color,
-    kurbo::{Point, Vec2},
+    kurbo::{Point, Size, Vec2},
 };
 
 use crate::ffi::{
     EllipsizeMode, TextAlignment, TextDecorationStyle, TextParagraph, TextRun, TextTransform,
+    TextView,
 };
 
 /// React Native measures text on any thread.
@@ -76,6 +77,19 @@ impl LayoutHandle {
         self.0.height()
     }
 
+    pub fn views(&self) -> Vec<TextView> {
+        let views = self.0.views();
+        views
+            .map(|(run, frame)| TextView {
+                run,
+                x: frame.x0 as f32,
+                y: frame.y0 as f32,
+                width: frame.width() as f32,
+                height: frame.height() as f32,
+            })
+            .collect()
+    }
+
     pub fn run_at(&self, x: f32, y: f32) -> isize {
         let run = self.0.run_at(Point::new(x.into(), y.into()));
         run.map_or(-1, |run| run as isize)
@@ -110,25 +124,28 @@ fn to_run(run: &TextRun) -> Run<'_> {
     let offset = Vec2::new(run.shadow_offset.x.into(), run.shadow_offset.y.into());
     let has_shadow = offset != Vec2::ZERO || run.shadow_radius > 0.0;
     let shadow_color = visible(run.shadow_color).filter(|_| has_shadow);
-    Run {
-        text: &run.text,
-        style: Style {
-            font_family: (!run.font_family.is_empty()).then_some(&run.font_family),
-            font_size: run.font_size,
-            font_weight: run.font_weight.into(),
-            italic: run.italic,
-            letter_spacing: run.letter_spacing,
-            line_height: (run.line_height > 0.0).then_some(run.line_height),
-            font_features: &run.font_features,
-            transform,
-            color: color(run.color),
-            background: visible(run.background_color),
-            decoration: (run.underline || run.strikethrough).then_some(decoration),
-            shadow: shadow_color.map(|color| Shadow {
-                color,
-                offset,
-                radius: run.shadow_radius,
-            }),
-        },
+    let style = Style {
+        font_family: (!run.font_family.is_empty()).then_some(&run.font_family),
+        font_size: run.font_size,
+        font_weight: run.font_weight.into(),
+        italic: run.italic,
+        letter_spacing: run.letter_spacing,
+        line_height: (run.line_height > 0.0).then_some(run.line_height),
+        font_features: &run.font_features,
+        transform,
+        color: color(run.color),
+        background: visible(run.background_color),
+        decoration: (run.underline || run.strikethrough).then_some(decoration),
+        shadow: shadow_color.map(|color| Shadow {
+            color,
+            offset,
+            radius: run.shadow_radius,
+        }),
+    };
+    if run.is_view {
+        let size = Size::new(run.view_width.into(), run.view_height.into());
+        Run::view(size, style)
+    } else {
+        Run::text(&run.text, style)
     }
 }

@@ -445,6 +445,45 @@ fn styles_parts_of_text() {
 }
 
 #[test]
+fn lays_out_views_in_text() {
+    let mut app = App::start("ViewsInText");
+    app.update_until(|tree| tree.views().len() == 2);
+    let views = |app: &App, tag: i32| app.tree.nodes[&tag].children.clone();
+    let frame = |app: &App, tag: i32| app.tree.nodes[&tag].view.as_ref().unwrap().frame;
+    let layout = &app.tree.text(0).layout;
+    assert_eq!(layout.text(), "\u{fffc}onetwo\u{fffc}");
+
+    // They're inside the outer text, and placed relative to it. It has padding.
+    let text = app.tree.tag(0);
+    let [first, second, inside] = views(&app, text)[..] else {
+        panic!("expected views in {:?}", app.tree);
+    };
+    let (box_, button) = (frame(&app, first), frame(&app, second));
+    assert_eq!((box_.x, box_.width, box_.height), (5.0, 20.0, 30.0));
+    assert_eq!((button.y, button.width, button.height), (5.0, 40.0, 50.0));
+    // Both stand on the same line.
+    assert_eq!(box_.y + 30.0, button.y + 50.0);
+    assert!(button.x > 40.0);
+    assert!(frame(&app, text).height >= 60.0);
+    // React Native mounts what's inside them next to them.
+    let inside = frame(&app, inside);
+    assert_eq!((inside.x, inside.y), (button.x + 10.0, button.y + 10.0));
+    assert_eq!((inside.width, inside.height), (20.0, 30.0));
+    // This one is on a line that isn't shown.
+    let cut = views(&app, app.tree.tag(1))[0];
+    assert!(app.tree.nodes[&cut].view.as_ref().unwrap().hidden);
+
+    app.run("setSize(35)");
+    app.update_until(|tree| tree.nodes[&first].view.as_ref().unwrap().frame.width == 35.0);
+    assert_eq!(frame(&app, second).x, button.x + 15.0);
+
+    // Presses go through the text around the view that's pressed.
+    app.touch(TouchPhase::Start, second);
+    app.touch(TouchPhase::End, second);
+    app.log_until("pressed");
+}
+
+#[test]
 fn lays_out_again_when_resized() {
     let mut app = App::start("App");
     app.update_until(is_mounted);

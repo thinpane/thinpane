@@ -194,6 +194,7 @@ fn line_pieces<'a>(
     let mut kept = slice(pieces, line.start..line.start + before);
     kept.push(Piece {
         text: ELLIPSIS,
+        view: None,
         ..next_to_cut
     });
     kept.extend(slice(pieces, line.end - after..line.end));

@@ -134,9 +134,14 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
   auto toColor = [](const react::SharedColor& color) { return static_cast<uint32_t>(*color); };
   auto line = attributes.textDecorationLineType.value_or(react::TextDecorationLineType::None);
   auto both = line == react::TextDecorationLineType::UnderlineStrikethrough;
+  // Only means something for views.
+  const auto& viewSize = fragment.parentShadowView.layoutMetrics.frame.size;
   auto shadowOffset = attributes.textShadowOffset.value_or(react::Size{});
   return TextRun{
       .text = rust::String::lossy(fragment.string),
+      .is_view = fragment.isAttachment(),
+      .view_width = viewSize.width,
+      .view_height = viewSize.height,
       .font_family = rust::String::lossy(attributes.fontFamily),
       .font_size = attributes.fontSize,
       .font_weight = static_cast<uint16_t>(
@@ -166,17 +171,6 @@ TextRun toRun(const react::AttributedString::Fragment& fragment) {
 
 } // namespace
 
-const react::AttributedString::Fragment* findFragment(
-    const react::AttributedString& text, ptrdiff_t run) {
-  // Attachments have no run.
-  for (const auto& fragment : text.getFragments()) {
-    if (!fragment.isAttachment() && run-- == 0) {
-      return &fragment;
-    }
-  }
-  return nullptr;
-}
-
 TextLayouts::TextLayouts() : TextLayoutManager(nullptr), context_(new_text_context()) {}
 
 react::TextMeasurement TextLayouts::measure(
@@ -193,12 +187,22 @@ react::TextMeasurement TextLayouts::measure(
   // Yoga gives text the width it measured, if there's nothing else to go by.
   layouts_.get(makeKey(string, paragraph, size.width, scale), [&] { return layout; });
 
-  // Views inside text aren't supported yet. React Native expects a frame for
-  // each.
+  // React Native expects a frame for each view, also for those that were cut.
+  const auto& fragments = string.getFragments();
+  std::vector<react::TextMeasurement::Attachment> frames(
+      fragments.size(), {.frame = {}, .isClipped = true});
+  for (const auto& view : (*layout)->views()) {
+    frames[view.run] = {
+        .frame =
+            {.origin = {.x = view.x, .y = view.y},
+             .size = {.width = view.width, .height = view.height}},
+        .isClipped = false,
+    };
+  }
   react::TextMeasurement::Attachments attachments;
-  for (const auto& fragment : string.getFragments()) {
-    if (fragment.isAttachment()) {
-      attachments.push_back({.frame = {}, .isClipped = true});
+  for (size_t index = 0; index < fragments.size(); index++) {
+    if (fragments[index].isAttachment()) {
+      attachments.push_back(frames[index]);
     }
   }
   return {.size = constraints.clamp(size), .attachments = std::move(attachments)};
@@ -218,9 +222,7 @@ TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) 
     const auto& paragraph = key.paragraphAttributes;
     std::vector<TextRun> runs;
     for (const auto& fragment : text.getFragments()) {
-      if (!fragment.isAttachment()) {
-        runs.push_back(toRun(fragment));
-      }
+      runs.push_back(toRun(fragment));
     }
     return std::make_shared<const rust::Box<TextLayout>>(context_->layout(
         rust::Slice<const TextRun>(runs),

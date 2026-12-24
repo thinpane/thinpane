@@ -430,8 +430,12 @@ const react::ShadowView& Fabric::findTouched(const react::ShadowView& view, cons
   const auto& string = getParagraph(view).attributedString;
   auto layout = getTextLayout(view);
   auto run = (*layout)->run_at(touch.local_x - origin.x, touch.local_y - origin.y);
-  const auto* fragment = findFragment(string, run);
-  return fragment != nullptr ? fragment->parentShadowView : view;
+  if (run < 0) {
+    return view;
+  }
+  // An ellipsis can be next to a view.
+  const auto& fragment = string.getFragments()[run];
+  return fragment.isAttachment() ? view : fragment.parentShadowView;
 }
 
 void Fabric::touch(const Touch& touch) {

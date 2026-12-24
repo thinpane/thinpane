@@ -219,6 +219,39 @@ function TextLines() {
   );
 }
 
+// Images and views that sit in lines of text.
+function ViewsInText() {
+  const box = <View style={[styles.tiny, styles.blue]} />;
+  const image = <Image source={SMALL} style={{width: 30, height: 30}} />;
+  return (
+    <View style={[styles.window, styles.grid]}>
+      <View style={styles.texts}>
+        <Text style={styles.text}>
+          An image {image} makes its line taller, and {box} fits in one
+        </Text>
+        <Text style={styles.text}>
+          In{' '}
+          <Text style={{backgroundColor: '#80ff80', textDecorationLine: 'underline'}}>
+            a part {image} with a style
+          </Text>
+        </Text>
+      </View>
+      <View style={styles.texts}>
+        <Text numberOfLines={1} style={styles.text}>
+          {image} Cut text loses {box} what's cut {image}
+        </Text>
+        <Text style={[styles.text, {textAlign: 'center', width: 180}]}>
+          Centered {box}
+          {'\n'}
+          <View style={[styles.badge, styles.blue]}>
+            <Text style={{color: '#ffffff'}}>badge {box} two</Text>
+          </View>
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 // The other styles of text, some only on a part.
 function TextStyles() {
   const highlight = {backgroundColor: '#80ff80'};
@@ -1012,6 +1045,7 @@ const styles = StyleSheet.create({
   large: {fontSize: 22, color: '#ff0000'},
   cell: {width: 80, height: 80, backgroundColor: '#ffff00'},
   square: {width: 50, height: 50},
+  badge: {paddingHorizontal: 8, borderRadius: 10},
   tiny: {width: 10, height: 10},
   short: {width: 30, height: 5},
   image: {width: 80, height: 80, backgroundColor: '#dddddd'},
@@ -1051,6 +1085,7 @@ AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('CutText', () => CutText);
 AppRegistry.registerComponent('TextLines', () => TextLines);
+AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('TextStyles', () => TextStyles);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Outlines', () => Outlines);

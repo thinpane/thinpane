@@ -13,12 +13,9 @@ namespace host {
 struct TextContext;
 struct TextLayout;
 
-// The part of a text that a run of its layout is from. None has the run -1.
-const facebook::react::AttributedString::Fragment* findFragment(
-    const facebook::react::AttributedString& text, ptrdiff_t run);
-
-// Lays out text in Rust, both to measure it and to draw it. Keeps recent
-// layouts, so that text is drawn with the layout that measured it.
+// Lays out text in Rust, both to measure it and to draw it. Each fragment of the
+// text is a run. Keeps recent layouts, so that text is drawn with the layout that
+// measured it.
 class TextLayouts final : public facebook::react::TextLayoutManager {
  public:
   using Layout = std::shared_ptr<const rust::Box<TextLayout>>;

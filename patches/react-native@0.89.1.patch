@@ -22,6 +22,32 @@ index 1211132fad7aafdc9afcde4409672b1278a863fa..56ed65b68c8cc8e7adc6a63211db540a
  #include <optional>
  #include <string>
  #include <vector>
+diff --git a/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp b/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp
+index 8bbc1e1efaadfc1a1a6efa123f4d06bc5df6cd9a..ec704594156101b28929d31cdb521ceaae1b6095 100644
+--- a/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp
++++ b/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp
+@@ -176,10 +176,8 @@ Content ParagraphShadowNode::getContentWithMeasuredAttachments(
+     auto size =
+         laytableShadowNode->measure(layoutContext, localLayoutConstraints);
+ 
+-    // Rounding to *next* value on the pixel grid.
+-    size.width += 0.01f;
+-    size.height += 0.01f;
+-    size = roundToPixel<&ceil>(size, layoutContext.pointScaleFactor);
++    // Already on the pixel grid, except for floating point errors.
++    size = roundToPixel<&round>(size, layoutContext.pointScaleFactor);
+ 
+     auto fragmentLayoutMetrics = LayoutMetrics{};
+     fragmentLayoutMetrics.pointScaleFactor = layoutContext.pointScaleFactor;
+@@ -522,7 +520,7 @@ void ParagraphShadowNode::layout(LayoutContext layoutContext) {
+     attachmentFrame.origin.x += layoutMetrics.contentInsets.left;
+     attachmentFrame.origin.y += layoutMetrics.contentInsets.top;
+ 
+-    auto attachmentSize = roundToPixel<&ceil>(
++    auto attachmentSize = roundToPixel<&round>(
+         attachmentFrame.size, layoutMetrics.pointScaleFactor);
+     auto attachmentOrigin = roundToPixel<&round>(
+         attachmentFrame.origin, layoutMetrics.pointScaleFactor);
 diff --git a/ReactCommon/react/renderer/graphics/platform/cxx/react/renderer/graphics/HostPlatformColor.h b/ReactCommon/react/renderer/graphics/platform/cxx/react/renderer/graphics/HostPlatformColor.h
 index ea2d91867635ced0d1a3376f4dd17ca0aaaded8d..5113be1d223a26a3a6c1653048c8b21e2546b574 100644
 --- a/ReactCommon/react/renderer/graphics/platform/cxx/react/renderer/graphics/HostPlatformColor.h

@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 
 use anyrender::{Paint, Scene, recording::GlyphRunCommand, recording::RenderCommand};
-use kurbo::{Affine, Point, Rect, Shape, Vec2};
+use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
 use text::{
     Alignment, Bounds, Decoration, Ellipsize, LineStyle, Paragraph, Run, Shadow, Style,
@@ -15,10 +15,7 @@ const UNBOUNDED: Bounds = Bounds {
 };
 
 fn plain(text: &str) -> Run<'_> {
-    Run {
-        text,
-        style: Style::default(),
-    }
+    Run::text(text, Style::default())
 }
 
 fn at_most(max_width: f32) -> Bounds {
@@ -128,14 +125,14 @@ fn draws_each_run_in_its_style() {
     let red = Color::from_rgb8(255, 0, 0);
     let runs = [
         plain("abc"),
-        Run {
-            text: "de",
-            style: Style {
+        Run::text(
+            "de",
+            Style {
                 font_size: 20.0,
                 color: red,
                 ..Style::default()
             },
-        },
+        ),
     ];
     let layout = TextContext::default().layout(&runs, Paragraph::default(), UNBOUNDED);
     assert_eq!(layout.text(), "abcde");
@@ -155,7 +152,7 @@ fn draws_each_run_in_its_style() {
 fn applies_text_styles() {
     let mut context = TextContext::default();
     let mut layout = |style| {
-        let run = Run { text: "abc", style };
+        let run = Run::text("abc", style);
         context.layout(&[run], Paragraph::default(), UNBOUNDED)
     };
     let regular = layout(Style::default());
@@ -182,12 +179,14 @@ fn lines_are_as_tall_as_their_text() {
     let mut height = |runs: &[(&'static str, f32)]| {
         let runs: Vec<_> = runs
             .iter()
-            .map(|&(text, font_size)| Run {
-                text,
-                style: Style {
-                    font_size,
-                    ..Style::default()
-                },
+            .map(|&(text, font_size)| {
+                Run::text(
+                    text,
+                    Style {
+                        font_size,
+                        ..Style::default()
+                    },
+                )
             })
             .collect();
         context
@@ -362,12 +361,14 @@ fn an_ellipsis_looks_like_the_text_next_to_it() {
     let mut context = TextContext::default();
     let red = Color::from_rgb8(255, 0, 0);
     let blue = Color::from_rgb8(0, 0, 255);
-    let colored = |text, color| Run {
-        text,
-        style: Style {
-            color,
-            ..Style::default()
-        },
+    let colored = |text, color| {
+        Run::text(
+            text,
+            Style {
+                color,
+                ..Style::default()
+            },
+        )
     };
     let runs = [colored("one two ", red), colored("three\nfour", blue)];
     let mut color = |ellipsize, width| {
@@ -462,12 +463,14 @@ fn changes_the_case() {
     let mut show = |texts: &[&'static str], transform| {
         let runs: Vec<_> = texts
             .iter()
-            .map(|text| Run {
-                text,
-                style: Style {
-                    transform,
-                    ..Style::default()
-                },
+            .map(|text| {
+                Run::text(
+                    text,
+                    Style {
+                        transform,
+                        ..Style::default()
+                    },
+                )
             })
             .collect();
         let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
@@ -493,9 +496,9 @@ fn changes_the_case() {
 fn draws_lines_with_text() {
     let mut context = TextContext::default();
     let mut lines = |underline, strikethrough, style| {
-        let run = Run {
-            text: "one two three",
-            style: Style {
+        let run = Run::text(
+            "one two three",
+            Style {
                 font_size: 40.0,
                 decoration: Some(Decoration {
                     underline,
@@ -505,7 +508,7 @@ fn draws_lines_with_text() {
                 }),
                 ..Style::default()
             },
-        };
+        );
         let layout = context.layout(&[run], Paragraph::default(), UNBOUNDED);
         let kinds: Vec<_> = commands(&layout)
             .iter()
@@ -562,13 +565,15 @@ fn drawn_glyphs(layout: &TextLayout) -> Vec<GlyphRunCommand> {
 #[test]
 fn fills_the_line_behind_text() {
     let mut context = TextContext::default();
-    let highlighted = |text, font_size| Run {
-        text,
-        style: Style {
-            font_size,
-            background: Some(RED),
-            ..Style::default()
-        },
+    let highlighted = |text, font_size| {
+        Run::text(
+            text,
+            Style {
+                font_size,
+                background: Some(RED),
+                ..Style::default()
+            },
+        )
     };
     let runs = [
         plain("one "),
@@ -601,9 +606,9 @@ fn fills_the_line_behind_text() {
 
 #[test]
 fn draws_shadows_behind_all_text() {
-    let run = Run {
-        text: "one\ntwo",
-        style: Style {
+    let run = Run::text(
+        "one\ntwo",
+        Style {
             shadow: Some(Shadow {
                 color: RED,
                 offset: Vec2::new(100.0, 0.0),
@@ -611,7 +616,7 @@ fn draws_shadows_behind_all_text() {
             }),
             ..Style::default()
         },
-    };
+    );
     let layout = TextContext::default().layout(&[run], Paragraph::default(), UNBOUNDED);
     let offsets: Vec<_> = drawn_glyphs(&layout)
         .iter()
@@ -626,14 +631,14 @@ fn draws_shadows_behind_all_text() {
 fn uses_font_features() {
     let mut context = TextContext::default();
     let mut layout = |font_features| {
-        let run = Run {
-            text: "AV To",
-            style: Style {
+        let run = Run::text(
+            "AV To",
+            Style {
                 font_size: 100.0,
                 font_features,
                 ..Style::default()
             },
-        };
+        );
         context
             .layout(&[run], Paragraph::default(), UNBOUNDED)
             .width()
@@ -648,10 +653,7 @@ fn finds_the_run_at_a_point() {
         line_height: Some(20.0),
         ..Style::default()
     };
-    let run = |text| Run {
-        text,
-        style: style.clone(),
-    };
+    let run = |text| Run::text(text, style.clone());
     let mut width = |text| {
         let layout = context.layout(&[run(text)], Paragraph::default(), UNBOUNDED);
         f64::from(layout.width())
@@ -679,4 +681,85 @@ fn finds_the_run_at_a_point() {
     assert_eq!(head.run_at(Point::new(end, 10.0)), Some(2));
     let tail = context.layout(&runs, cut(2, Ellipsize::Tail), at_most(two as f32 + 2.0));
     assert_eq!(tail.run_at(Point::new(2.0, 30.0)), Some(1));
+}
+
+#[test]
+fn places_views_in_lines() {
+    let mut context = TextContext::default();
+    let view = || Run::view(Size::new(30.0, 40.0), Style::default());
+    let one = context.layout(&[plain("one ")], Paragraph::default(), UNBOUNDED);
+    let word = context.layout(&[plain("one two")], Paragraph::default(), UNBOUNDED);
+
+    let runs = [plain("one "), view(), plain(" two")];
+    let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
+    let [(1, frame)] = layout.views().collect::<Vec<_>>()[..] else {
+        panic!("expected a view");
+    };
+    assert_eq!(frame.size(), Size::new(30.0, 40.0));
+    assert!((frame.x0 - f64::from(one.width())).abs() < 6.0);
+    // It makes the line taller, and is as low as the letters.
+    assert!((layout.width() - word.width() - 30.0).abs() < 6.0);
+    assert!(layout.height() > 40.0);
+    let baseline = f64::from(drawn(&layout)[0].glyphs[0].y);
+    assert!((frame.y1 - baseline).abs() < 0.01);
+    // It isn't text.
+    assert_eq!(layout.run_at(frame.center()), None);
+
+    // It wraps like a word.
+    let bounds = at_most(word.width());
+    let layout = context.layout(&runs, Paragraph::default(), bounds);
+    let (_, frame) = layout.views().next().unwrap();
+    assert!(layout.line_count() > 1);
+    assert!(f64::from(word.width()) >= frame.x1);
+    let runs = [plain("one two"), view()];
+    let layout = context.layout(&runs, Paragraph::default(), bounds);
+    let (_, frame) = layout.views().next().unwrap();
+    assert_eq!((layout.line_count(), frame.x0), (2, 0.0));
+    assert!(frame.y0 >= f64::from(word.height()) - 1.0);
+}
+
+#[test]
+fn cuts_views_with_their_text() {
+    let mut context = TextContext::default();
+    let view = || Run::view(Size::new(30.0, 10.0), Style::default());
+    let runs = [view(), plain("one two three four "), view(), plain("\nend")];
+    let mut shown = |ellipsize, width| {
+        let layout = context.layout(&runs, cut(1, ellipsize), at_most(width));
+        assert_eq!(layout.line_count(), 1);
+        assert!(layout.width() <= width);
+        layout.views().map(|(run, _)| run).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(Ellipsize::Tail, 300.0), [0, 2]);
+    assert_eq!(shown(Ellipsize::Tail, 90.0), [0]);
+    assert_eq!(shown(Ellipsize::Tail, 20.0), []);
+    assert_eq!(shown(Ellipsize::Head, 90.0), []);
+}
+
+#[test]
+fn styles_the_line_around_views() {
+    let mut context = TextContext::default();
+    let style = Style {
+        background: Some(Color::BLACK),
+        decoration: Some(Decoration {
+            underline: true,
+            strikethrough: false,
+            style: LineStyle::Solid,
+            color: RED,
+        }),
+        ..Style::default()
+    };
+    let runs = [
+        Run::text("one", style.clone()),
+        Run::view(Size::new(30.0, 10.0), style.clone()),
+        Run::text("two", style),
+    ];
+    let layout = context.layout(&runs, Paragraph::default(), UNBOUNDED);
+    let (_, view) = layout.views().next().unwrap();
+    let [(color, background), (_, before), (_, after)] = filled(&layout)[..] else {
+        panic!("{:?}", filled(&layout));
+    };
+    assert_eq!(color, Color::BLACK);
+    // The background is behind it too, but there's no line under it.
+    assert!(background.x0 == 0.0 && background.x1 > view.x1);
+    assert!(before.x1 <= view.x0 + 0.01 && after.x0 >= view.x1 - 0.01);
 }

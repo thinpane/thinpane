@@ -9,7 +9,7 @@ use parley::{GlyphRun, Layout, PositionedLayoutItem};
 use peniko::{BlendMode, Color, Fill};
 
 use crate::{
-    Block, Breaks, Decoration, Paint, Shadow, TextLayout,
+    Block, Breaks, Paint, Shadow, TextLayout,
     decoration::{self, Place},
 };
 
@@ -65,7 +65,7 @@ impl TextLayout {
                 match layer {
                     Layer::Backgrounds => line.draw_backgrounds(scene, transform),
                     Layer::Shadows => line.draw_shadows(scene, transform),
-                    Layer::Text => draw_text(&line.runs, &line.visible, None, scene, transform),
+                    Layer::Text => draw_text(&line.items, &line.visible, None, scene, transform),
                 }
             }
             if is_clipped {
@@ -76,18 +76,34 @@ impl TextLayout {
 }
 
 impl TextLayout {
-    /// The run whose text is at a point, if any. An ellipsis is a part of the run
+    /// The run whose letters are at a point, if any. An ellipsis is a part of the run
     /// next to it.
     pub fn run_at(&self, point: Point) -> Option<usize> {
         let mut blocks = self.blocks.iter().rev();
         let block = blocks.find(|block| point.y >= block.y.into())?;
         let y = point.y - f64::from(block.y);
         let line = lines(&block.layout).find(|line| (line.top..line.bottom).contains(&y))?;
-        let run = line
-            .runs
-            .iter()
-            .find(|run| visible_extent(slice::from_ref(run), &line.visible).contains(&point.x))?;
-        Some(run.style().brush.run)
+        let item = line.items.iter().find(|item| {
+            let x = visible_extent(slice::from_ref(item), &line.visible);
+            item.glyphs.is_some() && x.contains(&point.x)
+        })?;
+        Some(item.paint.run)
+    }
+
+    /// The runs that are views, and where they are. Those that were cut aren't
+    /// there.
+    pub fn views(&self) -> impl Iterator<Item = (usize, Rect)> {
+        self.blocks.iter().flat_map(|block| {
+            let items = block.layout.lines().flat_map(|line| line.items());
+            items.filter_map(|item| match item {
+                PositionedLayoutItem::GlyphRun(_) => None,
+                PositionedLayoutItem::InlineBox(view) => {
+                    let origin = Point::new(view.x.into(), (block.y + view.y).into());
+                    let size = Size::new(view.width.into(), view.height.into());
+                    Some((view.id as usize, Rect::from_origin_size(origin, size)))
+                }
+            })
+        })
     }
 }
 
@@ -98,36 +114,53 @@ impl Shadow {
     }
 }
 
-type Runs<'a> = [GlyphRun<'a, Paint>];
-
 struct Line<'a> {
     /// From left to right.
-    runs: Vec<GlyphRun<'a, Paint>>,
+    items: Vec<Item<'a>>,
     /// Where the text is, without the blank space that wrapping leaves at its end.
     visible: Range<f64>,
     top: f64,
     bottom: f64,
 }
 
+/// Some letters with a single style, or a view.
+struct Item<'a> {
+    x: Range<f64>,
+    paint: &'a Paint,
+    /// None for a view.
+    glyphs: Option<GlyphRun<'a, Paint>>,
+}
+
 fn lines(layout: &Layout<Paint>) -> impl Iterator<Item = Line<'_>> {
     layout.lines().map(|line| {
-        let runs: Vec<_> = line
+        let items: Vec<_> = line
             .items()
             .filter_map(|item| match item {
-                PositionedLayoutItem::GlyphRun(run) => Some(run),
-                PositionedLayoutItem::InlineBox(_) => None,
+                PositionedLayoutItem::GlyphRun(glyphs) => Some(Item {
+                    x: glyphs.offset().into()..(glyphs.offset() + glyphs.advance()).into(),
+                    paint: &glyphs.style().brush,
+                    glyphs: Some(glyphs),
+                }),
+                PositionedLayoutItem::InlineBox(view) => {
+                    let mut paints = layout.styles().iter().map(|style| &style.brush);
+                    Some(Item {
+                        x: view.x.into()..(view.x + view.width).into(),
+                        paint: paints.find(|paint| paint.run as u64 == view.id)?,
+                        glyphs: None,
+                    })
+                }
             })
             .collect();
         let metrics = line.metrics();
         let hanging = f64::from(metrics.hanging_advance);
-        let mut visible = extent(&runs);
+        let mut visible = extent(&items);
         if layout.is_rtl() {
             visible.start += hanging;
         } else {
             visible.end -= hanging;
         }
         Line {
-            runs,
+            items,
             visible,
             top: metrics.block_min_coord.into(),
             bottom: metrics.block_max_coord.into(),
@@ -137,8 +170,8 @@ fn lines(layout: &Layout<Paint>) -> impl Iterator<Item = Line<'_>> {
 
 impl Line<'_> {
     fn draw_backgrounds(&self, scene: &mut impl PaintScene, transform: Affine) {
-        for (color, runs) in stretches(&self.runs, |paint| paint.background) {
-            let x = visible_extent(runs, &self.visible);
+        for (color, items) in stretches(&self.items, |item| item.paint.background) {
+            let x = visible_extent(items, &self.visible);
             if x.is_empty() {
                 continue;
             }
@@ -155,8 +188,10 @@ impl Line<'_> {
     }
 
     fn draw_shadows(&self, scene: &mut impl PaintScene, transform: Affine) {
-        for (shadow, runs) in stretches(&self.runs, |paint| paint.shadow) {
-            let x = extent(runs);
+        for (shadow, items) in stretches(&self.items, |item| {
+            item.glyphs.as_ref().and(item.paint.shadow)
+        }) {
+            let x = extent(items);
             let height = self.bottom - self.top;
             let area = Rect::new(x.start, self.top, x.end, self.bottom).inflate(height, height);
             let effects = [in_one_color(shadow.color), shadow.blur()];
@@ -172,7 +207,7 @@ impl Line<'_> {
                 None,
             );
             // The filter gives it the shadow's color.
-            draw_text(runs, &self.visible, Some(Color::BLACK), scene, transform);
+            draw_text(items, &self.visible, Some(Color::BLACK), scene, transform);
             scene.pop_layer();
         }
     }
@@ -192,47 +227,45 @@ fn in_one_color(color: Color) -> FilterEffect {
 /// Draws letters, over the lines under them and below those through them. `color`
 /// replaces their own.
 fn draw_text(
-    runs: &Runs,
+    items: &[Item],
     visible: &Range<f64>,
     color: Option<Color>,
     scene: &mut impl PaintScene,
     transform: Affine,
 ) {
-    draw_decorations(Place::Under, runs, visible, color, scene, transform);
-    for run in runs {
-        let color = color.unwrap_or(run.style().brush.color);
-        draw_glyphs(run, color, scene, transform);
+    draw_decorations(Place::Under, items, visible, color, scene, transform);
+    for item in items {
+        if let Some(glyphs) = &item.glyphs {
+            draw_glyphs(glyphs, color.unwrap_or(item.paint.color), scene, transform);
+        }
     }
-    draw_decorations(Place::Through, runs, visible, color, scene, transform);
+    draw_decorations(Place::Through, items, visible, color, scene, transform);
 }
 
 fn draw_decorations(
     place: Place,
-    runs: &Runs,
+    items: &[Item],
     visible: &Range<f64>,
     replacement: Option<Color>,
     scene: &mut impl PaintScene,
     transform: Affine,
 ) {
-    let has_line = |decoration: &Decoration| match place {
-        Place::Under => decoration.underline,
-        Place::Through => decoration.strikethrough,
-    };
-    let decorated = stretches(runs, |paint| paint.decoration.filter(has_line));
-    // Lines are thicker and further away for larger text.
-    let parts = decorated.flat_map(|(decoration, runs)| {
-        runs.chunk_by(|a, b| a.run().font_size() == b.run().font_size())
-            .map(move |runs| (decoration, runs))
+    // Lines are thicker and further away for larger text, and views have none.
+    let decorated = stretches(items, |item| {
+        let decoration = item.paint.decoration.filter(|decoration| match place {
+            Place::Under => decoration.underline,
+            Place::Through => decoration.strikethrough,
+        })?;
+        Some((decoration, item.glyphs.as_ref()?.run().font_size()))
     });
-    for (Decoration { style, color, .. }, runs) in parts {
-        let x = visible_extent(runs, visible);
+    for ((decoration, _), items) in decorated {
+        let x = visible_extent(items, visible);
         if x.is_empty() {
             continue;
         }
         // Emoji and other scripts can come from fonts that place lines elsewhere.
-        let widest = runs
-            .iter()
-            .max_by(|a, b| a.advance().total_cmp(&b.advance()));
+        let glyphs = items.iter().filter_map(|item| item.glyphs.as_ref());
+        let widest = glyphs.max_by(|a, b| a.advance().total_cmp(&b.advance()));
         let widest = widest.unwrap();
         let metrics = widest.run().font_metrics();
         let (offset, thickness) = match place {
@@ -240,6 +273,7 @@ fn draw_decorations(
             Place::Through => (metrics.strikethrough_offset, metrics.strikethrough_size),
         };
         let baseline = widest.baseline().into();
+        let color = replacement.unwrap_or(decoration.color);
         decoration::Line::new(
             place,
             x,
@@ -248,7 +282,7 @@ fn draw_decorations(
             thickness.into(),
             transform,
         )
-        .draw(style, replacement.unwrap_or(color), scene, transform);
+        .draw(decoration.style, color, scene, transform);
     }
 }
 
@@ -290,26 +324,26 @@ fn draw_glyphs(
     );
 }
 
-/// The runs next to each other that have the same value, for those with one.
+/// The items next to each other that have the same value, for those with one.
 fn stretches<'a, 'b, T: PartialEq>(
-    runs: &'b Runs<'a>,
-    value: impl Fn(&Paint) -> Option<T> + Copy,
-) -> impl Iterator<Item = (T, &'b Runs<'a>)> {
-    let value = move |run: &GlyphRun<Paint>| value(&run.style().brush);
-    runs.chunk_by(move |a, b| value(a) == value(b))
-        .filter_map(move |runs| Some((value(&runs[0])?, runs)))
+    items: &'b [Item<'a>],
+    value: impl Fn(&Item) -> Option<T> + Copy,
+) -> impl Iterator<Item = (T, &'b [Item<'a>])> {
+    items
+        .chunk_by(move |a, b| value(a) == value(b))
+        .filter_map(move |items| Some((value(&items[0])?, items)))
 }
 
-/// Where runs next to each other start and end.
-fn extent(runs: &Runs) -> Range<f64> {
-    let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
-        return 0.0..0.0;
-    };
-    first.offset().into()..(last.offset() + last.advance()).into()
+/// Where items next to each other start and end.
+fn extent(items: &[Item]) -> Range<f64> {
+    match items {
+        [] => 0.0..0.0,
+        [first, ..] => first.x.start..items[items.len() - 1].x.end,
+    }
 }
 
-fn visible_extent(runs: &Runs, visible: &Range<f64>) -> Range<f64> {
-    let x = extent(runs);
+fn visible_extent(items: &[Item], visible: &Range<f64>) -> Range<f64> {
+    let x = extent(items);
     x.start.max(visible.start)..x.end.min(visible.end)
 }
 

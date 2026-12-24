@@ -429,10 +429,13 @@ mod ffi {
         local_y: f32,
     }
 
-    /// Text with a single style.
+    /// Text with a single style, or a view in it.
     #[derive(Debug, Clone, PartialEq)]
     struct TextRun {
         text: String,
+        is_view: bool,
+        view_width: f32,
+        view_height: f32,
         /// Empty for the default.
         font_family: String,
         font_size: f32,
@@ -473,6 +476,17 @@ mod ffi {
         Dotted,
         Dashed,
         Wavy,
+    }
+
+    /// Where a view in text is.
+    #[derive(Debug, Clone, Copy)]
+    struct TextView {
+        /// The index of its run.
+        run: usize,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -661,7 +675,9 @@ mod ffi {
         type LayoutHandle;
         fn width(self: &LayoutHandle) -> f32;
         fn height(self: &LayoutHandle) -> f32;
-        /// The index of the run at a point, or -1.
+        /// The views that weren't cut.
+        fn views(self: &LayoutHandle) -> Vec<TextView>;
+        /// The index of the run whose letters are at a point, or -1.
         fn run_at(self: &LayoutHandle, x: f32, y: f32) -> isize;
     }
 
