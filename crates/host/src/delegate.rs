@@ -6,6 +6,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
@@ -35,6 +36,8 @@ pub enum Wake {
     Paste(Place, String),
     /// An assistive tool wants to know what's in the window.
     Accessibility,
+    /// It wants something done.
+    Assist(ActionRequest),
     /// The app should start again, with what its script is now.
     Reload,
     /// Metro made the script.

@@ -164,11 +164,12 @@ impl Tree {
             | MountOperation::ScrollToEnd { .. }
             | MountOperation::Focus { .. }
             | MountOperation::Blur { .. }
+            | MountOperation::PointTo { .. }
             | MountOperation::EditText { .. } => {
                 self.commands.push(operation.clone());
             }
             // The window's tests check what it says.
-            MountOperation::SetAccessibility { tag, .. } => {
+            MountOperation::SetAccessibility { tag, .. } | MountOperation::SetLinks { tag, .. } => {
                 self.node(*tag);
             }
             MountOperation::SetImage { tag, image } => {

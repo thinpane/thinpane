@@ -54,6 +54,9 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void mouse(const MouseEvent& mouse);
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
+  // For assistive tools. It can also be a link in a text.
+  void activate(facebook::react::Tag tag);
+  void accessibilityAction(facebook::react::Tag tag, const std::string& name);
   void key(facebook::react::Tag tag, const KeyPress& key);
   void textInput(facebook::react::Tag tag, const TextInputEvent& event);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
@@ -73,6 +76,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   facebook::react::SharedTouchEventEmitter outermostEmitter() const;
 
   void takeMutations(Transaction& transaction);
+  // Tells the main thread to do something with the next transaction.
+  void addCommand(std::function<void(Transaction&)> command);
   void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
   const facebook::react::ShadowView* findImage(facebook::react::Tag tag) const;
@@ -91,6 +96,9 @@ class Fabric final : facebook::react::SchedulerDelegate {
       const std::string& name,
       const folly::dynamic& arguments) override;
 
+  void schedulerDidSendAccessibilityEvent(
+      const facebook::react::ShadowView& view, const std::string& type) override;
+
   // An animation changed a view, without a commit. Only called on the thread that
   // takes transactions.
   void schedulerShouldSynchronouslyUpdateViewOnUIThread(
@@ -103,8 +111,6 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // These belong to features that are off, or that no component uses yet.
   void schedulerShouldMergeReactRevision(facebook::react::SurfaceId) override {}
   void schedulerDidRequestPreliminaryViewAllocation(const facebook::react::ShadowNode&) override {}
-  void schedulerDidSendAccessibilityEvent(
-      const facebook::react::ShadowView&, const std::string&) override {}
   void schedulerDidSetIsJSResponder(const facebook::react::ShadowView&, bool, bool) override {}
   void schedulerDidUpdateShadowTree(
       const std::unordered_map<facebook::react::Tag, folly::dynamic>&) override {}

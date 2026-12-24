@@ -19,6 +19,7 @@
 #include "scroll_view.h"
 #include "selectable_text.h"
 #include "text_input.h"
+#include "text_links.h"
 #include "view_data.h"
 
 namespace host {
@@ -261,6 +262,14 @@ void Fabric::takeMutations(Transaction& transaction) {
   // Applied once the content is there.
   std::vector<std::pair<react::Tag, react::Point>> offsets;
   std::vector<react::Tag> focused;
+  std::unordered_set<react::Tag> withLinks;
+  const auto updateLinks = [&](const react::ShadowView& view, bool hadLinks) {
+    if (hasLinks(view)) {
+      withLinks.insert(view.tag);
+    } else if (hadLinks) {
+      transaction.set_links(view.tag, {});
+    }
+  };
   for (const auto& mutation : pulled->getMutations()) {
     const auto& oldView = mutation.oldChildShadowView;
     const auto& newView = mutation.newChildShadowView;
@@ -284,6 +293,9 @@ void Fabric::takeMutations(Transaction& transaction) {
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         transaction.set_accessibility(newView.tag, toAccessibility(newView));
         setContent(transaction, newView);
+        if (isText(newView)) {
+          updateLinks(newView, false);
+        }
         mount(newView);
         break;
       case react::ShadowViewMutation::Remove:
@@ -295,6 +307,9 @@ void Fabric::takeMutations(Transaction& transaction) {
           transaction.set_accessibility(newView.tag, toAccessibility(newView));
         }
         setContent(transaction, newView);
+        if (isText(newView) && newView.state != oldView.state) {
+          updateLinks(newView, hasLinks(oldView));
+        }
         mount(newView);
         if (isScrollView(newView)) {
           const auto& offset = scrollViewProps(newView).contentOffset;
@@ -304,6 +319,12 @@ void Fabric::takeMutations(Transaction& transaction) {
         }
         break;
     }
+  }
+  if (!withLinks.empty()) {
+    const auto revision = surface_->getMountingCoordinator()->getBaseRevision();
+    findNodes(*revision.rootShadowNode, std::move(withLinks), [&](const auto& text) {
+      transaction.set_links(text.getTag(), toLinks(text, views_.at(text.getTag())));
+    });
   }
   for (const auto& [tag, offset] : offsets) {
     transaction.scroll_to(tag, toOffset(offset));
@@ -392,6 +413,18 @@ void Fabric::schedulerDidDispatchCommand(
   } else {
     return;
   }
+  addCommand(std::move(command));
+}
+
+void Fabric::schedulerDidSendAccessibilityEvent(
+    const react::ShadowView& view, const std::string& type) {
+  // The others are for Android, which tells screen readers what an app did itself.
+  if (type == "focus") {
+    addCommand([tag = view.tag](Transaction& transaction) { transaction.point_to(tag); });
+  }
+}
+
+void Fabric::addCommand(std::function<void(Transaction&)> command) {
   {
     std::lock_guard lock(commandsMutex_);
     commands_.push_back(std::move(command));
@@ -621,11 +654,25 @@ void Fabric::focusChanged(react::Tag tag, bool isFocused) {
 
 void Fabric::press(react::Tag tag) {
   if (auto view = views_.find(tag); view != views_.end()) {
-    // Without a pointer, React Native takes it for a press.
-    view->second.eventEmitter->dispatchEvent(
-        "click",
-        react::EventEmitter::defaultPayloadFactory(),
-        react::RawEvent::Category::Discrete);
+    host::press(*view->second.eventEmitter);
+  }
+}
+
+void Fabric::activate(react::Tag tag) {
+  if (auto view = views_.find(tag); view != views_.end()) {
+    host::activate(view->second);
+  } else if (surface_) {
+    const auto revision = surface_->getMountingCoordinator()->getBaseRevision();
+    findNodes(*revision.rootShadowNode, {tag}, [](const auto& link) {
+      host::press(*link.getEventEmitter());
+    });
+  }
+}
+
+void Fabric::accessibilityAction(react::Tag tag, const std::string& name) {
+  if (auto view = views_.find(tag); view != views_.end()) {
+    static_cast<const react::ViewEventEmitter&>(*view->second.eventEmitter)
+        .onAccessibilityAction(name);
   }
 }
 

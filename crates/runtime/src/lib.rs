@@ -19,13 +19,13 @@ use text::{LayoutHandle, change_runs};
 
 pub use blobs::Blobs;
 pub use ffi::{
-    Accessibility, Background, BlendMode, BorderStyle, BoxShadow, CacheMode, CachedImage,
-    ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors, Edges,
-    Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
+    Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
+    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors,
+    Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
     JsError, KeyPress, Length, LiveRegion, Modifiers, MouseAction, MouseEvent, Offset,
     OptionalNumber, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame,
-    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextParagraph, TextRun, Toggle,
-    Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink, TextParagraph,
+    TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 pub use text::TextContext;
 
@@ -538,6 +538,28 @@ mod ffi {
         max_value: OptionalNumber,
         /// Instead of the number.
         value_text: String,
+        is_pressable: bool,
+        /// What else can be done with it.
+        actions: Vec<AccessibilityAction>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct AccessibilityAction {
+        /// One of React Native's, or the app's own.
+        name: String,
+        /// Empty if there's none.
+        label: String,
+    }
+
+    /// A part of a `Text` that can be pressed on its own.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct TextLink {
+        tag: i32,
+        /// One of React Native's names.
+        role: String,
+        text: String,
+        /// The indexes of the runs it consists of.
+        runs: Vec<usize>,
     }
 
     /// Whether changes in a view are read aloud.
@@ -952,6 +974,7 @@ mod ffi {
         fn scroll_to_end(self: &mut Transaction, tag: i32);
         fn focus(self: &mut Transaction, tag: i32);
         fn blur(self: &mut Transaction, tag: i32);
+        fn point_to(self: &mut Transaction, tag: i32);
         fn set_text(
             self: &mut Transaction,
             tag: i32,
@@ -962,6 +985,7 @@ mod ffi {
             selection_color: u32,
         );
         fn set_accessibility(self: &mut Transaction, tag: i32, accessibility: Accessibility);
+        fn set_links(self: &mut Transaction, tag: i32, links: Vec<TextLink>);
         fn set_image(self: &mut Transaction, tag: i32, image: Image);
         fn set_text_input(self: &mut Transaction, tag: i32, input: TextInput);
         fn edit_text(
@@ -1021,6 +1045,8 @@ mod ffi {
         fn mouse(&self, event: &MouseEvent);
         fn focus_changed(&self, tag: i32, is_focused: bool);
         fn press(&self, tag: i32);
+        fn activate(&self, tag: i32);
+        fn accessibility_action(&self, tag: i32, name: &str);
         fn key(&self, tag: i32, key: &KeyPress);
         fn shortcut(&self, id: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
@@ -1237,6 +1263,11 @@ pub enum MountOperation {
         /// Behind what's selected. 0 if the app doesn't choose.
         selection_color: u32,
     },
+    /// Follows `SetText` if they may have changed. There are none after `Insert`.
+    SetLinks {
+        tag: i32,
+        links: Vec<TextLink>,
+    },
     /// Follows `Insert` and `Update` for an `Image`.
     SetImage {
         tag: i32,
@@ -1265,6 +1296,10 @@ pub enum MountOperation {
     },
     /// Takes the focus from a view, if it has it.
     Blur {
+        tag: i32,
+    },
+    /// Points assistive tools to a view, if there are any.
+    PointTo {
         tag: i32,
     },
     /// Changes what's in a `TextInput`, unless the user did meanwhile.
@@ -1330,6 +1365,10 @@ impl Transaction {
         self.operations.push(MountOperation::Blur { tag });
     }
 
+    fn point_to(&mut self, tag: i32) {
+        self.operations.push(MountOperation::PointTo { tag });
+    }
+
     fn set_text(
         &mut self,
         tag: i32,
@@ -1355,6 +1394,11 @@ impl Transaction {
             tag,
             accessibility: (!is_plain).then(|| Box::new(accessibility)),
         });
+    }
+
+    fn set_links(&mut self, tag: i32, links: Vec<TextLink>) {
+        self.operations
+            .push(MountOperation::SetLinks { tag, links });
     }
 
     fn set_image(&mut self, tag: i32, image: Image) {
@@ -1600,6 +1644,16 @@ impl Runtime {
     /// Presses a view without touching it, as with a key.
     pub fn press(&self, tag: i32) {
         self.instance.press(tag);
+    }
+
+    /// Presses a view or a link in a `Text` for an assistive tool.
+    pub fn activate(&self, tag: i32) {
+        self.instance.activate(tag);
+    }
+
+    /// Does one of a view's [`Accessibility::actions`].
+    pub fn accessibility_action(&self, tag: i32, name: &str) {
+        self.instance.accessibility_action(tag, name);
     }
 
     /// Tells the app about a key, for the view that has the focus.

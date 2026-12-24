@@ -4,6 +4,7 @@ use std::{
     time::Instant,
 };
 
+use accesskit::ActionRequest;
 use anyrender::WindowRenderer;
 use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
@@ -44,7 +45,7 @@ use crate::{
     input_method::InputMethod,
     keys::{self, Edit},
     shortcuts::{self, Press, Shortcuts},
-    tree::{KeyScroll, ViewTree},
+    tree::{KeyScroll, Request, ViewTree},
 };
 
 /// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
@@ -289,6 +290,7 @@ impl OpenWindow {
             return;
         }
         self.runtime.start_frame();
+        self.tree.set_assisted(self.accessibility.is_used());
         // Changes wait for the next frame, so that several can share it.
         self.tree.apply(self.runtime.take_transaction());
         self.runtime.run_animations();
@@ -321,6 +323,15 @@ impl OpenWindow {
                 Affine::scale(scale),
             );
         });
+    }
+
+    fn assist(&mut self, request: &ActionRequest) {
+        match self.tree.perform(request) {
+            Some(Request::Press(tag)) => self.runtime.activate(tag),
+            Some(Request::Action(tag, name)) => self.runtime.accessibility_action(tag, &name),
+            // It may have moved the focus.
+            None => self.report_text(),
+        }
     }
 
     fn update_accessibility(&mut self) {
@@ -716,6 +727,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     .query(uris, move |images| promise.resolve(images));
             }
             (Wake::Accessibility, Some(open)) => open.update_accessibility(),
+            (Wake::Assist(request), Some(open)) => open.assist(&request),
             (Wake::Clipboard(ClipboardRequest::Write(text)), Some(open)) => {
                 open.clipboard.write(Board::Clipboard, text);
             }

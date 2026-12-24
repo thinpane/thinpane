@@ -1,5 +1,6 @@
 #include "accessibility.h"
 
+#include <algorithm>
 #include <optional>
 
 #include <react/renderer/components/view/ViewProps.h>
@@ -46,6 +47,14 @@ OptionalNumber toNumber(std::optional<int> number) {
   return {.is_set = number.has_value(), .number = number.value_or(0)};
 }
 
+// What React Native calls a press, in `accessibilityActions`.
+constexpr auto ACTIVATE = "activate";
+
+bool hasActivate(const react::ViewProps& props) {
+  return std::ranges::any_of(
+      props.accessibilityActions, [](const auto& action) { return action.name == ACTIVATE; });
+}
+
 } // namespace
 
 Accessibility toAccessibility(const react::ShadowView& view) {
@@ -56,6 +65,13 @@ Accessibility toAccessibility(const react::ShadowView& view) {
   rust::Vec<rust::String> labelledBy;
   for (const auto& id : props.accessibilityLabelledBy.value) {
     labelledBy.push_back(rust::String::lossy(id));
+  }
+  rust::Vec<AccessibilityAction> actions;
+  for (const auto& [name, label] : props.accessibilityActions) {
+    if (name != ACTIVATE) {
+      actions.push_back(
+          {.name = rust::String::lossy(name), .label = rust::String::lossy(label.value_or(""))});
+    }
   }
   return Accessibility{
       .id = rust::String::lossy(props.nativeId),
@@ -79,7 +95,30 @@ Accessibility toAccessibility(const react::ShadowView& view) {
       .min_value = toNumber(value.min),
       .max_value = toNumber(value.max),
       .value_text = rust::String::lossy(value.text.value_or("")),
+      .is_pressable = props.events[react::ViewEvents::Offset::Click] ||
+          props.onAccessibilityTap || hasActivate(props),
+      .actions = std::move(actions),
   };
+}
+
+void activate(const react::ShadowView& view) {
+  const auto& props = static_cast<const react::ViewProps&>(*view.props);
+  const auto& emitter = static_cast<const react::ViewEventEmitter&>(*view.eventEmitter);
+  if (hasActivate(props)) {
+    emitter.onAccessibilityAction(ACTIVATE);
+  } else if (props.onAccessibilityTap) {
+    emitter.onAccessibilityTap();
+  } else {
+    press(emitter);
+  }
+}
+
+void press(const react::EventEmitter& emitter) {
+  // Without a pointer, React Native takes it for a press.
+  emitter.dispatchEvent(
+      "click",
+      react::EventEmitter::defaultPayloadFactory(),
+      react::RawEvent::Category::Discrete);
 }
 
 } // namespace host

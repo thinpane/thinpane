@@ -111,6 +111,24 @@ impl TextLayout {
         Some(item.paint.run)
     }
 
+    /// What some runs cover together, if they weren't cut.
+    pub fn runs_area(&self, runs: &[usize]) -> Option<Rect> {
+        let mut areas = self.blocks.iter().flat_map(|block| {
+            lines(&block.layout).filter_map(|line| {
+                let items = line.items.iter();
+                let areas = items
+                    .filter(|item| runs.contains(&item.paint.run))
+                    .map(|item| visible_extent(slice::from_ref(item), &line.visible))
+                    .filter(|x| x.start < x.end)
+                    .map(|x| Rect::new(x.start, line.top, x.end, line.bottom));
+                let y = f64::from(block.y);
+                Some(areas.reduce(|a, b| a.union(b))? + Vec2::new(0.0, y))
+            })
+        });
+        let first = areas.next()?;
+        Some(areas.fold(first, |a, b| a.union(b)))
+    }
+
     pub fn lines(&self) -> Vec<LineInfo<'_>> {
         let mut infos = Vec::with_capacity(self.line_count());
         let mut starts = Vec::with_capacity(self.line_count());

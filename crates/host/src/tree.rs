@@ -14,7 +14,9 @@ mod text_input;
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
-use runtime::{Accessibility, Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, ViewData};
+use runtime::{
+    Accessibility, Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, TextLink, ViewData,
+};
 use text::TextLayout;
 
 use crate::{
@@ -24,7 +26,7 @@ use crate::{
     text_input::TextField,
 };
 
-pub use accessibility::ROOT;
+pub use accessibility::{ROOT, Request};
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
 use selection::Selection;
@@ -57,6 +59,8 @@ struct View {
     input: Option<TextField>,
     /// What assistive tools are told, if there's anything.
     accessibility: Option<Box<Accessibility>>,
+    /// What can be pressed in its text.
+    links: Vec<TextLink>,
     parent: Option<i32>,
     children: Vec<i32>,
     /// One for each child, kept until that child or something in it changes. Those
@@ -219,7 +223,9 @@ impl ViewTree {
                 let around = self.view_mut(parent);
                 around.children.insert(index, tag);
                 around.extents.insert(index, Cell::default());
-                self.view_mut(tag).parent = Some(parent);
+                let inserted = self.view_mut(tag);
+                inserted.parent = Some(parent);
+                inserted.links.clear();
                 self.forget_extent(parent);
                 self.update(tag, view);
             }
@@ -251,6 +257,7 @@ impl ViewTree {
                 self.update_selection(tag);
                 self.forget_extent(tag);
             }
+            MountOperation::SetLinks { tag, links } => self.view_mut(tag).links = links,
             MountOperation::SetImage { tag, image } => {
                 let view = self.view_mut(tag);
                 view.image.get_or_insert_default().set(image);
@@ -275,6 +282,7 @@ impl ViewTree {
             }
             MountOperation::Focus { tag } => self.focus(tag),
             MountOperation::Blur { tag } => self.blur(tag),
+            MountOperation::PointTo { tag } => self.point_to(tag),
             MountOperation::SetTextInput { .. } | MountOperation::EditText { .. } => {
                 self.apply_to_field(operation);
             }
@@ -688,6 +696,7 @@ fn is_command(operation: &MountOperation) -> bool {
             | MountOperation::ScrollToEnd { .. }
             | MountOperation::Focus { .. }
             | MountOperation::Blur { .. }
+            | MountOperation::PointTo { .. }
             | MountOperation::EditText { .. }
     )
 }

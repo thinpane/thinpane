@@ -14,6 +14,10 @@ pub struct Focus {
     uses_keyboard: bool,
     /// The one the app was told about.
     reported: Option<i32>,
+    /// Whether there are assistive tools that the app can point to something.
+    is_assisted: bool,
+    /// What it pointed them to, if that can't be focused.
+    pub pointed: Option<i32>,
     /// The view that was pressed last, whether or not it can be focused.
     pub pressed: Option<i32>,
 }
@@ -30,12 +34,16 @@ impl ViewTree {
         (reported != view).then(|| (std::mem::replace(reported, *view), *view))
     }
 
+    /// Has to be told before the app points to something.
+    pub fn set_assisted(&mut self, is_assisted: bool) {
+        self.focus.is_assisted = is_assisted;
+    }
+
     /// Focuses a view that can be, and scrolls to it.
     pub(super) fn focus(&mut self, tag: i32) {
         if self.can_focus(tag) {
             self.set_focus(Some(tag));
-            let (_, data) = self.mounted(tag);
-            self.scroll_into_view(tag, size(data).to_rect());
+            self.show_view(tag);
         }
     }
 
@@ -67,7 +75,8 @@ impl ViewTree {
         let Some(last) = views.len().checked_sub(1) else {
             return;
         };
-        let current = views.iter().position(|tag| Some(*tag) == self.focus.view);
+        let start = self.focus.view.or(self.focus.pointed);
+        let current = views.iter().position(|tag| Some(*tag) == start);
         let next = match (current, is_backwards) {
             (Some(index), false) if index < last => index + 1,
             (_, false) => 0,
@@ -88,9 +97,38 @@ impl ViewTree {
         {
             self.set_focus(None);
         }
+        if let Some(tag) = self.focus.pointed
+            && !self.is_shown(tag)
+        {
+            self.focus.pointed = None;
+        }
+    }
+
+    /// Focuses a view for assistive tools. Only they notice if it can't be focused, and
+    /// then the keyboard goes on from there.
+    pub(super) fn point_to(&mut self, tag: i32) {
+        if !self.focus.is_assisted {
+            return;
+        }
+        if self.can_focus(tag) {
+            self.focus(tag);
+        } else if let Some(told) = self.told_around(tag)
+            && self.is_shown(told)
+        {
+            self.set_focus(None);
+            self.focus.pointed = Some(told);
+            self.focus.pressed = Some(told);
+            self.show_view(told);
+        }
+    }
+
+    fn show_view(&mut self, tag: i32) {
+        let (_, data) = self.mounted(tag);
+        self.scroll_into_view(tag, size(data).to_rect());
     }
 
     fn set_focus(&mut self, view: Option<i32>) {
+        self.focus.pointed = None;
         if self.focus.view != view {
             if view.is_some_and(|view| self.fields.contains(&view)) {
                 self.selection = None;
@@ -108,14 +146,15 @@ impl ViewTree {
         }
     }
 
-    /// Adds those in a view, in the order they're in.
+    /// Adds those in a view, in the order they're in. What the app pointed to is among them,
+    /// to go on from there.
     fn find_focusable(&self, tag: i32, found: &mut Vec<i32>) {
         for &child in &self.views[&tag].children {
             let (_, data) = self.mounted(child);
             if data.hidden {
                 continue;
             }
-            if data.focusable {
+            if data.focusable || self.focus.pointed == Some(child) {
                 found.push(child);
             }
             self.find_focusable(child, found);

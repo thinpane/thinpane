@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use test_compositor::App;
+use test_compositor::{App, Key};
 use tokio::{
     runtime::Runtime,
     sync::Notify,
@@ -179,6 +179,14 @@ impl Desktop {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Press,
+    Focus,
+    ScrollTo,
+    Set(f64),
+}
+
 struct ScreenReader<'a> {
     runtime: &'a Runtime,
     app: Connection,
@@ -207,17 +215,64 @@ impl ScreenReader<'_> {
     /// Where a view with this name is in the window: its left, top, width and height.
     fn find(&self, name: &str) -> zbus::Result<(i32, i32, i32, i32)> {
         self.runtime.block_on(async {
-            for (_, path) in self.views().await? {
-                let view = self.proxy(&path, "org.a11y.atspi.Accessible").await?;
-                if view.get_property::<String>("Name").await? == name {
-                    const IN_WINDOW: u32 = 1;
-                    let component = self.proxy(&path, "org.a11y.atspi.Component").await?;
-                    let (area,) = component.call("GetExtents", &(IN_WINDOW,)).await?;
-                    return Ok(area);
-                }
-            }
-            Err(zbus::Error::Failure(format!("nothing is called {name}")))
+            const IN_WINDOW: u32 = 1;
+            let path = self.path(name).await?;
+            let component = self.proxy(&path, "org.a11y.atspi.Component").await?;
+            let (area,) = component.call("GetExtents", &(IN_WINDOW,)).await?;
+            Ok(area)
         })
+    }
+
+    /// Does what a screen reader can with a view of this name.
+    fn act(&self, name: &str, action: Act) -> zbus::Result<()> {
+        self.runtime.block_on(async {
+            let path = self.path(name).await?;
+            let is_done = match action {
+                Act::Press => {
+                    let view = self.proxy(&path, "org.a11y.atspi.Action").await?;
+                    view.call("DoAction", &(0,)).await?
+                }
+                Act::Focus => {
+                    let view = self.proxy(&path, "org.a11y.atspi.Component").await?;
+                    view.call("GrabFocus", &()).await?
+                }
+                Act::ScrollTo => {
+                    const ANYWHERE: u32 = 6;
+                    let view = self.proxy(&path, "org.a11y.atspi.Component").await?;
+                    view.call("ScrollTo", &(ANYWHERE,)).await?
+                }
+                Act::Set(value) => {
+                    let view = self.proxy(&path, "org.a11y.atspi.Value").await?;
+                    view.set_property("CurrentValue", value).await?;
+                    true
+                }
+            };
+            assert!(is_done, "{name} doesn't do {action:?}");
+            Ok(())
+        })
+    }
+
+    /// The first with this name.
+    async fn path(&self, name: &str) -> zbus::Result<OwnedObjectPath> {
+        for (_, path) in self.views().await? {
+            let view = self.proxy(&path, "org.a11y.atspi.Accessible").await?;
+            if view.get_property::<String>("Name").await? == name {
+                return Ok(path);
+            }
+        }
+        Err(zbus::Error::Failure(format!("nothing is called {name}")))
+    }
+
+    /// Waits until a line of what's in the window is this.
+    #[track_caller]
+    fn wait_for_line(&self, app: &mut App, expected: &str) {
+        app.run_until(
+            || {
+                self.read()
+                    .is_ok_and(|text| text.lines().any(|line| line.trim() == expected))
+            },
+            || format!("expected {expected} in:\n{}", self.read().unwrap()),
+        );
     }
 
     /// How deep each is, and its path.
@@ -346,7 +401,9 @@ fn role_name(role: u32) -> &'static str {
         43 => "button",
         62 => "toggle",
         79 => "field",
+        51 => "slider",
         83 => "heading",
+        88 => "link",
         _ => panic!("add role {role}"),
     }
 }
@@ -418,6 +475,9 @@ fn tells_screen_readers_where_things_are() {
         || reader.find("4").is_ok_and(|area| area.1 == 0),
         || format!("it's at {:?}", reader.find("4")),
     );
+    // What comes into view can be read as well.
+    app.turn_wheel(-2);
+    reader.wait_for_line(&mut app, "text \"1\"");
 }
 
 #[test]
@@ -441,4 +501,80 @@ fn screen_readers_can_start_later() {
             || "the app is still connected".to_owned(),
         );
     }
+}
+
+#[test]
+fn screen_readers_can_press() {
+    let (mut desktop, mut app) = Desktop::open("Assisted", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "text \"Nothing\"");
+    // The bold part belongs to the link, and links next to each other stay apart.
+    let text = reader.read().unwrap();
+    let links = r#"  link "Read the full termsHelp"
+    link "the full terms"
+    button "Help"
+"#;
+    assert!(text.contains(links), "{text}");
+    for (name, expected) in [
+        ("Press", "Pressed"),
+        ("Tap", "Tapped"),
+        ("Activate", "activate"),
+        ("the full terms", "Terms"),
+        ("Help", "Help"),
+        ("Read the full termsHelp", "Text"),
+    ] {
+        reader.act(name, Act::Press).unwrap();
+        reader.wait_for_line(&mut app, &format!("text {expected:?}"));
+    }
+    assert!(reader.act("Disabled", Act::Press).is_err());
+
+    // Each in its own place in the line.
+    let terms = reader.find("the full terms").unwrap();
+    let help = reader.find("Help").unwrap();
+    assert!(
+        terms.0 > 20 && (terms.0 + terms.2 - help.0).abs() <= 1,
+        "{terms:?} {help:?}"
+    );
+}
+
+#[test]
+fn screen_readers_can_change_values() {
+    let (mut desktop, mut app) = Desktop::open("Assisted", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "slider \"Volume\" 5");
+    reader.act("Volume", Act::Set(9.0)).unwrap();
+    reader.wait_for_line(&mut app, "slider \"Volume\" 6");
+    reader.act("Volume", Act::Set(0.0)).unwrap();
+    reader.wait_for_line(&mut app, "slider \"Volume\" 5");
+}
+
+#[test]
+fn screen_readers_can_move_the_focus() {
+    let (mut desktop, mut app) = Desktop::open("Assisted", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "text \"Nothing\"");
+    reader.act("Field", Act::Focus).unwrap();
+    reader.wait_for_line(&mut app, "field \"Field\" focused");
+    reader.wait_for_line(&mut app, "text \"Focused\"");
+
+    // It's out of view.
+    let top = reader.find("Field").unwrap().1;
+    let wait_for_title = |app: &mut App| {
+        app.run_until(
+            || reader.find("Title").is_ok_and(|area| area.1 == top),
+            || format!("it's at {:?}", reader.find("Title")),
+        );
+    };
+    reader.act("Title", Act::ScrollTo).unwrap();
+    wait_for_title(&mut app);
+
+    // The app can do the same, also with what the keyboard can't get to.
+    reader.act("To field", Act::Press).unwrap();
+    reader.wait_for_line(&mut app, "field \"Field\" focused");
+    reader.act("To title", Act::Press).unwrap();
+    reader.wait_for_line(&mut app, "heading \"Title\" focused");
+    wait_for_title(&mut app);
+    app.press_key(&[], Key::Tab);
+    reader.wait_for_line(&mut app, "button \"Next\" focused");
+    reader.wait_for_line(&mut app, "text \"After\"");
 }

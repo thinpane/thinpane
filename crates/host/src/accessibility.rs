@@ -37,11 +37,12 @@ impl Accessibility {
         let told = Arc::<Told>::default();
         let start = Start {
             told: Arc::clone(&told),
-            proxy,
+            proxy: proxy.clone(),
         };
+        let act = Act(proxy);
         let stop = Stop(Arc::clone(&told));
         Self {
-            adapter: Adapter::with_direct_handlers(event_loop, window, start, NoActions, stop),
+            adapter: Adapter::with_direct_handlers(event_loop, window, start, act, stop),
             told,
         }
     }
@@ -49,6 +50,11 @@ impl Accessibility {
     /// Has to be called with all events, before anything else is done with them.
     pub fn handle(&mut self, window: &Window, event: &WindowEvent) {
         self.adapter.process_event(window, event);
+    }
+
+    /// Whether there are assistive tools.
+    pub fn is_used(&self) -> bool {
+        !self.told.lock().unwrap().is_empty()
     }
 
     /// Has to be called when the views may have changed. `size` is the window's in logical
@@ -100,9 +106,10 @@ impl DeactivationHandler for Stop {
     }
 }
 
-/// None are offered yet.
-struct NoActions;
+struct Act(EventLoopProxy<Wake>);
 
-impl ActionHandler for NoActions {
-    fn do_action(&mut self, _: ActionRequest) {}
+impl ActionHandler for Act {
+    fn do_action(&mut self, request: ActionRequest) {
+        let _ = self.0.send_event(Wake::Assist(request));
+    }
 }

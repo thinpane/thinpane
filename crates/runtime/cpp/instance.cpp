@@ -276,6 +276,14 @@ void Instance::press(int32_t tag) const {
   state_->fabric->press(tag);
 }
 
+void Instance::activate(int32_t tag) const {
+  state_->fabric->activate(tag);
+}
+
+void Instance::accessibility_action(int32_t tag, rust::Str name) const {
+  state_->fabric->accessibilityAction(tag, std::string(name));
+}
+
 void Instance::key(int32_t tag, const KeyPress& key) const {
   state_->fabric->key(tag, key);
 }

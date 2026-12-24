@@ -15,6 +15,11 @@ const INTERNALS = /^#react-native\//;
 const SPECS = 'src/private/specs_DEPRECATED/modules';
 const overrides = {
   'Libraries/Alert/Alert.js': path.join(OVERRIDES, 'Alert.js'),
+  // Android's asks its view managers for the numbers of events.
+  'Libraries/Components/AccessibilityInfo/legacySendAccessibilityEvent.android.js': path.join(
+    OVERRIDES,
+    'legacySendAccessibilityEvent.js',
+  ),
   // The one that says it only works on Android.
   'Libraries/Components/ToastAndroid/ToastAndroid.android.js':
     'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',

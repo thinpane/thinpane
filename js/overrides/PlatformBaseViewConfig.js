@@ -4,11 +4,16 @@ import AndroidViewConfig from '#react-native/Libraries/NativeComponent/BaseViewC
 
 export default {
   ...AndroidViewConfig,
+  directEventTypes: {
+    ...AndroidViewConfig.directEventTypes,
+    // Only iOS has this, and the first ones below.
+    topAccessibilityTap: {registrationName: 'onAccessibilityTap'},
+  },
   validAttributes: {
     ...AndroidViewConfig.validAttributes,
-    // Only iOS has these.
     accessibilityElementsHidden: true,
     accessibilityViewIsModal: true,
+    onAccessibilityTap: true,
     cursor: true,
     // Android sends these events to all views, but React Native's C++ only to those
     // that have a listener.

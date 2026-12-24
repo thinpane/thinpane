@@ -678,11 +678,25 @@ fn finds_the_run_at_a_point() {
     assert_eq!(at(2.0, -1.0), None);
     assert_eq!(at(2.0, 100.0), None);
 
+    let line = Rect::new(one, 0.0, two, 20.0);
+    let area = layout.runs_area(&[1]).unwrap();
+    assert_eq!((area.x0, area.y0, area.y1), (0.0, 0.0, 40.0));
+    let first = layout.runs_area(&[0]).unwrap();
+    assert!(
+        (first.x1 - line.x0).abs() < 1.0 && first.y1 == line.y1,
+        "{first:?}"
+    );
+    assert_eq!(layout.runs_area(&[0, 1]).unwrap(), area.union(first));
+    assert_eq!(layout.runs_area(&[3]), None);
+
     // An ellipsis belongs to the text next to it, and the end to its own run.
     let head = context.layout(&runs, cut(1, Ellipsize::Head), at_most(two as f32));
     assert!(head.text().ends_with("four"), "{head:?}");
     let end = f64::from(head.width()) - 3.0;
     assert_eq!(head.run_at(Point::new(end, 10.0)), Some(2));
+    // What was cut is nowhere.
+    let short = context.layout(&runs, cut(1, Ellipsize::Tail), at_most(two as f32));
+    assert_eq!(short.runs_area(&[2]), None);
     let tail = context.layout(&runs, cut(2, Ellipsize::Tail), at_most(two as f32 + 2.0));
     assert_eq!(tail.run_at(Point::new(2.0, 30.0)), Some(1));
 }

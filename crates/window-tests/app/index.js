@@ -2,10 +2,12 @@
 
 import {Component, useEffect, useRef, useState} from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Appearance,
   AppRegistry,
   AppState,
+  findNodeHandle,
   FlatList,
   Image,
   ImageBackground,
@@ -1602,6 +1604,69 @@ function AccessibleDialog() {
   );
 }
 
+// Says what was done with it last. The parts of the list can only be seen by scrolling.
+function Assisted() {
+  const [last, setLast] = useState('Nothing');
+  const [volume, setVolume] = useState(5);
+  const title = useRef(null);
+  const field = useRef(null);
+  const step = event => setVolume(volume + (event.nativeEvent.actionName === 'increment' ? 1 : -1));
+  return (
+    <View style={{flex: 1}}>
+      <Text>{last}</Text>
+      <Pressable role="button" onPress={() => setLast('Pressed')}>
+        <Text>Press</Text>
+      </Pressable>
+      <Pressable role="button" disabled onPress={() => setLast('Wrong')}>
+        <Text>Disabled</Text>
+      </Pressable>
+      <View accessible aria-label="Tap" onAccessibilityTap={() => setLast('Tapped')} />
+      <Pressable
+        role="button"
+        accessibilityActions={[{name: 'activate'}]}
+        onAccessibilityAction={event => setLast(event.nativeEvent.actionName)}
+        onPress={() => setLast('Wrong')}>
+        <Text>Activate</Text>
+      </Pressable>
+      <View
+        role="slider"
+        aria-label="Volume"
+        aria-valuenow={volume}
+        accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+        onAccessibilityAction={step}
+      />
+      <Text onPress={() => setLast('Text')}>
+        Read{' '}
+        <Text onPress={() => setLast('Terms')}>
+          the <Text style={{fontWeight: 'bold'}}>full</Text> terms
+        </Text>
+        <Text role="button" onPress={() => setLast('Help')}>
+          Help
+        </Text>
+      </Text>
+      <Pressable
+        role="button"
+        onPress={() => AccessibilityInfo.sendAccessibilityEvent(title.current, 'focus')}>
+        <Text>To title</Text>
+      </Pressable>
+      <Pressable
+        role="button"
+        onPress={() => AccessibilityInfo.setAccessibilityFocus(findNodeHandle(field.current))}>
+        <Text>To field</Text>
+      </Pressable>
+      <ScrollView style={{height: 50, flexGrow: 0}}>
+        <TextInput ref={field} aria-label="Field" onFocus={() => setLast('Focused')} style={{height: 50}} />
+        <Text ref={title} role="heading" style={{height: 50}}>
+          Title
+        </Text>
+        <Pressable role="button" onFocus={() => setLast('After')} style={{height: 50}}>
+          <Text>Next</Text>
+        </Pressable>
+      </ScrollView>
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
@@ -1661,3 +1726,4 @@ AppRegistry.registerComponent('SelectedField', () => () => <EditedField wants="a
 AppRegistry.registerComponent('PasswordField', () => () => <EditedField wants="aa bb aaa" secureTextEntry />);
 AppRegistry.registerComponent('Accessible', () => Accessible);
 AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
+AppRegistry.registerComponent('Assisted', () => Assisted);

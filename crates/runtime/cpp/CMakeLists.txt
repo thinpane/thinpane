@@ -120,6 +120,7 @@ add_library(host STATIC
   shortcuts.cpp
   text_input.cpp
   text_layouts.cpp
+  text_links.cpp
   view_data.cpp
   web_sockets.cpp
   # The module's own CMake file always adds the ones for Android too.

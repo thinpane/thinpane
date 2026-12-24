@@ -1,8 +1,12 @@
 //! What assistive tools, like screen readers, are told about the views.
 
-use accesskit::{Live, Node, NodeId, Rect, Role, Toggled};
+use std::collections::HashSet;
+
+use accesskit::{
+    Action, ActionData, ActionRequest, CustomAction, Live, Node, NodeId, Rect, Role, Toggled,
+};
 use kurbo::{Affine, Size};
-use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, Toggle};
+use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
 
 use super::{View, ViewTree, placement, size};
 
@@ -12,23 +16,39 @@ pub const ROOT: NodeId = NodeId(ROOT_TAG as u64);
 /// Between the texts that are read as one, for a short break.
 const SEPARATOR: &str = ", ";
 
+/// What an assistive tool wants from the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Of a view, or a link in a text.
+    Press(i32),
+    /// By its name in the view's [`Accessibility::actions`].
+    Action(i32, String),
+}
+
+#[derive(Default)]
+struct Description {
+    nodes: Vec<(NodeId, Node)>,
+    /// What's left out because it's cut off.
+    out_of_view: HashSet<i32>,
+}
+
 impl ViewTree {
     /// Describes the window and all its views. `size` is the window's in logical pixels.
     pub fn describe(&self, title: &str, size: Size, scale: f64) -> Vec<(NodeId, Node)> {
-        let mut nodes = Vec::with_capacity(self.views.len());
+        let mut description = Description::default();
         let mut window = Node::new(Role::Window);
         window.set_label(title);
         window.set_bounds(to_rect(size));
         window.set_transform(accesskit::Affine::scale(scale));
-        let children = self.describe_children(&self.views[&ROOT_TAG], false, &mut nodes);
+        let children = self.describe_children(&self.views[&ROOT_TAG], false, &mut description);
         window.set_children(children);
-        nodes.push((ROOT, window));
-        nodes
+        description.nodes.push((ROOT, window));
+        description.nodes
     }
 
     /// The node with the focus, if assistive tools are told about it.
     pub fn described_focus(&self) -> Option<NodeId> {
-        let focused = self.focused()?;
+        let focused = self.focus.pointed.or(self.focused())?;
         let mut next = Some(focused);
         while let Some(tag) = next {
             let view = self.views.get(&tag)?;
@@ -42,6 +62,88 @@ impl ViewTree {
             next = view.parent;
         }
         Some(to_id(focused))
+    }
+
+    /// Does what an assistive tool wants, unless only the app can.
+    pub fn perform(&mut self, request: &ActionRequest) -> Option<Request> {
+        let tag = i32::try_from(request.target_node.0).ok()?;
+        let (view, link) = if self.views.contains_key(&tag) {
+            (tag, None)
+        } else {
+            let (text, area) = self.find_link(tag)?;
+            (text, Some(area))
+        };
+        // They can be late.
+        if tag == ROOT_TAG || !self.is_shown(view) {
+            return None;
+        }
+        if request.action == Action::ScrollIntoView {
+            let (_, data) = self.mounted(view);
+            let area = link.unwrap_or(size(data).to_rect());
+            self.scroll_into_view(view, area);
+            return None;
+        }
+        let told = self.views[&view].told();
+        if told.is_some_and(|told| told.is_disabled) {
+            return None;
+        }
+        if link.is_some() {
+            return (request.action == Action::Click).then_some(Request::Press(tag));
+        }
+        if request.action == Action::Focus {
+            self.focus(tag);
+            return None;
+        }
+        let told = told?;
+        if request.action == Action::Click {
+            return told.is_pressable.then_some(Request::Press(tag));
+        }
+        let index = match (request.action, &request.data) {
+            (Action::CustomAction, Some(ActionData::CustomAction(id))) => {
+                usize::try_from(*id).ok()?
+            }
+            // React Native has nothing to choose a value with, only steps towards it.
+            (Action::SetValue, Some(ActionData::NumericValue(value))) => {
+                let now = to_number(told.value)?;
+                let step = if *value > now {
+                    Action::Increment
+                } else if *value < now {
+                    Action::Decrement
+                } else {
+                    return None;
+                };
+                position(told, step)?
+            }
+            (action, _) => position(told, action)?,
+        };
+        let action = told.actions.get(index)?;
+        Some(Request::Action(tag, action.name.clone()))
+    }
+
+    /// The text that a link is in, and where in it.
+    fn find_link(&self, tag: i32) -> Option<(i32, kurbo::Rect)> {
+        self.views.iter().find_map(|(text, view)| {
+            let link = view.links.iter().find(|link| link.tag == tag)?;
+            Some((*text, view.link_area(link)?))
+        })
+    }
+
+    /// The view that assistive tools take for one, if any: itself, or the element it
+    /// belongs to.
+    pub(super) fn told_around(&self, tag: i32) -> Option<i32> {
+        let mut next = Some(tag);
+        while let Some(around) = next
+            && around != ROOT_TAG
+        {
+            let view = self.views.get(&around)?;
+            // Nothing in it is content of what's around it then.
+            if is_read_as_one(view) {
+                return Some(around);
+            }
+            view.data.as_ref()?;
+            next = view.parent.filter(|_| self.is_content(around));
+        }
+        (tag != ROOT_TAG && !self.is_skipped(tag, false)).then_some(tag)
     }
 
     /// Those that assistive tools are told about.
@@ -66,25 +168,94 @@ impl ViewTree {
         &self,
         parent: &View,
         in_element: bool,
-        nodes: &mut Vec<(NodeId, Node)>,
+        description: &mut Description,
     ) -> Vec<NodeId> {
         self.told_children(parent)
-            .map(|tag| {
+            .filter_map(|tag| {
+                if description.out_of_view.contains(&tag) {
+                    return None;
+                }
                 let view = &self.views[&tag];
                 let mut node = self.describe_view(tag, in_element);
                 let in_element = is_read_as_one(view) || (in_element && self.is_content(tag));
-                node.set_children(self.describe_children(view, in_element, nodes));
                 let (_, data) = self.mounted(tag);
+                if data.clips && node.role() != Role::GenericContainer {
+                    self.leave_out_of_view(view, in_element, &mut description.out_of_view);
+                }
+                let mut children = describe_links(view, &mut description.nodes);
+                children.extend(self.describe_children(view, in_element, description));
+                node.set_children(children);
                 node.set_bounds(to_rect(size(data)));
                 let to_parent = Affine::translate(-parent.scroll) * placement(data);
                 node.set_transform(accesskit::Affine::new(to_parent.as_coeffs()));
-                if data.clips {
-                    node.set_clips_children();
-                }
-                nodes.push((to_id(tag), node));
-                to_id(tag)
+                description.nodes.push((to_id(tag), node));
+                Some(to_id(tag))
             })
             .collect()
+    }
+
+    /// Leaves out what a view cuts off, but not what's next to the rest, to scroll to it.
+    /// AccessKit can do the same, but then what is scrolled into view can't be used.
+    fn leave_out_of_view(&self, view: &View, in_element: bool, out_of_view: &mut HashSet<i32>) {
+        let Some(data) = &view.data else {
+            return;
+        };
+        let mut items = Vec::new();
+        self.collect_items(view, in_element, Affine::IDENTITY, &mut items);
+        let shown = size(data).to_rect();
+        let is_shown: Vec<_> = items
+            .iter()
+            .map(|(_, area)| area.intersect(shown).area() > 0.0)
+            .collect();
+        let focused = self.focus.pointed.or(self.focused());
+        for (index, (tag, _)) in items.iter().enumerate() {
+            let nearby = index.saturating_sub(1)..(index + 2).min(items.len());
+            // The focus has to be on something they're told about.
+            if !is_shown[nearby].contains(&true)
+                && !focused.is_some_and(|focused| self.is_in(focused, *tag))
+            {
+                out_of_view.insert(*tag);
+            }
+        }
+    }
+
+    /// Finds what assistive tools take for a view's children, and where in it they are.
+    fn collect_items(
+        &self,
+        parent: &View,
+        in_element: bool,
+        to_view: Affine,
+        items: &mut Vec<(i32, kurbo::Rect)>,
+    ) {
+        let to_view = to_view * Affine::translate(-parent.scroll);
+        for tag in self.told_children(parent) {
+            let (view, data) = self.mounted(tag);
+            let to_view = to_view * placement(data);
+            if self.is_skipped(tag, in_element) {
+                self.collect_items(view, in_element, to_view, items);
+            } else {
+                items.push((tag, to_view.transform_rect_bbox(size(data).to_rect())));
+            }
+        }
+    }
+
+    fn is_in(&self, tag: i32, around: i32) -> bool {
+        let mut next = Some(tag);
+        while let Some(tag) = next {
+            if tag == around {
+                return true;
+            }
+            next = self.views.get(&tag).and_then(|view| view.parent);
+        }
+        false
+    }
+
+    /// Whether assistive tools aren't told about a view, but about what's in it.
+    fn is_skipped(&self, tag: i32, in_element: bool) -> bool {
+        let view = &self.views[&tag];
+        view.told().is_some_and(|told| told.is_ignored)
+            || (in_element && self.is_content(tag))
+            || role(view) == Role::GenericContainer
     }
 
     /// Without its children and place.
@@ -92,9 +263,8 @@ impl ViewTree {
         let view = &self.views[&tag];
         let none = Accessibility::default();
         let told = view.told().unwrap_or(&none);
+        let is_skipped = self.is_skipped(tag, in_element);
         let role = role(view);
-        // These are skipped, but not what's in them.
-        let is_skipped = told.is_ignored || (in_element && self.is_content(tag));
         let mut node = Node::new(if is_skipped {
             Role::GenericContainer
         } else {
@@ -105,7 +275,7 @@ impl ViewTree {
             LiveRegion::Assertive => node.set_live(Live::Assertive),
             _ => {}
         }
-        if is_skipped || role == Role::GenericContainer {
+        if is_skipped {
             return node;
         }
 
@@ -163,7 +333,37 @@ impl ViewTree {
                 node.set_value(field.text());
             }
         }
+        node.add_action(Action::ScrollIntoView);
+        if !told.is_disabled {
+            self.offer_actions(tag, told, &mut node);
+        }
         node
+    }
+
+    fn offer_actions(&self, tag: i32, told: &Accessibility, node: &mut Node) {
+        let (_, data) = self.mounted(tag);
+        if data.focusable {
+            node.add_action(Action::Focus);
+        }
+        if told.is_pressable {
+            node.add_action(Action::Click);
+        }
+        for (id, action) in (0..).zip(&told.actions) {
+            if let Some(action) = to_action(&action.name) {
+                node.add_action(action);
+                continue;
+            }
+            node.add_action(Action::CustomAction);
+            let description = if action.label.is_empty() {
+                &action.name
+            } else {
+                &action.label
+            };
+            node.push_custom_action(CustomAction {
+                id,
+                description: description.clone(),
+            });
+        }
     }
 
     /// What a view is called.
@@ -234,6 +434,44 @@ impl View {
     fn told(&self) -> Option<&Accessibility> {
         self.accessibility.as_deref()
     }
+
+    /// None if it was cut off.
+    fn link_area(&self, link: &TextLink) -> Option<kurbo::Rect> {
+        let text = self.text.as_ref()?;
+        Some(text.layout.runs_area(&link.runs)? + text.origin)
+    }
+}
+
+/// Text in other text isn't a view, but what can be pressed is found on its own.
+fn describe_links(view: &View, nodes: &mut Vec<(NodeId, Node)>) -> Vec<NodeId> {
+    let links = view.links.iter().filter_map(|link| {
+        let area = view.link_area(link)?;
+        let mut node = Node::new(to_role(&link.role).unwrap_or(Role::Link));
+        node.set_label(link.text.trim());
+        node.set_bounds(Rect::new(area.x0, area.y0, area.x1, area.y1));
+        node.add_action(Action::Click);
+        node.add_action(Action::ScrollIntoView);
+        nodes.push((to_id(link.tag), node));
+        Some(to_id(link.tag))
+    });
+    links.collect()
+}
+
+/// Which of a view's actions it is.
+fn position(told: &Accessibility, action: Action) -> Option<usize> {
+    let mut actions = told.actions.iter();
+    actions.position(|told| to_action(&told.name) == Some(action))
+}
+
+/// Those that assistive tools know. The others are described to the user.
+fn to_action(name: &str) -> Option<Action> {
+    Some(match name {
+        "increment" => Action::Increment,
+        "decrement" => Action::Decrement,
+        "expand" => Action::Expand,
+        "collapse" => Action::Collapse,
+        _ => return None,
+    })
 }
 
 /// Whether assistive tools read all the text in it at once.
@@ -387,7 +625,8 @@ fn to_number(number: OptionalNumber) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use runtime::MountOperation;
+    use accesskit::TreeId;
+    use runtime::{AccessibilityAction, MountOperation};
 
     use super::super::tests::{family, insert, view};
     use super::*;
@@ -440,5 +679,114 @@ mod tests {
         assert!(describe(&tree, 6).is_some());
         assert!(describe(&tree, 8).is_none());
         assert_eq!(tree.described_focus(), None);
+    }
+
+    /// AccessKit doesn't offer these to screen readers on Linux.
+    #[test]
+    fn offers_what_only_other_systems_have() {
+        let mut tree = family();
+        let action = |name: &str, label: &str| AccessibilityAction {
+            name: name.to_owned(),
+            label: label.to_owned(),
+        };
+        let mut told = Accessibility {
+            role: "listitem".to_owned(),
+            actions: vec![
+                action("expand", ""),
+                action("archive", "Move to the archive"),
+                action("mute", ""),
+            ],
+            ..Default::default()
+        };
+        tell(&mut tree, 4, told.clone());
+        let node = describe(&tree, 4).unwrap();
+        assert!(node.supports_action(Action::Expand));
+        assert!(!node.supports_action(Action::Click));
+        let actions = node.custom_actions().iter();
+        let actions: Vec<_> = actions
+            .map(|action| (action.id, action.description.as_str()))
+            .collect();
+        assert_eq!(actions, [(1, "Move to the archive"), (2, "mute")]);
+
+        let perform = |tree: &mut ViewTree, action, data| {
+            tree.perform(&ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: to_id(4),
+                data,
+            })
+        };
+        let custom = |id| Some(ActionData::CustomAction(id));
+        let named = |name: &str| Some(Request::Action(4, name.to_owned()));
+        assert_eq!(perform(&mut tree, Action::Expand, None), named("expand"));
+        assert_eq!(perform(&mut tree, Action::Collapse, None), None);
+        assert_eq!(
+            perform(&mut tree, Action::CustomAction, custom(2)),
+            named("mute")
+        );
+        assert_eq!(perform(&mut tree, Action::CustomAction, custom(3)), None);
+        assert_eq!(perform(&mut tree, Action::Click, None), None);
+
+        told.is_disabled = true;
+        tell(&mut tree, 4, told);
+        let node = describe(&tree, 4).unwrap();
+        assert!(!node.supports_action(Action::Expand));
+        assert_eq!(perform(&mut tree, Action::Expand, None), None);
+    }
+
+    #[test]
+    fn points_only_assistive_tools_to_what_they_know() {
+        let mut tree = family();
+        let point_to = |tree: &mut ViewTree, tag| {
+            tree.apply(vec![MountOperation::PointTo { tag }]);
+            tree.described_focus()
+        };
+        let mut content = view(0.0, 0.0, 10.0, 10.0);
+        content.scrolling.enabled = false;
+        insert(&mut tree, 10, 2, 0, content);
+        let button = Accessibility {
+            role: "button".to_owned(),
+            ..Default::default()
+        };
+        tell(&mut tree, 2, button);
+        // Without any, nothing happens.
+        assert_eq!(point_to(&mut tree, 2), None);
+        tree.set_assisted(true);
+        // What's in the button is read with it.
+        assert_eq!(point_to(&mut tree, 10), Some(to_id(2)));
+        assert_eq!(tree.focused(), None);
+
+        tell(&mut tree, 2, Accessibility::default());
+        tree.focus_pressed(None);
+        assert_eq!(point_to(&mut tree, 10), None);
+    }
+
+    #[test]
+    fn leaves_out_what_is_cut_off() {
+        let mut tree = ViewTree::new();
+        let mut list = view(0.0, 0.0, 50.0, 20.0);
+        list.clips = true;
+        list.scrolling.range.y = 60.0;
+        insert(&mut tree, 2, ROOT_TAG, 0, list);
+        // Around the items, like in a `ScrollView`.
+        let mut content = view(0.0, 0.0, 50.0, 80.0);
+        content.scrolling.enabled = false;
+        insert(&mut tree, 4, 2, 0, content);
+        let items = [10, 12, 14, 16];
+        for (index, tag) in items.into_iter().enumerate() {
+            let mut item = view(0.0, index as f32 * 20.0, 50.0, 20.0);
+            item.focusable = true;
+            insert(&mut tree, tag, 4, index, item);
+        }
+        let told = |tree: &ViewTree| items.map(|tag| describe(tree, tag).is_some());
+        assert_eq!(told(&tree), [true, true, false, false]);
+        tree.scroll_to(2, kurbo::Vec2::new(0.0, 60.0));
+        assert_eq!(told(&tree), [false, false, true, true]);
+
+        // The focus stays, wherever it is.
+        tree.apply(vec![MountOperation::Focus { tag: 10 }]);
+        tree.scroll_to(2, kurbo::Vec2::new(0.0, 60.0));
+        assert_eq!(tree.described_focus(), Some(to_id(10)));
+        assert_eq!(told(&tree), [true, false, true, true]);
     }
 }
