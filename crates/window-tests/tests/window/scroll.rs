@@ -161,6 +161,52 @@ fn moves_smoothly() {
 }
 
 #[test]
+fn goes_on_after_a_swipe() {
+    let mut app = open("Glides", 100, 200);
+    app.wait_for(|picture| picture.pixel(50, 10) == [253; 3]);
+    app.move_mouse(50, 10);
+    // How far it scrolled in each frame, as in the test above.
+    let mut swipe = |duration: u64, stops_at: usize| {
+        let mut places = Vec::new();
+        let mut frame = 0;
+        app.watch(
+            Duration::from_millis(duration),
+            60,
+            |app| {
+                frame += 1;
+                if frame <= 6 {
+                    app.move_fingers(0.0, 8.0);
+                } else if frame == 7 {
+                    app.lift_fingers();
+                } else if frame == stops_at {
+                    app.click(50, 10);
+                }
+            },
+            |picture| places.push(255 - picture.pixel(50, 10)[0]),
+        );
+        assert!(places.is_sorted(), "{places:?}");
+        places
+    };
+    // The fingers move it by 12 rows, and then it goes on for about 60 at 480 a second.
+    let places = swipe(3500, 0);
+    let end = places[places.len() - 1];
+    assert!((50..90).contains(&end), "{places:?}");
+    // It gets slower.
+    assert!(
+        places[40] - places[10] > places[70] - places[40],
+        "{places:?}"
+    );
+
+    // A click stops it, and isn't for the rows, which would scroll to number 100.
+    let places = swipe(1200, 20);
+    let caught = places[places.len() - 1];
+    assert!(caught > end + 12 && caught < end + 50, "{places:?}");
+    assert_eq!(places[25], caught, "{places:?}");
+    // The app heard when each ended.
+    app.wait_for(|picture| picture.pixel(95, 199) == GREEN);
+}
+
+#[test]
 fn drags_scrollbars() {
     let mut app = open("Scrollbars", 460, 240);
     app.wait_for(|picture| picture.pixel(50, 40) == RED);

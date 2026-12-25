@@ -365,6 +365,7 @@ function Scrolling() {
     <ScrollView
       ref={scrollView}
       contentOffset={{x: 0, y: 20}}
+      decelerationRate="fast"
       indicatorStyle="white"
       persistentScrollbar
       showsHorizontalScrollIndicator={false}
@@ -372,11 +373,14 @@ function Scrolling() {
         console.log(`scrolled ${contentOffset.y}, ${layoutMeasurement.height}/${contentSize.height}`)
       }
       onScrollBeginDrag={() => scrollView.current.scrollTo({y: 30, animated: false})}
+      onMomentumScrollBegin={event =>
+        console.log(`goes on at ${event.nativeEvent.contentOffset.y}`)
+      }
       onMomentumScrollEnd={event =>
         console.log(`stopped at ${event.nativeEvent.contentOffset.y}`)
       }
-      onScrollEndDrag={event => {
-        console.log(`let go at ${event.nativeEvent.contentOffset.y}`);
+      onScrollEndDrag={({nativeEvent: {contentOffset, targetContentOffset, velocity}}) => {
+        console.log(`let go at ${contentOffset.y} by ${velocity.y} to ${targetContentOffset.y}`);
         scrollView.current.scrollToEnd();
         scrollView.current.flashScrollIndicators();
       }}

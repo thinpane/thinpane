@@ -783,6 +783,7 @@ mod tests {
                 has_vertical_bar: true,
                 keeps_bars: false,
                 has_white_bars: false,
+                deceleration_rate: 0.998,
             },
         }
     }

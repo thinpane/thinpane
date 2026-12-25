@@ -20,23 +20,57 @@ pub(super) struct Glide {
     /// It can be further than the view can scroll, whose content may still grow.
     to: Vec2,
     start: Instant,
-    duration: Duration,
+    pace: Pace,
     /// Where it was put last.
     at: Vec2,
 }
 
+#[derive(Clone, Copy)]
+enum Pace {
+    /// It gets there in this time.
+    Within(Duration),
+    /// It was thrown, and loses its speed by this much of it a second.
+    Slowing(f64),
+}
+
+/// A view that was thrown.
+pub struct Throw {
+    pub tag: i32,
+    /// In logical pixels a second.
+    pub velocity: Vec2,
+    /// Where it will stop.
+    pub target: Vec2,
+}
+
+/// It has arrived when it's closer than this, in logical pixels.
+const CLOSE: f64 = 0.5;
+
 impl Glide {
     /// Where it is at a time, and whether that's the end.
     fn step(&self, now: Instant, range: Vec2) -> (Vec2, bool) {
-        let to = clamp(self.to, range);
+        let end = clamp(self.to, range);
         let passed = now.saturating_duration_since(self.start);
-        let progress = passed.div_duration_f64(self.duration).min(1.0);
-        if progress == 1.0 {
-            return (to, true);
-        }
-        // It starts at once and slows down.
-        let left = (1.0 - progress).powi(3);
-        (to + (self.from - to) * left, false)
+        let at = match self.pace {
+            Pace::Within(duration) => {
+                let progress = passed.div_duration_f64(duration).min(1.0);
+                // It starts at once and slows down.
+                end + (self.from - end) * (1.0 - progress).powi(3)
+            }
+            Pace::Slowing(friction) => {
+                let left = (self.from - self.to) * (-friction * passed.as_secs_f64()).exp();
+                if left.hypot() < CLOSE {
+                    end
+                } else {
+                    // It hits the end of the content at full speed.
+                    clamp(self.to + left, range)
+                }
+            }
+        };
+        (at, at == end)
+    }
+
+    fn is_thrown(&self) -> bool {
+        matches!(self.pace, Pace::Slowing(_))
     }
 }
 
@@ -140,11 +174,12 @@ impl ViewTree {
         )
     }
 
-    /// Where it's on its way to, or else where it is.
+    /// Where it's on its way to, or else where it is. What was thrown counts as being
+    /// where it is, since whatever scrolls it next stops it.
     pub(super) fn destination(&self, tag: i32) -> Option<Vec2> {
         match self.glides.get(&tag) {
-            Some(glide) => Some(clamp(glide.to, self.scroll_range(tag)?)),
-            None => self.position(tag),
+            Some(glide) if !glide.is_thrown() => Some(clamp(glide.to, self.scroll_range(tag)?)),
+            _ => self.position(tag),
         }
     }
 
@@ -179,7 +214,7 @@ impl ViewTree {
             from,
             to: offset,
             start,
-            duration,
+            pace: Pace::Within(duration),
             at: from,
         };
         self.glides.insert(tag, glide);
@@ -203,7 +238,9 @@ impl ViewTree {
             if !is_done {
                 let to;
                 (to, is_done) = glide.step(now, range);
-                self.place(tag, to);
+                if self.place(tag, to) && glide.is_thrown() {
+                    self.bars.show(tag);
+                }
                 glide.at = self.position(tag).unwrap_or(to);
             }
             if is_done {
@@ -281,6 +318,75 @@ impl ViewTree {
         moved
     }
 
+    /// Lets what's at a point in the window go on by itself after a swipe, at a velocity in
+    /// logical pixels a second. In a direction that a view can't scroll any further, it's
+    /// for the one around it. Returns those that move.
+    pub fn throw(&mut self, point: Point, mut velocity: Vec2, start: Instant) -> Vec<Throw> {
+        let mut thrown = Vec::new();
+        let Some(target) = self.hit_test(point) else {
+            return thrown;
+        };
+        let mut from_window = linear(target.from_window);
+        let mut next = Some(target.tag);
+        while let Some(tag) = next {
+            let view = &self.views[&tag];
+            let Some(data) = &view.data else {
+                break;
+            };
+            let to_parent = linear(placement(data));
+            next = view.parent;
+            if (view.input.is_some() || data.scrolling.enabled)
+                && let Some((from, range)) = self.position(tag).zip(self.scroll_range(tag))
+            {
+                // At 1 it would never stop.
+                let rate = f64::from(data.scrolling.deceleration_rate).clamp(0.0, 0.9999);
+                let friction = -rate.ln() * 1000.0;
+                let wanted = (from_window * velocity.to_point()).to_vec2();
+                let can_move = |wanted: f64, from: f64, range: f64| {
+                    (wanted > 0.0 && from < range) || (wanted < 0.0 && from > 0.0)
+                };
+                let mut taken = Vec2::ZERO;
+                if can_move(wanted.x, from.x, range.x) {
+                    taken.x = wanted.x;
+                }
+                if can_move(wanted.y, from.y, range.y) {
+                    taken.y = wanted.y;
+                }
+                velocity = (from_window.inverse() * (wanted - taken).to_point()).to_vec2();
+                let to = from + taken / friction;
+                if (to - from).hypot() >= CLOSE {
+                    self.stop_glide(tag);
+                    let glide = Glide {
+                        from,
+                        to,
+                        start,
+                        pace: Pace::Slowing(friction),
+                        at: from,
+                    };
+                    self.glides.insert(tag, glide);
+                    thrown.push(Throw {
+                        tag,
+                        velocity: taken,
+                        target: clamp(to, range),
+                    });
+                }
+            }
+            from_window = to_parent * from_window;
+        }
+        thrown
+    }
+
+    /// Stops what was thrown and is at a point in the window.
+    pub fn catch(&mut self, point: Point) {
+        let mut next = self.hit_test(point).map(|target| target.tag);
+        while let Some(tag) = next {
+            if self.glides.get(&tag).is_some_and(Glide::is_thrown) {
+                self.stop_glide(tag);
+            }
+            next = self.views[&tag].parent;
+        }
+    }
+
     /// How far a view is scrolled, if it's still there.
     pub fn scroll_offset(&self, tag: i32) -> Option<Vec2> {
         Some(self.views.get(&tag)?.scroll)
@@ -346,6 +452,71 @@ mod tests {
         assert!(!tree.move_glides(start + QUICK));
         assert_eq!(scroll(&tree), halfway - 10.0);
         assert_eq!(tree.take_arrived(), [TAG]);
+    }
+
+    #[test]
+    fn goes_on_after_a_swipe() {
+        let start = Instant::now();
+        let after = |milliseconds| start + Duration::from_millis(milliseconds);
+        let mut tree = scroll_view();
+        let throw = |tree: &mut ViewTree, y| {
+            let thrown = tree.throw(POINT, Vec2::new(0.0, y), start);
+            thrown.first().map(|throw| throw.target.y.round())
+        };
+        // Each millisecond takes 0.2% of the speed.
+        assert_eq!(throw(&mut tree, 200.0), Some(100.0));
+        assert!(tree.move_glides(after(100)));
+        assert!((18.0..19.0).contains(&scroll(&tree)));
+        assert!(tree.move_glides(after(1000)));
+        assert!((86.0..87.0).contains(&scroll(&tree)));
+        assert!(!tree.move_glides(after(3000)));
+        assert_eq!(scroll(&tree).round(), 100.0);
+        assert_eq!(tree.take_arrived(), [TAG]);
+
+        // The end doesn't slow it down before it's there, and nothing goes further.
+        assert_eq!(throw(&mut tree, 2000.0), Some(200.0));
+        assert!(tree.move_glides(after(50)));
+        assert!(scroll(&tree) > 190.0);
+        assert!(!tree.move_glides(after(100)));
+        assert_eq!(throw(&mut tree, 2000.0), None);
+
+        // A click stops it, and so does the wheel, which goes on from there.
+        throw(&mut tree, -200.0);
+        tree.move_glides(after(100));
+        let before = scroll(&tree);
+        tree.catch(POINT);
+        assert!(!tree.move_glides(after(200)));
+        assert_eq!(scroll(&tree), before);
+        throw(&mut tree, -200.0);
+        tree.scroll(POINT, Vec2::new(0.0, 10.0), Some(start));
+        assert!(!tree.move_glides(start + QUICK));
+        assert_eq!(scroll(&tree), before + 10.0);
+
+        // The app can say that it stops at once.
+        let mut data = tree.views[&TAG].data.clone().unwrap();
+        data.scrolling.deceleration_rate = 0.0;
+        tree.apply(vec![MountOperation::Update {
+            tag: TAG,
+            view: data,
+        }]);
+        assert_eq!(throw(&mut tree, -200.0), None);
+    }
+
+    #[test]
+    fn throws_each_direction_where_it_can_go() {
+        let mut tree = scroll_view();
+        let mut data = view(0.0, 0.0, 100.0, 100.0);
+        data.scrolling.range = Offset { x: 200.0, y: 0.0 };
+        insert(&mut tree, 3, TAG, 0, data);
+        let thrown = tree.throw(POINT, Vec2::new(100.0, 200.0), Instant::now());
+        let velocities: Vec<_> = thrown
+            .iter()
+            .map(|throw| (throw.tag, throw.velocity))
+            .collect();
+        assert_eq!(
+            velocities,
+            [(3, Vec2::new(100.0, 0.0)), (TAG, Vec2::new(0.0, 200.0))]
+        );
     }
 
     #[test]

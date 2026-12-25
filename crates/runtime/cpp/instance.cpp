@@ -313,6 +313,10 @@ void Instance::scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const
   state_->fabric->scrollPhaseChanged(tag, phase, offset);
 }
 
+void Instance::scroll_let_go(int32_t tag, Offset offset, Offset velocity, Offset target) const {
+  state_->fabric->scrollLetGo(tag, offset, velocity, target);
+}
+
 void Instance::image_loading(int32_t tag) const {
   state_->fabric->imageLoading(tag);
 }

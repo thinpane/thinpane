@@ -295,12 +295,15 @@ impl Compositor {
         self.scroll(frame);
     }
 
-    pub fn swipe(&mut self, x: f64, y: f64) {
+    pub fn move_fingers(&mut self, x: f64, y: f64) {
         let frame = AxisFrame::new(self.time())
             .source(AxisSource::Finger)
             .value(Axis::Horizontal, x)
             .value(Axis::Vertical, y);
         self.scroll(frame);
+    }
+
+    pub fn lift_fingers(&mut self) {
         let end = AxisFrame::new(self.time())
             .source(AxisSource::Finger)
             .stop(Axis::Horizontal)

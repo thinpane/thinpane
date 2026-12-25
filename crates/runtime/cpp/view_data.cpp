@@ -312,7 +312,13 @@ bool facesAway(const react::Transform& transform) {
 }
 
 Scrolling toScrolling(const react::ShadowView& view) {
-  Scrolling scrolling{.enabled = false, .keeps_from = -1, .follows_within = -1};
+  Scrolling scrolling{
+      .enabled = false,
+      .keeps_from = -1,
+      .follows_within = -1,
+      // Fields can also scroll.
+      .deceleration_rate = react::BaseScrollViewProps::kDefaultDecelerationRate,
+  };
   if (!isScrollView(view)) {
     return scrolling;
   }
@@ -331,6 +337,7 @@ Scrolling toScrolling(const react::ShadowView& view) {
   scrolling.has_horizontal_bar = props.showsHorizontalScrollIndicator;
   scrolling.has_vertical_bar = props.showsVerticalScrollIndicator;
   scrolling.keeps_bars = props.persistentScrollbar;
+  scrolling.deceleration_rate = props.decelerationRate;
   scrolling.has_white_bars = props.indicatorStyle == react::ScrollViewIndicatorStyle::White;
   if (const auto& position = props.maintainVisibleContentPosition) {
     scrolling.keeps_from = position->minIndexForVisible;

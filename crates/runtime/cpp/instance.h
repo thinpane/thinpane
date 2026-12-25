@@ -57,6 +57,7 @@ class Instance {
   void text_input(int32_t tag, const TextInputEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const;
+  void scroll_let_go(int32_t tag, Offset offset, Offset velocity, Offset target) const;
   void image_loading(int32_t tag) const;
   void image_progressed(int32_t tag, uint64_t loaded, uint64_t total) const;
   void image_loaded(int32_t tag, uint32_t width, uint32_t height) const;

@@ -1041,6 +1041,7 @@ fn scrolls() {
     assert!(scrolling.enabled);
     assert!(scrolling.has_vertical_bar && !scrolling.has_horizontal_bar);
     assert!(scrolling.keeps_bars && scrolling.has_white_bars);
+    assert_eq!(scrolling.deceleration_rate, 0.99);
     let start = Offset { x: 0.0, y: 20.0 };
     assert!(
         matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset, animated: false }]
@@ -1054,8 +1055,9 @@ fn scrolls() {
 
     app.runtime
         .scroll_phase(tag, ScrollPhase::DragStart, offset);
-    app.runtime.scroll_phase(tag, ScrollPhase::DragEnd, offset);
-    app.log_until("let go at 50");
+    let velocity = Offset { x: 0.0, y: -2.5 };
+    app.runtime.scroll_let_go(tag, offset, velocity, start);
+    app.log_until("let go at 50 by -2.5 to 20");
     app.update_until(|tree| tree.commands.len() == 4);
     assert!(matches!(
         app.tree.commands[1..],
@@ -1070,6 +1072,9 @@ fn scrolls() {
         ]
     ));
 
+    app.runtime
+        .scroll_phase(tag, ScrollPhase::MomentumStart, offset);
+    app.log_until("goes on at 50");
     app.runtime
         .scroll_phase(tag, ScrollPhase::MomentumEnd, offset);
     app.log_until("stopped at 50");

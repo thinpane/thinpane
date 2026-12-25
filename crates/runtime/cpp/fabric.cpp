@@ -491,13 +491,23 @@ void Fabric::scrollPhaseChanged(react::Tag tag, ScrollPhase phase, const Offset&
   const auto event = toScrollEvent(view, offset);
   if (phase == ScrollPhase::DragStart) {
     scrollViewEmitter(view).onScrollBeginDrag(event);
-  } else if (phase == ScrollPhase::MomentumEnd) {
-    scrollViewEmitter(view).onMomentumScrollEnd(event);
+  } else if (phase == ScrollPhase::MomentumStart) {
+    scrollViewEmitter(view).onMomentumScrollBegin(event);
   } else {
-    react::ScrollEndDragEvent end(event);
-    end.targetContentOffset = event.contentOffset;
-    scrollViewEmitter(view).onScrollEndDrag(end);
+    scrollViewEmitter(view).onMomentumScrollEnd(event);
   }
+}
+
+void Fabric::scrollLetGo(
+    react::Tag tag, const Offset& offset, const Offset& velocity, const Offset& target) {
+  auto entry = views_.find(tag);
+  if (entry == views_.end() || !isScrollView(entry->second)) {
+    return;
+  }
+  react::ScrollEndDragEvent event(toScrollEvent(entry->second, offset));
+  event.velocity = {.x = velocity.x, .y = velocity.y};
+  event.targetContentOffset = {.x = target.x, .y = target.y};
+  scrollViewEmitter(entry->second).onScrollEndDrag(event);
 }
 
 const react::ShadowView* Fabric::findImage(react::Tag tag) const {

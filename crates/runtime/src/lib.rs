@@ -196,10 +196,16 @@ impl Runtime {
         self.instance.scrolled(tag, offset);
     }
 
-    /// Tells the app that the user starts or stops dragging the content of a
-    /// `ScrollView`.
+    /// Tells the app that the user starts to drag the content of a `ScrollView`, or that it
+    /// starts or stops moving by itself.
     pub fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset) {
         self.instance.scroll_phase(tag, phase, offset);
+    }
+
+    /// Tells the app that the user stops dragging the content of a `ScrollView`, which
+    /// goes on to a target at a velocity in logical pixels a millisecond.
+    pub fn scroll_let_go(&self, tag: i32, offset: Offset, velocity: Offset, target: Offset) {
+        self.instance.scroll_let_go(tag, offset, velocity, target);
     }
 
     /// Tells the app that an `Image` starts to load.

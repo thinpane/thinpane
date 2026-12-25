@@ -46,6 +46,7 @@ use crate::{
     input_method::InputMethod,
     menu::Menu,
     shortcuts::Shortcuts,
+    swipe::Swipe,
     text_size,
     tree::{Request, ViewTree},
 };
@@ -112,8 +113,8 @@ struct OpenWindow {
     shortcuts: Arc<Mutex<Shortcuts>>,
     /// The keys that are held after a shortcut, which nothing else hears of.
     shortcut_keys: HashSet<PhysicalKey>,
-    /// The view that fingers on a touchpad are scrolling.
-    dragged: Option<i32>,
+    /// While fingers on a touchpad scroll.
+    swipe: Option<Swipe>,
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     title: String,
@@ -167,7 +168,7 @@ impl Host<'_> {
             pointer: Pointer::default(),
             shortcuts,
             shortcut_keys: HashSet::new(),
-            dragged: None,
+            swipe: None,
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
@@ -218,7 +219,7 @@ impl Host<'_> {
             pointer: pointer.for_new_app(),
             shortcuts,
             shortcut_keys,
-            dragged: None,
+            swipe: None,
             renderer,
             accessibility,
             title,
@@ -431,27 +432,62 @@ impl OpenWindow {
                 (Vec2::new(delta.x, delta.y), true)
             }
         };
+        let now = Instant::now();
         // A finger moves it directly, but a wheel jumps.
-        let start = (!is_drag).then(Instant::now);
+        let start = (!is_drag).then_some(now);
         // It says how the content moves, which is the other way.
         if let Some(tag) = self
             .pointer
             .position()
             .and_then(|position| self.tree.scroll(position, -delta, start))
         {
-            if is_drag && self.dragged.is_none() {
-                self.dragged = Some(tag);
+            if is_drag && self.swipe.is_none() {
+                self.swipe = Some(Swipe::new(tag));
+                // It may have stopped something.
+                self.report_scrolling();
                 self.report_scroll_phase(tag, ScrollPhase::DragStart);
             }
             // What's under a mouse that selects is another text now.
             self.drag_text();
             self.window.request_redraw();
         }
+        if is_drag && let Some(swipe) = &mut self.swipe {
+            swipe.move_by(-delta, now);
+        }
         if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled)
-            && let Some(tag) = self.dragged.take()
+            && let Some(swipe) = self.swipe.take()
         {
-            self.report_scrolling();
-            self.report_scroll_phase(tag, ScrollPhase::DragEnd);
+            self.end_swipe(swipe, now);
+        }
+    }
+
+    fn end_swipe(&mut self, swipe: Swipe, now: Instant) {
+        let tag = swipe.tag;
+        let velocity = swipe.velocity(now);
+        // macOS goes on sending movements by itself.
+        let thrown = match self.pointer.position() {
+            Some(position) if cfg!(not(target_os = "macos")) && velocity != Vec2::ZERO => {
+                self.tree.throw(position, velocity, now)
+            }
+            _ => Vec::new(),
+        };
+        self.report_scrolling();
+        if let Some(scroll) = self.tree.scroll_offset(tag) {
+            let (velocity, target) = thrown
+                .iter()
+                .find(|throw| throw.tag == tag)
+                .map_or((Vec2::ZERO, scroll), |throw| (throw.velocity, throw.target));
+            // React Native has it in milliseconds.
+            self.runtime.scroll_let_go(
+                tag,
+                offset(scroll),
+                offset(velocity / 1000.0),
+                offset(target),
+            );
+        }
+        for throw in &thrown {
+            self.report_scroll_phase(throw.tag, ScrollPhase::MomentumStart);
+            self.window.request_redraw();
         }
     }
 
@@ -698,6 +734,11 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 });
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if state == ElementState::Pressed
+                    && let Some(position) = open.pointer.position()
+                {
+                    open.tree.catch(position);
+                }
                 // JavaScript looks up where the pressed view is.
                 open.report_scrolling();
                 match state {

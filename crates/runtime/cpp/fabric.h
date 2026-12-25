@@ -70,6 +70,11 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
   void imageFailed(facebook::react::Tag tag, const std::string& reason, uint16_t status);
   void scrollPhaseChanged(facebook::react::Tag tag, ScrollPhase phase, const Offset& offset);
+  void scrollLetGo(
+      facebook::react::Tag tag,
+      const Offset& offset,
+      const Offset& velocity,
+      const Offset& target);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();

@@ -453,7 +453,18 @@ impl App {
     /// Scrolls by a distance down and to the right, with two fingers on a
     /// touchpad.
     pub fn swipe(&mut self, x: f64, y: f64) {
-        self.compositor.swipe(x, y);
+        self.move_fingers(x, y);
+        self.lift_fingers();
+    }
+
+    /// Part of a longer [`Self::swipe`].
+    pub fn move_fingers(&mut self, x: f64, y: f64) {
+        self.compositor.move_fingers(x, y);
+    }
+
+    /// Ends a swipe. It throws the content if the fingers were moving.
+    pub fn lift_fingers(&mut self) {
+        self.compositor.lift_fingers();
     }
 
     /// How many windows the app has opened so far.

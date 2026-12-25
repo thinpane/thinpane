@@ -222,6 +222,8 @@ pub mod ffi {
         keeps_bars: bool,
         /// They're black otherwise.
         has_white_bars: bool,
+        /// How much of its speed is left after each millisecond, once it's let go.
+        deceleration_rate: f32,
     }
 
     /// Changes what a view looks like, as the CSS filter of the same name.
@@ -587,12 +589,12 @@ pub mod ffi {
         number: i32,
     }
 
-    /// When the user moves the content of a `ScrollView` directly, or it stops moving by
-    /// itself.
+    /// When the user starts to move the content of a `ScrollView` directly, or it starts or
+    /// stops moving by itself.
     #[derive(Debug, Clone, Copy)]
     enum ScrollPhase {
         DragStart,
-        DragEnd,
+        MomentumStart,
         MomentumEnd,
     }
 
@@ -1065,6 +1067,7 @@ pub mod ffi {
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);
+        fn scroll_let_go(&self, tag: i32, offset: Offset, velocity: Offset, target: Offset);
         fn image_loading(&self, tag: i32);
         fn image_progressed(&self, tag: i32, loaded: u64, total: u64);
         fn image_loaded(&self, tag: i32, width: u32, height: u32);
