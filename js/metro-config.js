@@ -24,6 +24,7 @@ const overrides = {
     OVERRIDES,
     'ActivityIndicator.js',
   ),
+  'Libraries/Components/Button.js': path.join(OVERRIDES, 'Button.js'),
   'Libraries/Components/ScrollView/ScrollViewNativeComponent.js': path.join(
     OVERRIDES,
     'ScrollViewNativeComponent.js',

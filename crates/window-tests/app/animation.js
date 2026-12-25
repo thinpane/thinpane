@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   AppRegistry,
+  Button,
   Pressable,
   ScrollView,
   Switch,
@@ -135,6 +136,36 @@ function Switches() {
   );
 }
 
+function Buttons() {
+  return (
+    <OnBoth>
+      <Button title="Save" />
+      <Button title="Delete" color="#c01c28" />
+      <Button title="Save" disabled />
+      <Button title="A title that is too long for a single line" />
+      <View style={{flexDirection: 'row', gap: 10}}>
+        <Button title="No" />
+        <Button title="Yes" />
+      </View>
+    </OnBoth>
+  );
+}
+
+// The second and the third are disabled, each in its own way.
+function UsedButtons() {
+  const [heard, setHeard] = useState([]);
+  const hear = what => () => setHeard(heard => [...heard, what]);
+  return (
+    <View>
+      <Button title="Save" onPress={hear('save')} />
+      <Button title="Print" onPress={hear('print')} disabled />
+      <Button title="Send" onPress={hear('send')} aria-disabled />
+      <Button title="x" aria-label="Close" onPress={hear('close')} />
+      <Text>{heard.join(' ')}</Text>
+    </View>
+  );
+}
+
 // The second switch stays as it is, and the third is disabled.
 function UsedSwitches() {
   const [isOn, setIsOn] = useState(false);
@@ -198,6 +229,8 @@ function IndicatorBelow() {
   );
 }
 
+AppRegistry.registerComponent('Buttons', () => Buttons);
+AppRegistry.registerComponent('UsedButtons', () => UsedButtons);
 AppRegistry.registerComponent('Switches', () => Switches);
 AppRegistry.registerComponent('UsedSwitches', () => UsedSwitches);
 AppRegistry.registerComponent('StoppedIndicators', () => StoppedIndicators);

@@ -560,6 +560,32 @@ fn tells_screen_readers_only_of_the_modal() {
 }
 
 #[test]
+fn buttons_do_what_the_user_wants() {
+    let (mut desktop, mut app) = Desktop::open("UsedButtons", true);
+    let reader = desktop.wait(&mut app);
+    let shown = r#"window "UsedButtons" focused
+  button "Save"
+  button "Print" disabled
+  button "Send" disabled
+  button "Close"
+  text ""
+"#;
+    reader.wait_for(&mut app, shown);
+    // The keyboard skips those that are disabled.
+    app.press_key(&[], Key::Tab);
+    app.press_key(&[], Key::Enter);
+    reader.wait_for_line(&mut app, "text \"save\"");
+    app.press_key(&[], Key::Tab);
+    reader.wait_for_line(&mut app, "button \"Close\" focused");
+    app.press_key(&[], Key::Space);
+    reader.wait_for_line(&mut app, "text \"save close\"");
+    for y in [50, 85, 10] {
+        app.click(100, y);
+    }
+    reader.wait_for_line(&mut app, "text \"save close save\"");
+}
+
+#[test]
 fn switches_do_what_the_user_wants() {
     const NOTHING: &[Key] = &[];
     let (mut desktop, mut app) = Desktop::open("UsedSwitches", true);

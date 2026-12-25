@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useEffect, useRef, useSyncExternalStore} from 'react';
 import {
   Modal,
   Pressable,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import {closeAlert, currentAlert, subscribe} from './Alert';
+import {ACCENT, FilledButton} from './Button';
 
 /** Shows the alerts, one at a time. */
 export default function AlertDialogs() {
@@ -126,7 +127,6 @@ function AlertDialog({alert}) {
 }
 
 function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
-  const [isHovered, setIsHovered] = useState(false);
   const ref = useRef(null);
   // For Enter.
   useEffect(() => {
@@ -135,30 +135,16 @@ function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
     }
   }, [hasFocus]);
   const isDestructive = button.style === 'destructive';
-  const color = isMain ? '#ffffff' : isDestructive ? colors.destructive : colors.text;
-  const backgroundColor = isMain ? (isDestructive ? DESTRUCTIVE : ACCENT) : colors.button;
   return (
-    <Pressable
+    <FilledButton
       ref={ref}
-      role="button"
+      title={button.text || 'OK'}
+      color={isMain ? (isDestructive ? DESTRUCTIVE : ACCENT) : colors.button}
+      textColor={isMain ? '#ffffff' : isDestructive ? colors.destructive : colors.text}
+      shade={colors.shade}
       onPress={onPress}
-      onHoverIn={() => setIsHovered(true)}
-      onHoverOut={() => setIsHovered(false)}
-      style={[styles.button, isInRow && styles.buttonInRow, {backgroundColor}]}>
-      {({pressed}) => (
-        <>
-          {(pressed || isHovered) && (
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                {backgroundColor: colors.shade, opacity: pressed ? 0.2 : 0.08},
-              ]}
-            />
-          )}
-          <Text style={[styles.buttonText, {color}]}>{button.text || 'OK'}</Text>
-        </>
-      )}
-    </Pressable>
+      style={isInRow && styles.buttonInRow}
+    />
   );
 }
 
@@ -179,7 +165,6 @@ function mainButton(buttons) {
   );
 }
 
-const ACCENT = '#1c71d8';
 const DESTRUCTIVE = '#c01c28';
 
 const light = {
@@ -226,14 +211,5 @@ const styles = StyleSheet.create({
   field: {paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, fontSize: 14},
   row: {flexDirection: 'row', gap: 10, marginTop: 6},
   column: {gap: 8, marginTop: 6},
-  button: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
   buttonInRow: {flex: 1},
-  buttonText: {fontSize: 14, fontWeight: 'bold', textAlign: 'center'},
 });

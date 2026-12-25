@@ -99,12 +99,35 @@ fn indicators_turn_until_stopped() {
 }
 
 #[test]
-fn draws_switches_and_indicators() {
-    for (name, height) in [("Switches", 112), ("StoppedIndicators", 156)] {
+fn draws_controls() {
+    for (name, height) in [
+        ("Buttons", 286),
+        ("Switches", 112),
+        ("StoppedIndicators", 156),
+    ] {
         let mut app = open(name, 240, height);
         let picture = app.wait_for(|picture| picture.pixel(239, 0) == [32, 32, 32]);
         assert_picture(name, &picture);
     }
+}
+
+#[test]
+fn buttons_react_to_the_mouse() {
+    let mut app = open("UsedButtons", 200, 200);
+    let color = app
+        .wait_for(|picture| picture.pixel(20, 10) != WHITE)
+        .pixel(20, 10);
+    let is_darker = |one: [u8; 3], other: [u8; 3]| one[2] < other[2];
+    app.move_mouse(20, 10);
+    let hovered = app
+        .wait_for(|picture| is_darker(picture.pixel(20, 10), color))
+        .pixel(20, 10);
+    app.press();
+    app.wait_for(|picture| is_darker(picture.pixel(20, 10), hovered));
+    app.release();
+    app.wait_for(|picture| picture.pixel(20, 10) == hovered);
+    app.move_mouse(20, 190);
+    app.wait_for(|picture| picture.pixel(20, 10) == color);
 }
 
 #[test]
