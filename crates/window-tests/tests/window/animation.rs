@@ -43,6 +43,7 @@ fn animates_all_kinds_of_styles() {
     assert_eq!(picture.pixel(110, 60), GREEN);
     assert_eq!(picture.pixel(150, 49), BLUE);
     assert_eq!(picture.pixel(150, 51), WHITE);
+    assert_eq!(picture.pixel(170, 40), RED);
 
     // Then there's nothing left to do.
     app.measure(Duration::from_millis(200), 60, |_| {});

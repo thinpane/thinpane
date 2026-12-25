@@ -69,6 +69,13 @@ function Animations() {
       {box({backgroundColor: '#00ff00', transform: [{translateY: Animated.multiply(jump, 50)}]})}
       {box({backgroundColor: done ? '#000000' : '#808080'})}
       {box({backgroundColor: '#0000ff', height: fromJavaScript})}
+      {box({
+        backgroundColor: '#0000ff',
+        shadowColor: '#ff0000',
+        shadowOffset: {width: 0, height: 30},
+        shadowOpacity: to(0, 1),
+        shadowRadius: 0,
+      })}
     </View>
   );
 }

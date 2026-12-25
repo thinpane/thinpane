@@ -418,6 +418,39 @@ Filter toFilter(const react::FilterFunction& function) {
   return filter;
 }
 
+// The shadow of the `shadow*` styles. As on iOS, it's the box's if that has a solid
+// background, and otherwise follows everything in the view.
+void addShadow(
+    const react::ViewProps& props,
+    rust::Vec<BoxShadow>& shadows,
+    rust::Vec<Filter>& filters) {
+  if (props.shadowOpacity <= 0) {
+    return;
+  }
+  const auto shadowColor = toDefaultBlack(props.shadowColor);
+  const auto alpha = std::round((shadowColor >> 24) * std::min(props.shadowOpacity, 1.0f));
+  const auto color = (static_cast<uint32_t>(alpha) << 24) | (shadowColor & 0xffffff);
+  const auto& offset = props.shadowOffset;
+  if (static_cast<uint32_t>(*props.backgroundColor) >> 24 == 0xff) {
+    shadows.push_back(BoxShadow{
+        .x = offset.width,
+        .y = offset.height,
+        // The radius is a standard deviation, which is half of what CSS calls blur.
+        .blur = props.shadowRadius * 2,
+        .spread = 0,
+        .color = color,
+        .inset = false,
+    });
+  } else {
+    filters.push_back(Filter{
+        .kind = FilterKind::DropShadow,
+        .amount = props.shadowRadius,
+        .offset = {.x = offset.width, .y = offset.height},
+        .color = color,
+    });
+  }
+}
+
 ResizeMode toResizeMode(react::ImageResizeMode mode) {
   switch (mode) {
     case react::ImageResizeMode::Cover:
@@ -506,6 +539,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   for (const auto& function : props.filter) {
     filters.push_back(toFilter(function));
   }
+  addShadow(props, shadows, filters);
   // Drawing is flat, so the parts of the matrix about depth aren't used.
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
   const auto& matrix = transform.matrix;

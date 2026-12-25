@@ -33,6 +33,15 @@ fn shadows() {
 }
 
 #[test]
+fn old_shadows() {
+    // The image is loaded once it's not the window's color.
+    assert_screenshot_when("OldShadows", 640, 280, |picture, scale| {
+        let to_pixel = |position: f64| (position * scale) as u32;
+        picture.pixel(to_pixel(320.0), to_pixel(200.0)) != [255; 3]
+    });
+}
+
+#[test]
 fn gradients() {
     assert_screenshot("Gradients", 740, 320);
 }

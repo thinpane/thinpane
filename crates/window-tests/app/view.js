@@ -5,6 +5,7 @@ import {
   FlatList,
   Image,
   ImageBackground,
+  Text,
   useAnimatedValue,
   View,
 } from 'react-native';
@@ -222,6 +223,38 @@ function Shadows() {
   );
 }
 
+// The `shadow*` styles. The first row has solid backgrounds, and shadows the shape of
+// the box. The second has a transparent one, text, an image and a view with another in
+// it, which shadows follow. The last has none.
+function OldShadows() {
+  const shadow = {
+    shadowColor: '#0000ff',
+    shadowOffset: {width: 8, height: 8},
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  };
+  const soft = {shadowOffset: {width: 0, height: 4}, shadowOpacity: 0.5, shadowRadius: 8};
+  const cell = (style, children) => <View style={[styles.cell, style]}>{children}</View>;
+  const empty = {backgroundColor: undefined};
+  return (
+    <View style={[styles.window, styles.grid, {gap: 40, padding: 40}]}>
+      {cell(shadow)}
+      {cell({...soft, borderRadius: 20})}
+      {cell({...shadow, shadowColor: '#0000ff80', shadowOpacity: 0.5})}
+      {cell({...shadow, boxShadow: '-8px -8px #ff0000'})}
+      {cell({shadowOpacity: 1})}
+      {cell({...shadow, backgroundColor: '#ffff0080'})}
+      {cell([shadow, empty], <Text style={{fontSize: 30}}>Text</Text>)}
+      <Image source={FADED} style={[{width: 80, height: 80}, shadow]} />
+      {cell(
+        [soft, empty],
+        <View style={{width: 40, height: 40, borderRadius: 20, backgroundColor: '#ff0000'}} />,
+      )}
+      {cell({...shadow, shadowOpacity: 0})}
+    </View>
+  );
+}
+
 function Gradients() {
   const cell = (backgroundImage, style) => (
     <View style={[styles.cell, {width: 100, backgroundImage}, style]} />
@@ -377,6 +410,7 @@ AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);
 AppRegistry.registerComponent('Outlines', () => Outlines);
 AppRegistry.registerComponent('Shadows', () => Shadows);
+AppRegistry.registerComponent('OldShadows', () => OldShadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Filters', () => Filters);
 AppRegistry.registerComponent('Blending', () => Blending);
