@@ -119,3 +119,28 @@ fn slides() {
         assert!(pictures.iter().any(is_between));
     }
 }
+
+#[test]
+fn alerts() {
+    for (index, name) in [
+        (1, "Alert"),
+        (2, "DarkAlert"),
+        (3, "Prompt"),
+        (6, "LongAlert"),
+    ] {
+        let mut app = open("Alerts", 400, 260);
+        // Its button and the next are different.
+        let y = index * 20 + 10;
+        app.wait_for(|picture| picture.pixel(5, y) != picture.pixel(5, y + 20));
+        app.click(5, y);
+        let mut last = None;
+        // It fades in.
+        app.watch(
+            Duration::from_millis(600),
+            60,
+            |_| {},
+            |picture| last = Some(picture.clone()),
+        );
+        assert_picture(name, &last.unwrap());
+    }
+}

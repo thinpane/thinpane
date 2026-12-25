@@ -3,6 +3,7 @@
 import {Component, useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
   Appearance,
   AppRegistry,
@@ -1800,6 +1801,49 @@ function ToldModal() {
   );
 }
 
+// Has a button for each alert, 20 high, and below what was done with the last one.
+function Alerts() {
+  const [last, setLast] = useState('Nothing');
+  const button = (text, more) => ({text, onPress: value => setLast(value ?? text), ...more});
+  const alerts = [
+    () => Alert.alert('Saved'),
+    () =>
+      Alert.alert('Delete this chat?', 'Its 24 messages can\'t be brought back.', [
+        button('Cancel', {style: 'cancel'}),
+        button('Delete', {style: 'destructive'}),
+      ]),
+    () =>
+      Alert.alert(
+        'Save the changes?',
+        null,
+        [button('Save'), button('Keep both'), button('Discard', {style: 'destructive'})],
+        {cancelable: true, onDismiss: () => setLast('Dismissed'), userInterfaceStyle: 'dark'},
+      ),
+    () => Alert.prompt('New folder', 'What should it be called?', setLast, 'plain-text', 'Work'),
+    () => Alert.prompt('Sign in', null, value => setLast(`${value.login}, ${value.password}`), 'login-password'),
+    () => {
+      Alert.alert('First', null, [button('One')]);
+      Alert.alert('Second', null, [button('Two')]);
+    },
+    () => Alert.alert('Terms', 'All of this is important. '.repeat(60), [button('Agree')]),
+  ];
+  return (
+    <View>
+      {alerts.map((open, index) => (
+        <Pressable
+          key={index}
+          role="button"
+          aria-label={`Alert ${index}`}
+          onPress={open}
+          style={{height: 20, backgroundColor: index % 2 ? '#dddddd' : '#ffffff'}}
+        />
+      ))}
+      <Text>{last}</Text>
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Alerts', () => Alerts);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);
 AppRegistry.registerComponent('SlidingModal', () => () => <MovingModal animationType="slide" />);

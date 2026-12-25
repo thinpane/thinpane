@@ -451,6 +451,7 @@ const STATES: [(usize, &str); 10] = [
 
 fn role_name(role: u32) -> &'static str {
     match role {
+        2 => "alert",
         7 => "checkbox",
         16 => "dialog",
         23 => "window",
@@ -554,6 +555,97 @@ fn tells_screen_readers_only_of_the_modal() {
     text "In front"
 "#,
     );
+}
+
+#[test]
+fn alerts_do_what_the_user_picks() {
+    const NOTHING: &[Key] = &[];
+    let (mut desktop, mut app) = Desktop::open("Alerts", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "text \"Nothing\"");
+    let open = |app: &mut App, alert: i32, shown: &str| {
+        reader.act(&format!("Alert {alert}"), Act::Press).unwrap();
+        reader.wait_for(
+            app,
+            &format!("window \"Alerts\"\n  dialog \"\" modal\n{shown}"),
+        );
+    };
+    let is_last = |app: &mut App, last: &str| {
+        reader.wait_for_line(app, &format!("text \"{last}\""));
+    };
+
+    let shown = r#"    alert "Delete this chat?"
+      text "Delete this chat?"
+      group ""
+        text "Its 24 messages can't be brought back."
+      button "Cancel" focused
+      button "Delete"
+"#;
+    // Enter doesn't delete anything on its own.
+    open(&mut app, 1, shown);
+    app.press_key(NOTHING, Key::Enter);
+    is_last(&mut app, "Cancel");
+    open(&mut app, 1, shown);
+    app.press_key(NOTHING, Key::Tab);
+    reader.wait_for_line(&mut app, "button \"Delete\" focused");
+    app.press_key(NOTHING, Key::Enter);
+    is_last(&mut app, "Delete");
+    open(&mut app, 1, shown);
+    app.press_key(NOTHING, Key::Escape);
+    is_last(&mut app, "Cancel");
+
+    let shown = r#"    alert "Save the changes?"
+      text "Save the changes?"
+      button "Save" focused
+      button "Keep both"
+      button "Discard"
+"#;
+    open(&mut app, 2, shown);
+    // Next to it.
+    app.click(5, 490);
+    is_last(&mut app, "Dismissed");
+    open(&mut app, 2, shown);
+    reader.act("Keep both", Act::Press).unwrap();
+    is_last(&mut app, "Keep both");
+
+    let shown = r#"    alert "New folder"
+      text "New folder"
+      group ""
+        text "What should it be called?"
+      field "New folder" focused
+      button "Cancel"
+      button "OK"
+"#;
+    open(&mut app, 3, shown);
+    app.press_key(NOTHING, Key::A);
+    app.press_key(NOTHING, Key::Enter);
+    is_last(&mut app, "Worka");
+
+    let shown = r#"    alert "Sign in"
+      text "Sign in"
+      field "Login" focused
+      password "Password"
+      button "Cancel"
+      button "OK"
+"#;
+    open(&mut app, 4, shown);
+    app.press_key(NOTHING, Key::A);
+    app.press_key(NOTHING, Key::Enter);
+    reader.wait_for_line(&mut app, "password \"Password\" focused");
+    app.press_key(NOTHING, Key::B);
+    app.press_key(NOTHING, Key::Enter);
+    is_last(&mut app, "a, b");
+
+    // The second waits for the first.
+    open(
+        &mut app,
+        5,
+        "    alert \"First\"\n      text \"First\"\n      button \"One\" focused\n",
+    );
+    app.press_key(NOTHING, Key::Escape);
+    reader.wait_for_line(&mut app, "button \"Two\" focused");
+    app.press_key(NOTHING, Key::Escape);
+    is_last(&mut app, "Two");
 }
 
 #[test]

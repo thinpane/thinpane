@@ -1140,7 +1140,6 @@ fn has_all_of_react_native() {
     };
     let expected = [
         "<InputAccessoryView> is only supported on iOS.",
-        "Alerts aren't supported yet, so this one isn't shown: Title",
         "Running \"Everything\"",
         &component("ActivityIndicatorView"),
         &component("AndroidDrawerLayout"),

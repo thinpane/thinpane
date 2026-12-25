@@ -30,6 +30,7 @@ const overrides = {
     OVERRIDES,
     'PlatformBaseViewConfig.js',
   ),
+  'Libraries/ReactNative/renderApplication.js': path.join(OVERRIDES, 'renderApplication.js'),
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
   [`${SPECS}/NativeExceptionsManager.js`]: path.join(OVERRIDES, 'Unused.js'),
@@ -73,7 +74,9 @@ function getThinpaneConfig(projectRoot) {
           inReactNative ? 'android' : platform,
         );
         const replacement = replacements.get(resolved.filePath);
-        return replacement ? {type: 'sourceFile', filePath: replacement} : resolved;
+        // Some use the one they replace.
+        const isNeeded = replacement && replacement !== context.originModulePath;
+        return isNeeded ? {type: 'sourceFile', filePath: replacement} : resolved;
       },
     },
   });
