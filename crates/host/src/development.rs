@@ -8,12 +8,15 @@ use std::{
 };
 
 use network::{Client, Event, Request, Sending};
-use runtime::StackFrame;
+use runtime::{Debugger, DebuggerEvent, StackFrame};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use winit::event_loop::EventLoopProxy;
 
-use crate::delegate::{Wake, describe, for_terminal, without_colors};
+use crate::{
+    App,
+    delegate::{Wake, describe, for_terminal, without_colors},
+};
 
 /// How long JavaScript can wait for Metro after an error. It mostly takes
 /// milliseconds.
@@ -101,6 +104,26 @@ impl DevServer {
         if self.is_edited {
             self.load();
         }
+    }
+
+    /// Lets React Native DevTools debug the app, which `js/start.js` opens.
+    pub fn debugger(&self, app: &App) -> Debugger {
+        let mut url = self
+            .url
+            .join("/inspector/device")
+            .expect("it's a valid path");
+        url.set_scheme("ws").expect("it was `http`");
+        url.query_pairs_mut()
+            .append_pair("device", app.id)
+            .append_pair("name", app.title)
+            .append_pair("app", app.id);
+        let proxy = self.proxy.clone();
+        Debugger::new(&url, app.id, app.title, move |event| {
+            let _ = proxy.send_event(match event {
+                DebuggerEvent::Paused(is_paused) => Wake::Paused(is_paused),
+                DebuggerEvent::Reload => Wake::Reload,
+            });
+        })
     }
 
     pub fn sources(&self) -> Sources {

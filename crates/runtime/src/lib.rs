@@ -2,6 +2,7 @@
 
 mod blobs;
 mod bridge;
+mod debugger;
 mod delegate;
 mod form;
 mod promises;
@@ -13,7 +14,7 @@ mod transaction;
 use std::sync::Arc;
 
 use ::text::FontFile;
-use cxx::UniquePtr;
+use cxx::{SharedPtr, UniquePtr};
 use network::Client;
 use url::Url;
 
@@ -24,6 +25,7 @@ use sockets::Sockets;
 use transaction::Transaction;
 
 pub use blobs::Blobs;
+pub use debugger::{Debugger, DebuggerEvent};
 pub use delegate::{
     ClipboardRequest, Delegate, ImageRequest, LinkRequest, LogLevel, WindowRequest,
 };
@@ -57,6 +59,7 @@ impl Runtime {
         fonts: &[FontFile],
         metrics: WindowMetrics,
         preferences: Preferences,
+        debugger: Option<&Debugger>,
     ) -> Self {
         let blobs = Blobs::default();
         let text = TextContext::new(fonts);
@@ -68,6 +71,7 @@ impl Runtime {
             Box::new(text.clone()),
             &metrics,
             &preferences,
+            debugger.map_or_else(SharedPtr::null, |debugger| debugger.0.clone()),
         );
         Self {
             instance,

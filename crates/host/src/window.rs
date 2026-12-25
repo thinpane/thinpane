@@ -16,7 +16,7 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, ImageRequest, Modifiers, Offset, Preferences, Runtime,
+    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Modifiers, Offset, Preferences, Runtime,
     ScrollPhase, WindowMetrics, WindowRequest, WindowState,
 };
 use text::FontFile;
@@ -50,6 +50,7 @@ use crate::{
     input::Pointer,
     input_method::InputMethod,
     menu::Menu,
+    paused::Paused,
     problem,
     shortcuts::Shortcuts,
     swipe::Swipe,
@@ -82,12 +83,18 @@ pub fn run(
         server.load();
         server
     });
+    // Release builds leave out what it needs.
+    let debugger = server
+        .as_ref()
+        .filter(|_| cfg!(debug_assertions))
+        .map(|server| server.debugger(app));
     event_loop.run_app(&mut Host {
         app,
         fonts,
         script,
         url,
         server,
+        debugger,
         proxy,
         preferences,
         font_scale: font_scale(),
@@ -103,6 +110,8 @@ struct Host<'a> {
     url: &'a Url,
     /// In development mode.
     server: Option<DevServer>,
+    /// In development mode, and only in debug builds.
+    debugger: Option<Debugger>,
     proxy: EventLoopProxy<Wake>,
     preferences: Preferences,
     /// How much larger than usual the user wants text.
@@ -117,6 +126,8 @@ struct OpenWindow {
     failure: Arc<OnceLock<String>>,
     /// Why there's no app, which the window shows then.
     problem: Option<String>,
+    /// While JavaScript is stopped at a breakpoint.
+    paused: Option<Paused>,
     metrics: WindowMetrics,
     tree: ViewTree,
     images: ImageLoader,
@@ -192,6 +203,7 @@ impl Host<'_> {
             runtime: app.runtime,
             failure: app.failure,
             problem: None,
+            paused: None,
             metrics,
             tree: self.tree(),
             images: app.images,
@@ -247,6 +259,7 @@ impl Host<'_> {
             runtime: app.runtime,
             failure: app.failure,
             problem: None,
+            paused: None,
             metrics,
             tree: self.tree(),
             images: app.images,
@@ -300,6 +313,7 @@ impl Host<'_> {
             self.fonts,
             metrics,
             self.preferences,
+            self.debugger.as_ref(),
         );
         if let Some(script) = script {
             runtime.load_script(script, self.url.as_str());
@@ -447,7 +461,14 @@ impl OpenWindow {
         // While the window is hidden, one that waits to be shown stops the next.
         if is_compared && !is_moving && !self.is_occluded {
             let mut scene = Scene::default();
-            draw_window(&self.tree, self.menu.as_ref(), &mut scene, size, scale);
+            draw_window(
+                &self.tree,
+                self.menu.as_ref(),
+                self.paused.as_ref(),
+                &mut scene,
+                size,
+                scale,
+            );
             if self.frames.is_shown(scene) {
                 self.frames.leave_out(Instant::now(), self.frame_interval());
                 return;
@@ -456,8 +477,9 @@ impl OpenWindow {
             self.frames.forget();
         }
         self.window.pre_present_notify();
+        let (tree, menu, paused) = (&self.tree, self.menu.as_ref(), self.paused.as_ref());
         self.renderer
-            .render(|scene| draw_window(&self.tree, self.menu.as_ref(), scene, size, scale));
+            .render(|scene| draw_window(tree, menu, paused, scene, size, scale));
         if is_moving {
             self.window.request_redraw();
         }
@@ -636,6 +658,7 @@ impl OpenWindow {
 fn draw_window(
     tree: &ViewTree,
     menu: Option<&Menu>,
+    paused: Option<&Paused>,
     scene: &mut impl PaintScene,
     size: Size,
     scale: f64,
@@ -644,6 +667,9 @@ fn draw_window(
     tree.draw(scene, size, transform);
     if let Some(menu) = menu {
         menu.draw(scene, transform);
+    }
+    if let Some(paused) = paused {
+        paused.draw(scene, size, transform);
     }
 }
 
@@ -706,6 +732,12 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 if let Some(problem) = open.failure.get().cloned() {
                     self.show_problem(event_loop, problem);
                 }
+            }
+            (Wake::Paused(is_paused), Some(open)) => {
+                let text = open.runtime.text();
+                let scale = open.window.scale_factor();
+                open.paused = is_paused.then(|| Paused::new(text, self.font_scale, scale));
+                open.window.request_redraw();
             }
             (Wake::Errors, Some(open)) => {
                 // Those are the last app's then.
@@ -860,6 +892,14 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     alt: state.alt_key(),
                     meta: state.super_key(),
                 });
+            }
+            // The app can't hear of it now.
+            WindowEvent::MouseInput { state, .. } if open.paused.is_some() => {
+                if state == ElementState::Pressed
+                    && let Some(debugger) = &self.debugger
+                {
+                    debugger.resume();
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if state == ElementState::Pressed

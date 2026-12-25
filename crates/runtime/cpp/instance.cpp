@@ -5,9 +5,8 @@
 #include <string>
 
 #include <cxxreact/JSBigString.h>
+#include <hermes/inspector-modern/chrome/HermesRuntimeTargetDelegate.h>
 #include <hermes/hermes.h>
-#include <react/featureflags/ReactNativeFeatureFlags.h>
-#include <react/featureflags/ReactNativeFeatureFlagsOverridesOSSStable.h>
 #include <react/renderer/componentregistry/native/NativeComponentRegistryBinding.h>
 #include <react/runtime/JSRuntimeBindings.h>
 #include <react/runtime/JSRuntimeFactory.h>
@@ -15,8 +14,10 @@
 #include <react/runtime/TimerManager.h>
 
 #include "animation_frames.h"
+#include "debugger.h"
 #include "environment.h"
 #include "fabric.h"
+#include "feature_flags.h"
 #include "js_strings.h"
 #include "js_thread.h"
 #include "native_modules.h"
@@ -29,6 +30,8 @@ namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
 struct Instance::State {
+  // If the app can be debugged.
+  std::shared_ptr<Debugger> debugger;
   std::shared_ptr<rust::Box<Events>> events;
   std::shared_ptr<JsThread> thread;
   // Belongs to the one below.
@@ -44,40 +47,34 @@ struct Instance::State {
 
 namespace {
 
-// What React Native turns on in its releases, and:
-class FeatureFlags final : public react::ReactNativeFeatureFlagsOverridesOSSStable {
- public:
-  // Report errors from C++ always, without a native module for JavaScript to
-  // report them through.
-  bool useAlwaysAvailableJSErrorHandling() override {
-    return true;
-  }
-
-  // Without it, hovering works through events for react-native-windows.
-  bool shouldPressibilityUseW3CPointerEventsForHover() override {
-    return true;
-  }
-
-  // For `focus()` and `blur()` on views.
-  bool enableImperativeFocus() override {
-    return true;
-  }
-};
-
-// The flags belong to the process and can be set only once.
-void setFeatureFlags() {
-  static const bool done = [] {
-    react::ReactNativeFeatureFlags::override(std::make_unique<FeatureFlags>());
-    return true;
-  }();
-  (void)done;
-}
-
 std::unique_ptr<facebook::hermes::HermesRuntime> makeHermes() {
   // React Native's scheduler expects the engine to run promise callbacks itself.
   return facebook::hermes::makeHermesRuntime(
       hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
 }
+
+// The same as `JSIRuntimeHolder`, but its JavaScript can be debugged.
+class HermesHolder final : public react::JSRuntime {
+ public:
+  explicit HermesHolder(std::unique_ptr<facebook::hermes::HermesRuntime> hermes)
+      : hermes_(std::move(hermes)), target_(hermes_, *hermes_) {}
+
+  jsi::Runtime& getRuntime() noexcept override {
+    return *hermes_;
+  }
+
+  react::jsinspector_modern::RuntimeTargetDelegate& getRuntimeTargetDelegate() override {
+    return target_;
+  }
+
+  void unstable_initializeOnJsThread() override {
+    hermes_->registerForProfiling();
+  }
+
+ private:
+  std::shared_ptr<facebook::hermes::HermesRuntime> hermes_;
+  react::jsinspector_modern::HermesRuntimeTargetDelegate target_;
+};
 
 JsError toJsError(const react::JsErrorHandler::ProcessedError& error) {
   JsError result{.message = toRust(error.message), .stack = {}, .is_fatal = error.isFatal};
@@ -144,9 +141,11 @@ Instance::Instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> textContext,
     const WindowMetrics& metrics,
-    const Preferences& preferences)
+    const Preferences& preferences,
+    std::shared_ptr<Debugger> debugger)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
+  state_->debugger = std::move(debugger);
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
   state_->thread = std::make_shared<JsThread>();
   state_->metrics = metrics;
@@ -163,12 +162,13 @@ Instance::Instance(
   auto hermes = makeHermes();
   state_->hermes = hermes.get();
   state_->react = std::make_unique<react::ReactInstance>(
-      std::make_unique<react::JSIRuntimeHolder>(std::move(hermes)),
+      std::make_unique<HermesHolder>(std::move(hermes)),
       thread,
       timerManager,
       [events](jsi::Runtime&, const react::JsErrorHandler::ProcessedError& error) {
         (*events)->error(toJsError(error));
-      });
+      },
+      state_->debugger ? &state_->debugger->target() : nullptr);
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
   state_->fabric = std::make_unique<Fabric>(*state_->react, events, std::move(textContext));
@@ -222,6 +222,10 @@ void Instance::interrupt() const {
 // The thread stops before the runtime it uses goes away, and the renderer goes
 // before the scheduler it uses.
 Instance::~Instance() {
+  if (state_->debugger) {
+    // JavaScript goes on if it stopped at a breakpoint.
+    state_->debugger->thread().runOnQueueSync([this] { state_->react->unregisterFromInspector(); });
+  }
   interrupt();
   state_->fabric->stop();
   state_->thread->runOnQueueSync([this] { state_->frames->stop(); });
@@ -377,7 +381,8 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
-    const Preferences& preferences) {
+    const Preferences& preferences,
+    std::shared_ptr<Debugger> debugger) {
   return std::make_unique<Instance>(
       std::move(events),
       std::move(requests),
@@ -385,7 +390,8 @@ std::unique_ptr<Instance> new_instance(
       std::move(blobs),
       std::move(text_context),
       metrics,
-      preferences);
+      preferences,
+      std::move(debugger));
 }
 
 } // namespace host

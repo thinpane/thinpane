@@ -35,6 +35,7 @@ set(react_common_directories
   callinvoker
   cxxreact
   devtoolsruntimesettings
+  hermes/inspector-modern
   jserrorhandler
   jsiexecutor
   jsinspector-modern
@@ -116,8 +117,10 @@ add_library(host STATIC
   accessibility.cpp
   animation_frames.cpp
   blobs.cpp
+  debugger.cpp
   environment.cpp
   fabric.cpp
+  feature_flags.cpp
   instance.cpp
   js_thread.cpp
   modal.cpp
@@ -140,6 +143,7 @@ target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INC
 target_compile_options(host PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(host PRIVATE
   bridgeless
+  hermes_inspector_modern
   hermesvm_a
   react_nativemodule_defaults
   react_renderer_scheduler

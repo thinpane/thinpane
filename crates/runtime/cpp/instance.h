@@ -7,6 +7,7 @@
 
 namespace host {
 
+class Debugger;
 enum class ScrollPhase : uint8_t;
 struct Blobs;
 struct Events;
@@ -34,7 +35,8 @@ class Instance {
       rust::Box<Blobs> blobs,
       rust::Box<TextContext> textContext,
       const WindowMetrics& metrics,
-      const Preferences& preferences);
+      const Preferences& preferences,
+      std::shared_ptr<Debugger> debugger);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
@@ -83,6 +85,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
-    const Preferences& preferences);
+    const Preferences& preferences,
+    std::shared_ptr<Debugger> debugger);
 
 } // namespace host

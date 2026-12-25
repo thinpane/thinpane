@@ -41,6 +41,8 @@ fn main() {
             .init_c_cfg(compiler("clang"))
             .init_cxx_cfg(compiler("clang++"));
     }
+    // The debugger is only for those who work on an app.
+    let can_debug = env::var("PROFILE").unwrap() == "debug";
     let build = cmake
         .generator("Ninja")
         .profile("RelWithDebInfo")
@@ -48,6 +50,10 @@ fn main() {
         .define("CMAKE_CXX_COMPILER", "clang++")
         .define("REACT_NATIVE_DIR", react_native)
         .define("CODEGEN_DIR", codegen)
+        .define(
+            "REACT_NATIVE_DEBUG_OPTIMIZED",
+            if can_debug { "ON" } else { "OFF" },
+        )
         .define("BRIDGE_INCLUDE_DIR", out_dir.join("cxxbridge/include"))
         .build_target("host")
         .build()

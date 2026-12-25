@@ -5,6 +5,8 @@ mod accessibility;
 mod animation;
 mod bus;
 mod clipboard;
+#[cfg(debug_assertions)]
+mod debugger;
 mod development;
 mod input;
 mod input_method;

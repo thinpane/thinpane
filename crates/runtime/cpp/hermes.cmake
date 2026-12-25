@@ -7,6 +7,9 @@ string(REPLACE "HERMES_VERSION_NAME=" "" hermes_version "${hermes_version}")
 # Hermes and React Native have to share one copy of JSI.
 set(JSI_DIR ${REACT_COMMON_DIR}/jsi)
 set(HERMES_ENABLE_TEST_SUITE OFF)
+# React Native's option for what its debugger needs. Releases are smaller and faster without.
+set(HERMES_ENABLE_DEBUGGER ${REACT_NATIVE_DEBUG_OPTIMIZED})
+set(HERMES_MEMORY_INSTRUMENTATION ${REACT_NATIVE_DEBUG_OPTIMIZED})
 # JavaScript's `Intl`. It hasn't been tried with Windows' own ICU yet.
 if(NOT WIN32)
   set(HERMES_ENABLE_INTL ON)
@@ -35,6 +38,9 @@ FetchContent_Declare(hermes
   UPDATE_DISCONNECTED ON
   EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(hermes)
+
+# The name React Native's CMake files use for it.
+add_library(hermes-engine::hermesvm ALIAS hermesvm_a)
 
 # The rest of React Native's JSI, which Hermes's own build doesn't compile.
 target_sources(jsi PRIVATE

@@ -5,6 +5,11 @@
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {json} = require('node:stream/consumers');
+const {
+  unstable_prepareDebuggerShell: prepareDevTools,
+  unstable_spawnDebuggerShellWithArgs: spawnDevTools,
+} = require('@react-native/debugger-shell');
+const {createDevMiddleware} = require('@react-native/dev-middleware');
 const {default: launchEditor} = require('launch-editor');
 const {loadConfig, runServer} = require('metro');
 
@@ -55,14 +60,44 @@ function send(apps, message) {
   }
 }
 
+// React Native DevTools, which are an app of their own. By default, they'd be downloaded
+// even if they're never opened.
+const devTools = {
+  async launchDebuggerShell(url, windowKey) {
+    console.log('Opening React Native DevTools. The first time, they are downloaded...\n');
+    const {code, verboseInfo} = await prepareDevTools();
+    if (code !== 'success') {
+      throw new Error(verboseInfo ?? code);
+    }
+    await spawnDevTools([`--frontendUrl=${url}`, `--windowKey=${windowKey}`], {silent: true});
+  },
+};
+
+// Connects the app with DevTools.
+function createDebugger(port) {
+  return createDevMiddleware({
+    serverBaseUrl: `http://${HOST}:${port}`,
+    logger: {info() {}, warn: console.warn, error: console.error},
+    unstable_toolLauncher: devTools,
+  });
+}
+
 async function startMetro(apps) {
   const config = await loadConfig({config: path.join(ROOT, 'metro.config.js')});
+  let middleware;
+  const websocketEndpoints = {};
   const {httpServer} = await runServer(
     {
       ...config,
       // The app prints its messages itself, and what's wrong with its files too.
       reporter: {
         update(event) {
+          // The debugger has to know the port, and comes before the first connection.
+          if (event.type === 'server_listening') {
+            const debug = createDebugger(event.port);
+            middleware = debug.middleware;
+            Object.assign(websocketEndpoints, debug.websocketEndpoints);
+          }
           if (event.type !== 'bundling_error') {
             config.reporter.update(event);
           }
@@ -73,6 +108,8 @@ async function startMetro(apps) {
     },
     {
       host: HOST,
+      websocketEndpoints,
+      unstable_extraMiddleware: [(...args) => middleware(...args)],
       // Fast Refresh does the rest, but only once the app runs.
       unstable_onServerCreated: server =>
         server
@@ -131,10 +168,13 @@ async function main([entry, command, ...args]) {
   app.on('exit', code => process.exit(code ?? 1));
 
   if (hasKeys) {
-    console.log('Press r to reload the app, or q to quit.\n');
+    console.log('Press r to reload the app, j to debug it, or q to quit.\n');
     listenForKeys(key => {
       if (key === 'r') {
         send(apps, RELOAD);
+      } else if (key === 'j') {
+        // It says what's wrong itself.
+        fetch(new URL('/open-debugger', url), {method: 'POST'}).catch(console.error);
       } else if (key === 'q' || key === '\u0003') {
         // Ctrl+C is a key like any other here.
         app.removeAllListeners('exit');

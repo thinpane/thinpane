@@ -121,6 +121,7 @@ impl App {
                 reduced_motion: false,
                 high_contrast: false,
             },
+            None,
         );
         runtime.load_script(&BUNDLE, "file:///app.js");
         let app = Self { runtime, log };

@@ -21,6 +21,8 @@ host = { path = "../host" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+network = { path = "../network" }
+serde_json = "1"
 test-bundle = { path = "../test-bundle" }
 test-compositor = { path = "../test-compositor" }
 tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }

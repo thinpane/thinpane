@@ -51,7 +51,7 @@ fn open(printed: &Path) -> App {
     )
 }
 
-fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32, i32)) -> App {
+pub fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32, i32)) -> App {
     let printed = File::create(printed).unwrap();
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/fonts.conf");
     let mut command = Command::new("node");
@@ -250,7 +250,7 @@ impl Drop for Copy {
 
 #[cfg(debug_assertions)]
 #[track_caller]
-fn wait_until_printed(printed: &Path, text: &str) {
+pub fn wait_until_printed(printed: &Path, text: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !fs::read_to_string(printed).unwrap().contains(text) {
         assert!(Instant::now() < deadline, "it never printed `{text}`");

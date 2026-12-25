@@ -1,7 +1,10 @@
 //! What Rust and C++ share.
 
+#![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
+
 use crate::{
     blobs::Blobs,
+    debugger::DebuggerEvents,
     delegate::Events,
     requests::Requests,
     sockets::{Sockets, encode_base64},
@@ -991,6 +994,10 @@ pub mod ffi {
         fn cancel(self: &Requests, id: i32);
         fn clear_cookies(self: &Requests) -> bool;
 
+        type DebuggerEvents;
+        fn paused(self: &DebuggerEvents, is_paused: bool);
+        fn reload_requested(self: &DebuggerEvents);
+
         type Sockets;
         fn connect(
             self: &Sockets,
@@ -1067,6 +1074,19 @@ pub mod ffi {
     }
 
     unsafe extern "C++" {
+        include!("debugger.h");
+        type Debugger;
+        fn new_debugger(
+            events: Box<DebuggerEvents>,
+            sockets: Box<Sockets>,
+            url: &str,
+            app_id: &str,
+            app_name: &str,
+        ) -> SharedPtr<Debugger>;
+        fn resume(&self);
+    }
+
+    unsafe extern "C++" {
         include!("instance.h");
         type Instance;
         fn new_instance(
@@ -1077,6 +1097,7 @@ pub mod ffi {
             text_context: Box<TextContext>,
             metrics: &WindowMetrics,
             preferences: &Preferences,
+            debugger: SharedPtr<Debugger>,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);

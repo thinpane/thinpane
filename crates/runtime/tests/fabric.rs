@@ -248,7 +248,14 @@ impl App {
 
     fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(Recorder(sender), Arc::default(), &[], window, PREFERENCES);
+        let runtime = Runtime::new(
+            Recorder(sender),
+            Arc::default(),
+            &[],
+            window,
+            PREFERENCES,
+            None,
+        );
         runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
@@ -1307,6 +1314,7 @@ fn starts_in_dark_mode() {
             color_scheme: ColorScheme::Dark,
             ..PREFERENCES
         },
+        None,
     );
     runtime.load_script(&BUNDLE, "file:///app/index.js");
     runtime.start_app("System");

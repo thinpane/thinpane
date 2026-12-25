@@ -5200,6 +5200,8 @@ version = "0.0.0"
 dependencies = [
  "host",
  "image",
+ "network",
+ "serde_json",
  "test-bundle",
  "test-compositor",
  "tokio",

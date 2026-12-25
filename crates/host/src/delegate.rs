@@ -53,6 +53,8 @@ pub enum Wake {
     Errors,
     /// The app's script failed before the app could start, in development mode.
     Failed,
+    /// JavaScript stopped at a breakpoint, or goes on.
+    Paused(bool),
     /// Metro couldn't make the script, and says why.
     NoScript(String),
     Window(WindowRequest),
