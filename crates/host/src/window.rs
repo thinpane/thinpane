@@ -20,6 +20,8 @@ use runtime::{
 };
 use text::FontFile;
 use url::Url;
+#[cfg(target_os = "linux")]
+use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
@@ -138,11 +140,17 @@ struct OpenWindow {
 
 impl Host<'_> {
     fn open(&self, event_loop: &ActiveEventLoop, script: &[u8]) -> OpenWindow {
+        let app = self.app;
         let attributes = Window::default_attributes()
-            .with_title(self.app.title)
+            .with_title(app.title)
+            .with_inner_size(LogicalSize::new(app.width, app.height))
+            .with_min_inner_size(LogicalSize::new(app.min_width, app.min_height))
             .with_theme(appearance::theme(self.preferences.color_scheme, None))
             // Assistive tools have to know of it before it's shown.
             .with_visible(false);
+        // How the desktop finds the app's name and icon. It's the same for X11.
+        #[cfg(target_os = "linux")]
+        let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id);
         let window = event_loop
             .create_window(attributes)
             .expect("failed to create a window");

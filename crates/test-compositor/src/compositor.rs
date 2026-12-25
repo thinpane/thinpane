@@ -70,7 +70,8 @@ use smithay::{
             },
         },
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
             decoration::{XdgDecorationHandler, XdgDecorationState},
         },
         shm::{ShmHandler, ShmState},
@@ -98,7 +99,8 @@ pub struct Compositor {
     mouse: PointerHandle<Self>,
     keyboard: KeyboardHandle<Self>,
     renderer: GlesRenderer,
-    size: Size<i32, Logical>,
+    /// The window's, unless the app chooses it.
+    size: Option<Size<i32, Logical>>,
     /// How many pixels the screen has for each of those.
     scale: f64,
     started: Instant,
@@ -127,7 +129,7 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    pub fn new(display: &DisplayHandle, size: Size<i32, Logical>, scale: f64) -> Self {
+    pub fn new(display: &DisplayHandle, size: Option<Size<i32, Logical>>, scale: f64) -> Self {
         let (renderer, device) = open_gpu();
         // The formats that `read` can copy.
         let formats = renderer
@@ -321,6 +323,20 @@ impl Compositor {
         self.window().send_close();
     }
 
+    pub fn min_size(&self) -> Size<i32, Logical> {
+        with_states(self.window().wl_surface(), |states| {
+            let mut state = states.cached_state.get::<SurfaceCachedState>();
+            state.current().min_size
+        })
+    }
+
+    pub fn app_id(&self) -> Option<String> {
+        with_states(self.window().wl_surface(), |states| {
+            let window = states.data_map.get::<XdgToplevelSurfaceData>().unwrap();
+            window.lock().unwrap().app_id.clone()
+        })
+    }
+
     /// Tells the app to draw the next frame.
     pub fn next_frame(&mut self) {
         let time = self.time();
@@ -430,12 +446,11 @@ impl CompositorHandler for Compositor {
                 if self.copies_frames {
                     // An app can draw before it knows the scale.
                     let picture = self.read(&buffer);
-                    let size = self
-                        .size
-                        .to_f64()
-                        .to_physical(self.scale)
-                        .to_i32_round::<i32>();
-                    if (picture.width() as i32, picture.height() as i32) == (size.w, size.h) {
+                    let is_expected = self.size.is_none_or(|size| {
+                        let size = size.to_f64().to_physical(self.scale).to_i32_round::<i32>();
+                        (picture.width() as i32, picture.height() as i32) == (size.w, size.h)
+                    });
+                    if is_expected {
                         self.picture = Some(picture);
                     }
                 }
@@ -461,7 +476,7 @@ impl XdgShellHandler for Compositor {
     fn new_toplevel(&mut self, window: ToplevelSurface) {
         assert!(self.window.is_none(), "only one window is supported");
         window.with_pending_state(|state| {
-            state.size = Some(self.size);
+            state.size = self.size;
             state.states.set(xdg_toplevel::State::Activated);
         });
         self.window = Some(window);

@@ -45,6 +45,13 @@ pub struct App<'a> {
     pub id: &'a str,
     /// The window's.
     pub title: &'a str,
+    /// The window's size when it opens, in logical pixels and without the title bar.
+    /// Some systems choose it themselves.
+    pub width: u32,
+    pub height: u32,
+    /// How small the user can make it.
+    pub min_width: u32,
+    pub min_height: u32,
     /// The name the bundle registers with `AppRegistry`.
     pub component: &'a str,
     pub bundle: &'a Path,
@@ -111,6 +118,10 @@ mod tests {
         let app = App {
             id: "org.example.app",
             title: "",
+            width: 800,
+            height: 600,
+            min_width: 0,
+            min_height: 0,
             component: "",
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],

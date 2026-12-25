@@ -12,6 +12,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     host::run(&App {
         id: "org.thinpane.window-tests",
         title: &app,
+        width: 800,
+        height: 600,
+        min_width: 0,
+        min_height: 0,
         component: &app,
         bundle: Path::new(&bundle),
         fonts: &[Path::new(concat!(

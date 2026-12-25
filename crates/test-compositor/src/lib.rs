@@ -28,6 +28,7 @@ use rustix::{
 use smithay::{
     backend::input::{Axis, ButtonState, KeyState},
     reexports::wayland_server::Display,
+    utils::{Logical, Size},
     wayland::selection::SelectionTarget,
 };
 
@@ -110,9 +111,18 @@ impl App {
     /// times as many pixels in each direction.
     ///
     /// The app only makes progress on screen while the test waits for it.
-    pub fn launch(mut command: Command, width: i32, height: i32, scale: f64) -> Self {
+    pub fn launch(command: Command, width: i32, height: i32, scale: f64) -> Self {
+        Self::launch_with(command, Some((width, height).into()), scale)
+    }
+
+    /// Starts an app that chooses the size of its window.
+    pub fn launch_in_its_size(command: Command) -> Self {
+        Self::launch_with(command, None, 1.0)
+    }
+
+    fn launch_with(mut command: Command, size: Option<Size<i32, Logical>>, scale: f64) -> Self {
         let display = Display::new().expect("failed to create a Wayland display");
-        let compositor = Compositor::new(&display.handle(), (width, height).into(), scale);
+        let compositor = Compositor::new(&display.handle(), size, scale);
 
         // The app gets its end of the connection as its standard input, so that
         // no other app can connect. Without the other variables it can't open
@@ -465,6 +475,16 @@ impl App {
     /// Ends a swipe. It throws the content if the fingers were moving.
     pub fn lift_fingers(&mut self) {
         self.compositor.lift_fingers();
+    }
+
+    /// How small the app says its window can be.
+    pub fn min_size(&self) -> (i32, i32) {
+        self.compositor.min_size().into()
+    }
+
+    /// Which app the window says it's of.
+    pub fn id(&self) -> Option<String> {
+        self.compositor.app_id()
     }
 
     /// How many windows the app has opened so far.

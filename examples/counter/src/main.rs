@@ -11,6 +11,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     host::run(&App {
         id: "org.thinpane.counter",
         title: "Counter",
+        width: 480,
+        height: 420,
+        min_width: 320,
+        min_height: 320,
         component: "Counter",
         bundle: Path::new(&bundle),
         fonts: &[],
