@@ -7,8 +7,8 @@ use std::{
 };
 
 use accesskit::{
-    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId, TreeId,
-    TreeInfo, TreeUpdate,
+    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role,
+    TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_winit::Adapter;
 use kurbo::Size;
@@ -26,7 +26,14 @@ use crate::{
 pub struct Accessibility {
     adapter: Adapter,
     told: Arc<Told>,
+    /// What the app wanted to be said last. It's told as a text in the window, which isn't
+    /// on screen.
+    announcement: Option<(NodeId, Node)>,
 }
+
+/// The first node for what the app wants to be said. Those for views are far below, see
+/// `text_runs`.
+const ANNOUNCEMENTS: NodeId = NodeId(1 << 63);
 
 /// What assistive tools know. It's empty when they have to be told everything.
 type Told = Mutex<HashMap<NodeId, Node>>;
@@ -39,11 +46,15 @@ impl Accessibility {
             told: Arc::clone(&told),
             proxy: proxy.clone(),
         };
-        let act = Act(proxy);
-        let stop = Stop(Arc::clone(&told));
+        let act = Act(proxy.clone());
+        let stop = Stop {
+            told: Arc::clone(&told),
+            proxy,
+        };
         Self {
             adapter: Adapter::with_direct_handlers(event_loop, window, start, act, stop),
             told,
+            announcement: None,
         }
     }
 
@@ -57,13 +68,41 @@ impl Accessibility {
         !self.told.lock().unwrap().is_empty()
     }
 
+    /// Has screen readers say something with the next update. Returns false without any.
+    pub fn announce(&mut self, text: &str, is_urgent: bool) -> bool {
+        let is_used = self.is_used();
+        if is_used {
+            // Only one that's new is said, even if it's the same as the last.
+            let last = self.announcement.as_ref().map(|(id, _)| *id);
+            let id = last.map_or(ANNOUNCEMENTS, |id| NodeId(id.0 + 1));
+            let mut node = Node::new(Role::Label);
+            node.set_value(text);
+            node.set_live(if is_urgent {
+                Live::Assertive
+            } else {
+                Live::Polite
+            });
+            self.announcement = Some((id, node));
+        }
+        is_used
+    }
+
     /// Has to be called when the views may have changed. `size` is the window's in logical
     /// pixels.
     pub fn update(&mut self, tree: &ViewTree, title: &str, size: Size, scale: f64) {
         self.adapter.update_if_active(|| {
             let mut told = self.told.lock().unwrap();
             let is_first = told.is_empty();
-            let nodes = tree.describe(title, size, scale);
+            let mut nodes = tree.describe(title, size, scale);
+            if is_first {
+                self.announcement = None;
+            }
+            if let Some((id, announcement)) = &self.announcement {
+                let window = nodes.iter_mut().find(|(id, _)| *id == ROOT);
+                let (_, window) = window.expect("the window is always described");
+                window.push_child(*id);
+                nodes.push((*id, announcement.clone()));
+            }
             let mut known = HashMap::with_capacity(nodes.len());
             let mut changed = Vec::new();
             for (id, node) in nodes {
@@ -98,11 +137,15 @@ impl ActivationHandler for Start {
     }
 }
 
-struct Stop(Arc<Told>);
+struct Stop {
+    told: Arc<Told>,
+    proxy: EventLoopProxy<Wake>,
+}
 
 impl DeactivationHandler for Stop {
     fn deactivate_accessibility(&mut self) {
-        *self.0.lock().unwrap() = HashMap::new();
+        *self.told.lock().unwrap() = HashMap::new();
+        let _ = self.proxy.send_event(Wake::Accessibility);
     }
 }
 

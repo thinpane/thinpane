@@ -17,8 +17,8 @@ use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate,
     DragPhase, Edges, Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress,
     LinkRequest, LogLevel, Modifiers, MountOperation, MouseAction, MouseEvent, Offset,
-    PointerEvents, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput, TextInputEvent,
-    TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput,
+    TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
 
@@ -26,6 +26,13 @@ const WINDOW: WindowMetrics = WindowMetrics {
     width: 400.0,
     height: 300.0,
     scale: 1.0,
+    font_scale: 1.0,
+};
+
+const PREFERENCES: Preferences = Preferences {
+    color_scheme: ColorScheme::Light,
+    reduced_motion: false,
+    high_contrast: false,
 };
 
 /// The app, bundled by Metro.
@@ -65,6 +72,13 @@ impl Delegate for Recorder {
 
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>) {
         let _ = self.0.send(Event::Log(format!("chose {color_scheme:?}")));
+    }
+
+    fn announcement_requested(&self, text: String, is_urgent: bool) {
+        let urgency = if is_urgent { " at once" } else { "" };
+        let _ = self
+            .0
+            .send(Event::Log(format!("announced {text}{urgency}")));
     }
 
     fn reload_requested(&self) {}
@@ -221,13 +235,7 @@ impl App {
 
     fn load_in(window: WindowMetrics) -> Self {
         let (sender, events) = channel();
-        let runtime = Runtime::new(
-            Recorder(sender),
-            Arc::default(),
-            &[],
-            window,
-            ColorScheme::Light,
-        );
+        let runtime = Runtime::new(Recorder(sender), Arc::default(), &[], window, PREFERENCES);
         runtime.load_script(&BUNDLE, "file:///app/index.js");
         Self {
             runtime,
@@ -591,6 +599,37 @@ fn lays_out_again_when_resized() {
     assert_eq!(app.tree.text(2).layout.width(), 80.0);
     assert_eq!(app.tree.text(2).layout.line_count(), 2);
     assert_eq!(app.tree.views()[4].background_color, 0xff00_8000);
+}
+
+#[test]
+fn has_text_as_large_as_the_user_wants() {
+    let window = |font_scale| WindowMetrics {
+        font_scale,
+        ..WINDOW
+    };
+    let mut app = App::load_in(window(2.0));
+    app.runtime.start_app("TextSizes");
+    app.update_until(is_mounted);
+    let heights = |tree: &Tree| -> Vec<_> {
+        let views = tree.views().into_iter();
+        views.map(|view| view.frame.height).collect()
+    };
+    // The second and last don't follow it, and the third only up to a limit.
+    assert_eq!(heights(&app.tree), [40.0, 20.0, 30.0, 40.0, 20.0]);
+    let input = |tree: &Tree| tree.nodes[&tree.tag(3)].input.clone().unwrap();
+    let style = input(&app.tree).style;
+    assert_eq!(style.font_size, 20.0);
+    assert_eq!(style.line_height, 40.0);
+    assert_eq!(style.letter_spacing, 2.0);
+
+    // It can change while the app runs.
+    app.log_until("text is 2 times larger");
+    app.runtime.resize(window(1.0));
+    app.update_until(|tree| heights(tree) == [20.0; 5]);
+    let field = input(&app.tree);
+    assert_eq!(field.style.font_size, 10.0);
+    assert_eq!(field.runs[0].font_size, 10.0);
+    app.log_until("text is 1 times larger");
 }
 
 #[test]
@@ -1100,8 +1139,8 @@ fn follows_the_window_and_the_desktop() {
     app.runtime.set_focused(true);
     assert_eq!(app.log_until("focus"), ["blur", "focus"]);
 
-    app.runtime.set_color_scheme(ColorScheme::Dark);
-    app.runtime.set_color_scheme(ColorScheme::Dark);
+    set_color_scheme(&app, ColorScheme::Dark);
+    set_color_scheme(&app, ColorScheme::Dark);
     assert_eq!(
         app.log_until("looks dark"),
         ["changed to dark", "looks dark"]
@@ -1113,13 +1152,65 @@ fn follows_the_window_and_the_desktop() {
         app.log_until("looks light"),
         ["chose Some(Light)", "changed to light", "looks light"]
     );
-    app.runtime.set_color_scheme(ColorScheme::Light);
-    app.runtime.set_color_scheme(ColorScheme::Dark);
+    set_color_scheme(&app, ColorScheme::Light);
+    set_color_scheme(&app, ColorScheme::Dark);
     app.run("Appearance.setColorScheme('unspecified')");
     assert_eq!(
         app.log_until("looks dark"),
         ["chose None", "changed to dark", "looks dark"]
     );
+}
+
+#[test]
+fn knows_what_the_user_needs() {
+    let mut app = App::start("System");
+    app.log_until("initial link: null");
+    let is_on = |app: &mut App, question: &str, is_on: bool| {
+        app.run(&format!(
+            "AccessibilityInfo.{question}().then(isOn => console.log(`it's ${{isOn}}`))"
+        ));
+        app.log_until(&format!("it's {is_on}"));
+    };
+    is_on(&mut app, "isReduceMotionEnabled", false);
+    let preferences = Preferences {
+        reduced_motion: true,
+        high_contrast: true,
+        ..PREFERENCES
+    };
+    app.runtime.set_preferences(preferences);
+    app.runtime.set_preferences(preferences);
+    app.runtime.set_assisted(true);
+    assert_eq!(
+        app.log_until("screenReader true"),
+        [
+            "reduceMotion true",
+            "darkerSystemColors true",
+            "screenReader true"
+        ]
+    );
+    is_on(&mut app, "isReduceMotionEnabled", true);
+    is_on(&mut app, "isDarkerSystemColorsEnabled", true);
+    is_on(&mut app, "isScreenReaderEnabled", true);
+    for unknown in [
+        "isBoldTextEnabled",
+        "isGrayscaleEnabled",
+        "isInvertColorsEnabled",
+        "isReduceTransparencyEnabled",
+        "isShowBordersEnabled",
+        "prefersCrossFadeTransitions",
+    ] {
+        is_on(&mut app, unknown, false);
+    }
+
+    app.run("AccessibilityInfo.announceForAccessibility('Saved')");
+    app.log_until("announced Saved");
+    let announce = "AccessibilityInfo.announceForAccessibilityWithOptions";
+    app.run(&format!("{announce}('Lost', {{priority: 'high'}})"));
+    app.log_until("announced Lost at once");
+    app.run(&format!(
+        "{announce}('Found', {{priority: 'high', queue: true}})"
+    ));
+    app.log_until("announced Found");
 }
 
 #[test]
@@ -1142,6 +1233,13 @@ fn passes_on_links() {
     app.log_until("rejected: Desktops have no settings for each app to open.");
 }
 
+fn set_color_scheme(app: &App, color_scheme: ColorScheme) {
+    app.runtime.set_preferences(Preferences {
+        color_scheme,
+        ..PREFERENCES
+    });
+}
+
 #[test]
 fn starts_in_dark_mode() {
     let (sender, events) = channel();
@@ -1150,7 +1248,10 @@ fn starts_in_dark_mode() {
         Arc::default(),
         &[],
         WINDOW,
-        ColorScheme::Dark,
+        Preferences {
+            color_scheme: ColorScheme::Dark,
+            ..PREFERENCES
+        },
     );
     runtime.load_script(&BUNDLE, "file:///app/index.js");
     runtime.start_app("System");

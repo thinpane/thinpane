@@ -25,6 +25,8 @@ kurbo = "0.13.1"
 mundy = { version = "0.2.3", default-features = false, features = [
     "callback",
     "color-scheme",
+    "contrast",
+    "reduced-motion",
     "tokio",
 ] }
 network = { path = "../network" }

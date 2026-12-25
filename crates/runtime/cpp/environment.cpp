@@ -2,6 +2,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <react/bridging/Bridging.h>
@@ -17,6 +18,80 @@ namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
 namespace {
+
+using OnState = react::AsyncCallback<bool>;
+using OnError = react::AsyncCallback<jsi::Object>;
+
+// iOS's, which `AccessibilityInfo` uses anywhere but on Android.
+class AccessibilityManager final
+    : public react::NativeAccessibilityManagerCxxSpec<AccessibilityManager> {
+ public:
+  AccessibilityManager(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Events>> events,
+      std::shared_ptr<const Environment> environment)
+      : NativeAccessibilityManagerCxxSpec(std::move(jsInvoker)),
+        events_(std::move(events)),
+        environment_(std::move(environment)) {}
+
+  void getCurrentVoiceOverState(
+      jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(environment_->isAssisted());
+  }
+
+  void getCurrentReduceMotionState(
+      jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(environment_->hasReducedMotion());
+  }
+
+  // What iOS calls more contrast.
+  void getCurrentDarkerSystemColorsState(
+      jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(environment_->hasHighContrast());
+  }
+
+  // Desktops don't have these, or don't tell.
+  void getCurrentBoldTextState(jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+  void getCurrentGrayscaleState(jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+  void getCurrentInvertColorsState(jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+  void getCurrentPrefersCrossFadeTransitionsState(
+      jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+  void getCurrentShowBordersState(jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+  void getCurrentReduceTransparencyState(
+      jsi::Runtime&, const OnState& onState, const OnError&) {
+    onState(false);
+  }
+
+  void announceForAccessibility(jsi::Runtime&, const std::string& text) {
+    (*events_)->announcement_requested(toRust(text), false);
+  }
+
+  void announceForAccessibilityWithOptions(
+      jsi::Runtime& runtime, const std::string& text, jsi::Object options) {
+    auto queue = options.getProperty(runtime, "queue");
+    auto waits = queue.isBool() && queue.getBool();
+    auto isUrgent = !waits && getString(runtime, options, "priority") == "high";
+    (*events_)->announcement_requested(toRust(text), isUrgent);
+  }
+
+  // Nothing in React Native calls these here.
+  void setAccessibilityContentSizeMultipliers(jsi::Runtime&, jsi::Object) {}
+  void setAccessibilityFocus(jsi::Runtime&, double) {}
+
+ private:
+  std::shared_ptr<const rust::Box<Events>> events_;
+  std::shared_ptr<const Environment> environment_;
+};
 
 class AppState final : public react::NativeAppStateCxxSpec<AppState> {
  public:
@@ -120,8 +195,11 @@ class Linking final : public react::NativeLinkingManagerCxxSpec<Linking> {
 } // namespace
 
 Environment::Environment(
-    std::shared_ptr<react::CallInvoker> jsInvoker, ColorScheme systemColorScheme)
-    : jsInvoker_(std::move(jsInvoker)), systemColorScheme_(systemColorScheme) {}
+    std::shared_ptr<react::CallInvoker> jsInvoker, const Preferences& preferences)
+    : jsInvoker_(std::move(jsInvoker)),
+      hasReducedMotion_(preferences.reduced_motion),
+      hasHighContrast_(preferences.high_contrast),
+      systemColorScheme_(preferences.color_scheme) {}
 
 void Environment::setVisible(bool isVisible) {
   jsInvoker_->invokeAsync([self = shared_from_this(), isVisible](jsi::Runtime& runtime) {
@@ -141,9 +219,23 @@ void Environment::setFocused(bool isFocused) {
   });
 }
 
-void Environment::setSystemColorScheme(ColorScheme colorScheme) {
-  jsInvoker_->invokeAsync([self = shared_from_this(), colorScheme] {
+void Environment::setPreferences(const Preferences& preferences) {
+  jsInvoker_->invokeAsync([self = shared_from_this(), colorScheme = preferences.color_scheme] {
     self->setColorScheme(colorScheme, self->chosenColorScheme_);
+  });
+  set(&Environment::hasReducedMotion_, preferences.reduced_motion, "reduceMotionChanged");
+  set(&Environment::hasHighContrast_, preferences.high_contrast, "darkerSystemColorsChanged");
+}
+
+void Environment::setAssisted(bool isAssisted) {
+  set(&Environment::isAssisted_, isAssisted, "screenReaderChanged");
+}
+
+void Environment::set(bool Environment::* value, bool to, const char* event) {
+  jsInvoker_->invokeAsync([self = shared_from_this(), value, to, event](jsi::Runtime& runtime) {
+    if (std::exchange((*self).*value, to) != to) {
+      emitDeviceEvent(runtime, event, to);
+    }
   });
 }
 
@@ -172,6 +264,26 @@ const char* Environment::appState() const {
 
 const char* Environment::colorScheme() const {
   return chosenColorScheme_.value_or(systemColorScheme_) == ColorScheme::Dark ? "dark" : "light";
+}
+
+bool Environment::isAssisted() const {
+  return isAssisted_;
+}
+
+bool Environment::hasReducedMotion() const {
+  return hasReducedMotion_;
+}
+
+bool Environment::hasHighContrast() const {
+  return hasHighContrast_;
+}
+
+std::shared_ptr<react::TurboModule> makeAccessibilityManager(
+    std::shared_ptr<react::CallInvoker> jsInvoker,
+    std::shared_ptr<const rust::Box<Events>> events,
+    std::shared_ptr<const Environment> environment) {
+  return std::make_shared<AccessibilityManager>(
+      std::move(jsInvoker), std::move(events), std::move(environment));
 }
 
 std::shared_ptr<react::TurboModule> makeAppState(

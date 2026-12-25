@@ -19,6 +19,7 @@ mod keys;
 mod links;
 mod shortcuts;
 mod text_input;
+mod text_size;
 mod text_styles;
 mod tree;
 mod window;

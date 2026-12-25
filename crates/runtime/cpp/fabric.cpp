@@ -135,7 +135,7 @@ react::LayoutConstraints toConstraints(const WindowMetrics& metrics) {
 }
 
 react::LayoutContext toContext(const WindowMetrics& metrics) {
-  return {.pointScaleFactor = metrics.scale};
+  return {.pointScaleFactor = metrics.scale, .fontSizeMultiplier = metrics.font_scale};
 }
 
 Offset toOffset(const react::Point& point) {

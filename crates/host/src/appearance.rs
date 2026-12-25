@@ -1,32 +1,41 @@
-//! Follows the desktop's light or dark mode.
+//! Follows what the user chose in the desktop's settings, like dark mode.
 
 use std::{sync::mpsc::channel, time::Duration};
 
-use mundy::{Interest, Preferences, Subscription};
-use runtime::ColorScheme;
+use mundy::{Contrast, Interest, ReducedMotion, Subscription};
+use runtime::{ColorScheme, Preferences};
 use winit::{event_loop::EventLoopProxy, window::Theme};
 
 use crate::delegate::Wake;
 
-/// How long the window waits to know the mode. It's known in a few milliseconds,
-/// unless the desktop is still starting, and the app follows it later as well.
+/// How long the window waits to know them. They're known in a few milliseconds,
+/// unless the desktop is still starting, and the app follows them later as well.
 const TIMEOUT: Duration = Duration::from_millis(200);
 
-/// Returns the mode, and wakes the main thread when it changes for as long as the
+/// Returns the preferences, and wakes the main thread when they change for as long as the
 /// subscription is kept. It has to be called on the main thread.
-pub fn follow_color_scheme(proxy: EventLoopProxy<Wake>) -> (ColorScheme, Subscription) {
+pub fn follow_preferences(proxy: EventLoopProxy<Wake>) -> (Preferences, Subscription) {
     let (sender, first) = channel();
-    let subscription = Preferences::subscribe(Interest::ColorScheme, move |preferences| {
-        let color_scheme = match preferences.color_scheme {
-            mundy::ColorScheme::Dark => ColorScheme::Dark,
-            mundy::ColorScheme::Light | mundy::ColorScheme::NoPreference => ColorScheme::Light,
+    let interest = Interest::ColorScheme | Interest::Contrast | Interest::ReducedMotion;
+    let subscription = mundy::Preferences::subscribe(interest, move |preferences| {
+        let preferences = Preferences {
+            color_scheme: match preferences.color_scheme {
+                mundy::ColorScheme::Dark => ColorScheme::Dark,
+                mundy::ColorScheme::Light | mundy::ColorScheme::NoPreference => ColorScheme::Light,
+            },
+            reduced_motion: preferences.reduced_motion == ReducedMotion::Reduce,
+            high_contrast: preferences.contrast == Contrast::More,
         };
         // Only the first is waited for. Telling the app twice changes nothing.
-        let _ = sender.send(color_scheme);
-        let _ = proxy.send_event(Wake::ColorScheme(color_scheme));
+        let _ = sender.send(preferences);
+        let _ = proxy.send_event(Wake::Preferences(preferences));
     });
-    let color_scheme = first.recv_timeout(TIMEOUT).unwrap_or(ColorScheme::Light);
-    (color_scheme, subscription)
+    let preferences = first.recv_timeout(TIMEOUT).unwrap_or(Preferences {
+        color_scheme: ColorScheme::Light,
+        reduced_motion: false,
+        high_contrast: false,
+    });
+    (preferences, subscription)
 }
 
 /// What the title bar looks like, or none if the system decides that itself.

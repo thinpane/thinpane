@@ -13,35 +13,51 @@ namespace host {
 
 enum class ColorScheme : uint8_t;
 struct Events;
+struct Preferences;
 
 // What JavaScript knows about the window and the desktop around it, besides the
 // window's size. The state is only used on JavaScript's thread.
 class Environment final : public std::enable_shared_from_this<Environment> {
  public:
   Environment(
-      std::shared_ptr<facebook::react::CallInvoker> jsInvoker, ColorScheme systemColorScheme);
+      std::shared_ptr<facebook::react::CallInvoker> jsInvoker, const Preferences& preferences);
 
   // These can be called on any thread.
   void setVisible(bool isVisible);
   void setFocused(bool isFocused);
-  void setSystemColorScheme(ColorScheme colorScheme);
+  void setPreferences(const Preferences& preferences);
+  void setAssisted(bool isAssisted);
 
   // The app's own choice, or none to follow the system.
   void chooseColorScheme(std::optional<ColorScheme> colorScheme);
 
   const char* appState() const;
   const char* colorScheme() const;
+  bool isAssisted() const;
+  bool hasReducedMotion() const;
+  bool hasHighContrast() const;
 
  private:
   void setColorScheme(ColorScheme system, std::optional<ColorScheme> chosen);
 
   std::shared_ptr<facebook::react::CallInvoker> jsInvoker_;
+  // Changes one of the values below, and tells JavaScript.
+  void set(bool Environment::* value, bool to, const char* event);
+
   bool isVisible_ = true;
+  bool isAssisted_ = false;
+  bool hasReducedMotion_;
+  bool hasHighContrast_;
   ColorScheme systemColorScheme_;
   std::optional<ColorScheme> chosenColorScheme_;
 };
 
-// The native modules behind `AppState`, `Appearance` and `Linking`.
+// The native modules behind `AccessibilityInfo`, `AppState`, `Appearance` and `Linking`.
+
+std::shared_ptr<facebook::react::TurboModule> makeAccessibilityManager(
+    std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+    std::shared_ptr<const rust::Box<Events>> events,
+    std::shared_ptr<const Environment> environment);
 
 std::shared_ptr<facebook::react::TurboModule> makeAppState(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,

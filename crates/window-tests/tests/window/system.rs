@@ -1,13 +1,15 @@
 //! Checks how apps get along with the desktop around them.
 
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
-
-use test_compositor::{App, Board, Key};
-use tokio::{
-    net::UnixListener,
-    runtime::Runtime,
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+use std::{
+    collections::HashMap,
+    fs,
+    os::unix::fs::PermissionsExt,
+    process::Command,
+    sync::{Arc, Mutex},
 };
+
+use test_compositor::{App, Board, Key, Picture};
+use tokio::runtime::Runtime;
 use zbus::{Connection, Message, fdo, interface, zvariant::Value};
 
 use crate::{
@@ -21,7 +23,16 @@ const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
-/// What the settings call these.
+/// By the group they're in and their name.
+type Setting = (&'static str, &'static str);
+
+const COLOR_SCHEME: Setting = ("org.freedesktop.appearance", "color-scheme");
+const CONTRAST: Setting = ("org.freedesktop.appearance", "contrast");
+const REDUCED_MOTION: Setting = ("org.freedesktop.appearance", "reduced-motion");
+const MIDDLE_BUTTON_PASTES: Setting = ("org.gnome.desktop.interface", "gtk-enable-primary-paste");
+const TEXT_SIZE: Setting = ("org.gnome.desktop.interface", "text-scaling-factor");
+
+/// What the color scheme can be.
 const DARK: u32 = 1;
 const LIGHT: u32 = 2;
 
@@ -30,113 +41,127 @@ const SETTINGS: (&str, &str) = ("org.freedesktop.portal.Desktop", ":1.1");
 
 const SETTINGS_PATH: &str = "/org/freedesktop/portal/desktop";
 
-struct Settings {
-    /// When the app starts.
-    color_scheme: u32,
-}
+/// Those that aren't here don't exist.
+#[derive(Clone)]
+struct Settings(Arc<Mutex<HashMap<Setting, Value<'static>>>>);
 
 #[interface(name = "org.freedesktop.portal.Settings")]
 impl Settings {
-    fn read(&self, namespace: &str, key: &str) -> fdo::Result<Value<'_>> {
-        match (namespace, key) {
-            ("org.freedesktop.appearance", "color-scheme") => {
-                // It's a variant in another.
-                let value = Value::from(self.color_scheme);
-                Ok(Value::Value(Box::new(value)))
-            }
-            _ => Err(fdo::Error::Failed("no such setting".to_owned())),
-        }
+    fn read(&self, group: &str, name: &str) -> fdo::Result<Value<'static>> {
+        // It's a variant in another.
+        let value = self.read_one(group, name)?;
+        Ok(Value::Value(Box::new(value)))
     }
 
-    fn read_one(&self, namespace: &str, key: &str) -> fdo::Result<Value<'_>> {
-        match (namespace, key) {
-            ("org.gnome.desktop.interface", "gtk-enable-primary-paste") => Ok(false.into()),
-            _ => Err(fdo::Error::Failed("no such setting".to_owned())),
-        }
+    fn read_one(&self, group: &str, name: &str) -> fdo::Result<Value<'static>> {
+        let settings = self.0.lock().unwrap();
+        let mut settings = settings.iter();
+        let setting = settings.find(|(setting, _)| **setting == (group, name));
+        let (_, value) = setting.ok_or(fdo::Error::Failed("no such setting".to_owned()))?;
+        Ok(value.try_clone().unwrap())
     }
 }
 
 /// A desktop that the app gets its settings from.
 struct Desktop {
-    color_schemes: UnboundedSender<u32>,
-    _runtime: Runtime,
+    settings: Settings,
+    /// Different parts of the app follow different settings.
+    connections: Arc<Mutex<Vec<Connection>>>,
+    runtime: Runtime,
 }
 
 impl Desktop {
-    /// Opens an app on a desktop with this color scheme.
-    fn open(name: &str, color_scheme: u32) -> (Self, App) {
+    /// Opens an app on a desktop with these settings.
+    fn open<const N: usize>(name: &str, settings: [(Setting, Value<'static>); N]) -> (Self, App) {
         let address = Address::new(name);
         let runtime = Runtime::new().unwrap();
         let listener = address.listen(&runtime);
-        let (color_schemes, changes) = unbounded_channel();
-        runtime.spawn(serve_settings(listener, color_scheme, changes));
         let desktop = Self {
-            color_schemes,
-            _runtime: runtime,
+            settings: Settings(Arc::new(Mutex::new(settings.into()))),
+            connections: Arc::default(),
+            runtime,
         };
+        let settings = desktop.settings.clone();
+        let connections = Arc::clone(&desktop.connections);
+        desktop.runtime.spawn(async move {
+            loop {
+                let connection = bus::accept(&listener, SETTINGS, |builder| {
+                    builder.serve_at(SETTINGS_PATH, settings.clone())
+                })
+                .await;
+                connections.lock().unwrap().push(connection);
+            }
+        });
         (desktop, address.open(name, 200, 240))
     }
 
-    fn change_color_scheme(&self, color_scheme: u32) {
-        self.color_schemes.send(color_scheme).unwrap();
-    }
-}
-
-async fn serve_settings(
-    listener: UnixListener,
-    color_scheme: u32,
-    mut changes: UnboundedReceiver<u32>,
-) {
-    // The first connection is the one that follows the color scheme.
-    let app = accept(&listener, color_scheme).await;
-    tokio::spawn(async move {
-        let mut others = Vec::new();
-        loop {
-            others.push(accept(&listener, color_scheme).await);
-        }
-    });
-    while let Some(color_scheme) = changes.recv().await {
-        let change = (
-            "org.freedesktop.appearance",
-            "color-scheme",
-            Value::from(color_scheme),
-        );
+    fn change(&self, setting: Setting, value: impl Into<Value<'static>>) {
+        let value = value.into();
+        let (group, name) = setting;
         let interface = "org.freedesktop.portal.Settings";
         let message = Message::signal(SETTINGS_PATH, interface, "SettingChanged")
             .unwrap()
             .sender(SETTINGS.1)
             .unwrap()
-            .build(&change)
+            .build(&(group, name, &value))
             .unwrap();
-        app.send(&message).await.unwrap();
+        self.settings.0.lock().unwrap().insert(setting, value);
+        for app in &*self.connections.lock().unwrap() {
+            // Some parts only had one question.
+            let _ = self.runtime.block_on(app.send(&message));
+        }
     }
-}
-
-async fn accept(listener: &UnixListener, color_scheme: u32) -> Connection {
-    bus::accept(listener, SETTINGS, |builder| {
-        builder.serve_at(SETTINGS_PATH, Settings { color_scheme })
-    })
-    .await
 }
 
 #[test]
 fn follows_dark_mode() {
-    let (desktop, mut app) = Desktop::open("ColorScheme", DARK);
+    let (desktop, mut app) = Desktop::open("ColorScheme", [(COLOR_SCHEME, DARK.into())]);
     // It never shows the wrong color first.
     let first = app.wait_for(|picture| [BLUE, RED].contains(&picture.pixel(50, 50)));
     assert_eq!(first.pixel(50, 50), BLUE);
-    desktop.change_color_scheme(LIGHT);
+    desktop.change(COLOR_SCHEME, LIGHT);
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
-    desktop.change_color_scheme(DARK);
+    desktop.change(COLOR_SCHEME, DARK);
     app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
     app.click(50, 50);
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
 }
 
+#[test]
+fn follows_what_the_user_needs() {
+    let settings = [(TEXT_SIZE, 1.5.into()), (REDUCED_MOTION, 1_u32.into())];
+    let (desktop, mut app) = Desktop::open("UserNeeds", settings);
+    let has_colors = |picture: &Picture, motion, contrast| {
+        [picture.pixel(125, 25), picture.pixel(175, 25)] == [motion, contrast]
+    };
+    // How far down the blue goes behind the text and the field.
+    let heights = |picture: &Picture| {
+        [25, 75].map(|x| {
+            let mut rows = 0..picture.height();
+            rows.find(|y| picture.pixel(x, *y) != BLUE).unwrap_or(0)
+        })
+    };
+    app.wait_for(|picture| has_colors(picture, GREEN, RED) && heights(picture) == [30, 30]);
+
+    // What was typed gets larger as well.
+    app.press_key(&[], Key::A);
+    app.press_key(&[], Key::Enter);
+    app.press_key(&[], Key::B);
+    app.wait_for(|picture| heights(picture) == [30, 60]);
+    desktop.change(TEXT_SIZE, 2.0);
+    app.wait_for(|picture| heights(picture) == [40, 80]);
+    desktop.change(TEXT_SIZE, 1.0);
+    app.wait_for(|picture| heights(picture) == [20, 40]);
+
+    desktop.change(REDUCED_MOTION, 0_u32);
+    desktop.change(CONTRAST, 1_u32);
+    app.wait_for(|picture| has_colors(picture, RED, GREEN));
+}
+
 /// GNOME turns it off with a setting.
 #[test]
 fn pastes_with_the_middle_button_if_the_desktop_does() {
-    let (_desktop, mut app) = Desktop::open("CopiedFields", LIGHT);
+    let (_desktop, mut app) = Desktop::open("CopiedFields", [(MIDDLE_BUTTON_PASTES, false.into())]);
     app.wait_for(has_length(7));
     app.offer(Board::Selection, "ab");
     app.offer(Board::Clipboard, "c");

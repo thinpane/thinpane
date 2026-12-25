@@ -29,7 +29,7 @@ folly::dynamic toDynamic(const WindowMetrics& metrics) {
   return folly::dynamic::object(
       "window",
       folly::dynamic::object("width", metrics.width)("height", metrics.height)(
-          "scale", metrics.scale)("fontScale", 1));
+          "scale", metrics.scale)("fontScale", metrics.font_scale));
 }
 
 class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {
@@ -305,6 +305,9 @@ void installNativeModules(
         }
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);
+        }
+        if (name == "AccessibilityManager") {
+          return makeAccessibilityManager(jsInvoker, events, environment);
         }
         if (name == "Appearance") {
           return makeAppearance(jsInvoker, events, environment);

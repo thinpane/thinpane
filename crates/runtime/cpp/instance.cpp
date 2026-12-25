@@ -141,7 +141,7 @@ Instance::Instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> textContext,
     const WindowMetrics& metrics,
-    ColorScheme colorScheme)
+    const Preferences& preferences)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
@@ -171,7 +171,7 @@ Instance::Instance(
       state_->react->getBufferedRuntimeExecutor(), [events] { (*events)->frame_requested(); });
 
   auto jsInvoker = state_->react->createJSCallInvoker();
-  state_->environment = std::make_shared<Environment>(jsInvoker, colorScheme);
+  state_->environment = std::make_shared<Environment>(jsInvoker, preferences);
   state_->react->initializeRuntime({}, [events,
                                         jsInvoker = std::move(jsInvoker),
                                         requests = std::make_shared<const rust::Box<Requests>>(
@@ -252,8 +252,12 @@ void Instance::set_focused(bool isFocused) const {
   state_->environment->setFocused(isFocused);
 }
 
-void Instance::set_color_scheme(ColorScheme colorScheme) const {
-  state_->environment->setSystemColorScheme(colorScheme);
+void Instance::set_preferences(const Preferences& preferences) const {
+  state_->environment->setPreferences(preferences);
+}
+
+void Instance::set_assisted(bool isAssisted) const {
+  state_->environment->setAssisted(isAssisted);
 }
 
 void Instance::take_transaction(Transaction& transaction) const {
@@ -336,7 +340,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
-    ColorScheme color_scheme) {
+    const Preferences& preferences) {
   return std::make_unique<Instance>(
       std::move(events),
       std::move(requests),
@@ -344,7 +348,7 @@ std::unique_ptr<Instance> new_instance(
       std::move(blobs),
       std::move(text_context),
       metrics,
-      color_scheme);
+      preferences);
 }
 
 } // namespace host

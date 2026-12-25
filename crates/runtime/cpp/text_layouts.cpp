@@ -175,6 +175,17 @@ std::string toFontFeatures(react::FontVariant variant) {
   return features;
 }
 
+// How much larger text is because the user wants that.
+float toFontScale(const react::TextAttributes& attributes) {
+  if (!attributes.allowFontScaling.value_or(true) || std::isnan(attributes.fontSizeMultiplier)) {
+    return 1;
+  }
+  // Less than 1 means that there's no limit.
+  const auto limit = attributes.maxFontSizeMultiplier;
+  return limit >= 1 ? std::min(attributes.fontSizeMultiplier, limit)
+                    : attributes.fontSizeMultiplier;
+}
+
 // The same as on Android.
 constexpr uint32_t DEFAULT_SHADOW_COLOR = 0x55000000;
 
@@ -184,6 +195,7 @@ TextRun toTextRun(const react::AttributedString::Fragment& fragment) {
   const auto& attributes = fragment.textAttributes;
   auto orZero = [](float value) { return std::isnan(value) ? 0 : value; };
   auto toColor = [](const react::SharedColor& color) { return static_cast<uint32_t>(*color); };
+  const auto fontScale = toFontScale(attributes);
   auto line = attributes.textDecorationLineType.value_or(react::TextDecorationLineType::None);
   auto both = line == react::TextDecorationLineType::UnderlineStrikethrough;
   // Only means something for views.
@@ -195,12 +207,12 @@ TextRun toTextRun(const react::AttributedString::Fragment& fragment) {
       .view_width = viewSize.width,
       .view_height = viewSize.height,
       .font_family = rust::String::lossy(attributes.fontFamily),
-      .font_size = attributes.fontSize,
+      .font_size = attributes.fontSize * fontScale,
       .font_weight = static_cast<uint16_t>(
           attributes.fontWeight.value_or(react::FontWeight::Regular)),
       .italic = attributes.fontStyle.value_or(react::FontStyle::Normal) != react::FontStyle::Normal,
-      .letter_spacing = orZero(attributes.letterSpacing),
-      .line_height = orZero(attributes.lineHeight),
+      .letter_spacing = orZero(attributes.letterSpacing) * fontScale,
+      .line_height = orZero(attributes.lineHeight) * fontScale,
       .font_features =
           toFontFeatures(attributes.fontVariant.value_or(react::FontVariant::Default)),
       .transform = toTransform(attributes.textTransform.value_or(react::TextTransform::None)),

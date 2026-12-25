@@ -14,8 +14,8 @@ use std::{
 };
 
 use runtime::{
-    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Runtime,
-    WindowMetrics,
+    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
+    Preferences, Runtime, WindowMetrics,
 };
 
 /// Longer than anything here takes.
@@ -72,6 +72,8 @@ impl Delegate for Recorder {
 
     fn color_scheme_chosen(&self, _: Option<ColorScheme>) {}
 
+    fn announcement_requested(&self, _: String, _: bool) {}
+
     fn reload_requested(&self) {}
 
     fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
@@ -102,13 +104,18 @@ impl App {
             width: 400.0,
             height: 300.0,
             scale: 1.0,
+            font_scale: 1.0,
         };
         let runtime = Runtime::new(
             Recorder(sender),
             Arc::default(),
             &[],
             metrics,
-            ColorScheme::Light,
+            Preferences {
+                color_scheme: ColorScheme::Light,
+                reduced_motion: false,
+                high_contrast: false,
+            },
         );
         runtime.load_script(&BUNDLE, "file:///app.js");
         let app = Self { runtime, log };

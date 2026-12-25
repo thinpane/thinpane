@@ -7,13 +7,13 @@
 
 namespace host {
 
-enum class ColorScheme : uint8_t;
 enum class DragPhase : uint8_t;
 struct Blobs;
 struct Events;
 struct KeyPress;
 struct MouseEvent;
 struct Offset;
+struct Preferences;
 struct Requests;
 struct Sockets;
 struct TextContext;
@@ -33,7 +33,7 @@ class Instance {
       rust::Box<Blobs> blobs,
       rust::Box<TextContext> textContext,
       const WindowMetrics& metrics,
-      ColorScheme color_scheme);
+      const Preferences& preferences);
   ~Instance();
 
   void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
@@ -42,7 +42,8 @@ class Instance {
   void resize(const WindowMetrics& metrics) const;
   void set_visible(bool is_visible) const;
   void set_focused(bool is_focused) const;
-  void set_color_scheme(ColorScheme color_scheme) const;
+  void set_preferences(const Preferences& preferences) const;
+  void set_assisted(bool is_assisted) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void mouse(const MouseEvent& event) const;
@@ -74,6 +75,6 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<Blobs> blobs,
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
-    ColorScheme color_scheme);
+    const Preferences& preferences);
 
 } // namespace host

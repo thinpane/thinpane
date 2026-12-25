@@ -10,7 +10,7 @@ use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
-    StackFrame,
+    Preferences, StackFrame,
 };
 use winit::event_loop::EventLoopProxy;
 
@@ -27,17 +27,24 @@ pub enum Wake {
     /// More of an image was downloaded.
     ImageProgress,
     Image(ImageRequest),
-    /// The system may have changed between light and dark mode.
-    ColorScheme(ColorScheme),
+    /// The user may have changed something in the desktop's settings.
+    Preferences(Preferences),
+    /// How much larger than usual the user wants text.
+    TextSize(f32),
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
     Clipboard(ClipboardRequest),
     /// The text that was asked for to paste it.
     Paste(Place, String),
-    /// An assistive tool wants to know what's in the window.
+    /// An assistive tool wants to know what's in the window, or doesn't any more.
     Accessibility,
     /// It wants something done.
     Assist(ActionRequest),
+    /// Screen readers should say something, and at once if it's urgent.
+    Announcement {
+        text: String,
+        is_urgent: bool,
+    },
     /// The app should start again, with what its script is now.
     Reload,
     /// Metro made the script.
@@ -128,6 +135,12 @@ impl Delegate for HostDelegate {
 
     fn link_requested(&self, request: LinkRequest) {
         links::handle(request);
+    }
+
+    fn announcement_requested(&self, text: String, is_urgent: bool) {
+        let _ = self
+            .proxy
+            .send_event(Wake::Announcement { text, is_urgent });
     }
 
     fn reload_requested(&self) {

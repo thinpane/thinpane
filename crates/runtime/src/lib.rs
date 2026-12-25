@@ -23,9 +23,9 @@ pub use ffi::{
     CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors,
     Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
     JsError, KeyPress, Length, LiveRegion, Modifiers, MouseAction, MouseEvent, Offset,
-    OptionalNumber, Outline, PointerEvents, RadialSize, Repeat, ResizeMode, Scrolling, StackFrame,
-    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink, TextParagraph,
-    TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode, Scrolling,
+    StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
+    TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 pub use text::TextContext;
 
@@ -47,12 +47,14 @@ mod ffi {
         column: i32,
     }
 
-    /// A window's size in logical pixels, and how many physical pixels each is.
+    /// A window's size in logical pixels, how many physical pixels each is, and how much
+    /// larger than usual the user wants text.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct WindowMetrics {
         width: f32,
         height: f32,
         scale: f32,
+        font_scale: f32,
     }
 
     /// What a view needs to be drawn, and found under the pointer.
@@ -899,6 +901,14 @@ mod ffi {
         Dark,
     }
 
+    /// What the user chose in the desktop's settings.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    struct Preferences {
+        color_scheme: ColorScheme,
+        reduced_motion: bool,
+        high_contrast: bool,
+    }
+
     extern "Rust" {
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -921,6 +931,7 @@ mod ffi {
             promise: UniquePtr<ImageQueryPromise>,
         );
         fn color_scheme_chosen(self: &Events, is_chosen: bool, color_scheme: ColorScheme);
+        fn announcement_requested(self: &Events, text: String, is_urgent: bool);
         fn reload_requested(self: &Events);
         fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
         fn remove_shortcut(self: &Events, id: i32);
@@ -1031,7 +1042,7 @@ mod ffi {
             blobs: Box<Blobs>,
             text_context: Box<TextContext>,
             metrics: &WindowMetrics,
-            color_scheme: ColorScheme,
+            preferences: &Preferences,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);
@@ -1039,7 +1050,8 @@ mod ffi {
         fn resize(&self, metrics: &WindowMetrics);
         fn set_visible(&self, is_visible: bool);
         fn set_focused(&self, is_focused: bool);
-        fn set_color_scheme(&self, color_scheme: ColorScheme);
+        fn set_preferences(&self, preferences: &Preferences);
+        fn set_assisted(&self, is_assisted: bool);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn mouse(&self, event: &MouseEvent);
@@ -1121,6 +1133,9 @@ pub trait Delegate: Send + Sync {
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>);
     fn clipboard_requested(&self, request: ClipboardRequest);
     fn link_requested(&self, request: LinkRequest);
+    /// The app wants screen readers to say something, and to stop what they're saying for it
+    /// if it's urgent.
+    fn announcement_requested(&self, text: String, is_urgent: bool);
     /// The app wants to start again. It only does in development mode.
     fn reload_requested(&self);
     /// The app wants to hear of some keys, like `Mod+K`, with [`Runtime::shortcut`].
@@ -1498,6 +1513,10 @@ impl Events {
             .color_scheme_chosen(is_chosen.then_some(color_scheme));
     }
 
+    fn announcement_requested(&self, text: String, is_urgent: bool) {
+        self.0.announcement_requested(text, is_urgent);
+    }
+
     fn reload_requested(&self) {
         self.0.reload_requested();
     }
@@ -1545,7 +1564,7 @@ impl Runtime {
         client: Arc<Client>,
         fonts: &[FontFile],
         metrics: WindowMetrics,
-        color_scheme: ColorScheme,
+        preferences: Preferences,
     ) -> Self {
         let blobs = Blobs::default();
         let text = TextContext::new(fonts);
@@ -1556,7 +1575,7 @@ impl Runtime {
             Box::new(blobs.clone()),
             Box::new(text.clone()),
             &metrics,
-            color_scheme,
+            &preferences,
         );
         Self {
             instance,
@@ -1604,9 +1623,14 @@ impl Runtime {
         self.instance.set_focused(is_focused);
     }
 
-    /// Tells the app that the system changed between light and dark mode.
-    pub fn set_color_scheme(&self, color_scheme: ColorScheme) {
-        self.instance.set_color_scheme(color_scheme);
+    /// Has to be called when the user changes them. Telling it the same again does nothing.
+    pub fn set_preferences(&self, preferences: Preferences) {
+        self.instance.set_preferences(&preferences);
+    }
+
+    /// Whether there are assistive tools, like screen readers. There are none at first.
+    pub fn set_assisted(&self, is_assisted: bool) {
+        self.instance.set_assisted(is_assisted);
     }
 
     /// Takes what changed in the tree of views since the last call, to apply all

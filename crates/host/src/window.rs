@@ -11,8 +11,8 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset, Runtime,
-    WindowMetrics,
+    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset,
+    Preferences, Runtime, WindowMetrics,
 };
 use text::{FontFile, Unit};
 use url::Url;
@@ -45,6 +45,7 @@ use crate::{
     input_method::InputMethod,
     keys::{self, Edit},
     shortcuts::{self, Press, Shortcuts},
+    text_size,
     tree::{KeyScroll, Request, ViewTree},
 };
 
@@ -65,7 +66,9 @@ pub fn run(
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    let (color_scheme, _subscription) = appearance::follow_color_scheme(proxy.clone());
+    // Both are asked for at the same time.
+    let font_scale = text_size::follow(proxy.clone());
+    let (preferences, _subscription) = appearance::follow_preferences(proxy.clone());
     let server = script.is_none().then(|| {
         let mut server = DevServer::new(url.clone(), proxy.clone());
         server.load();
@@ -78,7 +81,8 @@ pub fn run(
         url,
         server,
         proxy,
-        color_scheme,
+        preferences,
+        font_scale: font_scale(),
         open: None,
     })
 }
@@ -92,8 +96,9 @@ struct Host<'a> {
     /// In development mode.
     server: Option<DevServer>,
     proxy: EventLoopProxy<Wake>,
-    /// The system's.
-    color_scheme: ColorScheme,
+    preferences: Preferences,
+    /// How much larger than usual the user wants text.
+    font_scale: f32,
     open: Option<OpenWindow>,
 }
 
@@ -128,7 +133,7 @@ impl Host<'_> {
     fn open(&self, event_loop: &ActiveEventLoop, script: &[u8]) -> OpenWindow {
         let attributes = Window::default_attributes()
             .with_title(self.app.title)
-            .with_theme(appearance::theme(self.color_scheme, None))
+            .with_theme(appearance::theme(self.preferences.color_scheme, None))
             // Assistive tools have to know of it before it's shown.
             .with_visible(false);
         let window = event_loop
@@ -139,7 +144,7 @@ impl Host<'_> {
         let window = Arc::new(window);
 
         // The app starts on its own thread while the renderer does on this one.
-        let metrics = metrics(&window);
+        let metrics = metrics(&window, self.font_scale);
         let (runtime, images, shortcuts) = self.start_app(script, metrics);
 
         let size = window.inner_size();
@@ -192,9 +197,9 @@ impl Host<'_> {
         // This ends the old app.
         drop((runtime, images));
         input_method.set_field(&window, None, None);
-        window.set_theme(appearance::theme(self.color_scheme, None));
+        window.set_theme(appearance::theme(self.preferences.color_scheme, None));
 
-        let metrics = metrics(&window);
+        let metrics = metrics(&window, self.font_scale);
         let (runtime, images, shortcuts) = self.start_app(script, metrics);
         let open = OpenWindow {
             runtime,
@@ -218,6 +223,7 @@ impl Host<'_> {
             window,
         };
         open.report_visibility();
+        open.report_assistance();
         open.window.request_redraw();
         open
     }
@@ -239,7 +245,7 @@ impl Host<'_> {
             client.clone(),
             self.fonts,
             metrics,
-            self.color_scheme,
+            self.preferences,
         );
         runtime.load_script(script, self.url.as_str());
         if self.server.is_some() {
@@ -267,8 +273,8 @@ impl Host<'_> {
 }
 
 impl OpenWindow {
-    fn resize(&mut self) {
-        let metrics = metrics(&self.window);
+    fn resize(&mut self, font_scale: f32) {
+        let metrics = metrics(&self.window, font_scale);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
             self.metrics = metrics;
@@ -323,6 +329,11 @@ impl OpenWindow {
                 Affine::scale(scale),
             );
         });
+    }
+
+    /// Tells the app whether there are assistive tools.
+    fn report_assistance(&self) {
+        self.runtime.set_assisted(self.accessibility.is_used());
     }
 
     fn assist(&mut self, request: &ActionRequest) {
@@ -671,13 +682,14 @@ fn offset(scroll: Vec2) -> Offset {
     }
 }
 
-fn metrics(window: &Window) -> WindowMetrics {
+fn metrics(window: &Window, font_scale: f32) -> WindowMetrics {
     let scale = window.scale_factor();
     let size: LogicalSize<f32> = window.inner_size().to_logical(scale);
     WindowMetrics {
         width: size.width,
         height: size.height,
         scale: scale as f32,
+        font_scale,
     }
 }
 
@@ -691,8 +703,11 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
-        if let Wake::ColorScheme(color_scheme) = wake {
-            self.color_scheme = color_scheme;
+        // The window may not be open yet.
+        match wake {
+            Wake::Preferences(preferences) => self.preferences = preferences,
+            Wake::TextSize(font_scale) => self.font_scale = font_scale,
+            _ => {}
         }
         match (wake, &mut self.open) {
             (Wake::Reload, _) => {
@@ -726,7 +741,15 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.images
                     .query(uris, move |images| promise.resolve(images));
             }
-            (Wake::Accessibility, Some(open)) => open.update_accessibility(),
+            (Wake::Accessibility, Some(open)) => {
+                open.update_accessibility();
+                open.report_assistance();
+            }
+            (Wake::Announcement { text, is_urgent }, Some(open)) => {
+                if open.accessibility.announce(&text, is_urgent) {
+                    open.update_accessibility();
+                }
+            }
             (Wake::Assist(request), Some(open)) => open.assist(&request),
             (Wake::Clipboard(ClipboardRequest::Write(text)), Some(open)) => {
                 open.clipboard.write(Board::Clipboard, text);
@@ -742,14 +765,15 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 }
                 open.report_text();
             }
-            (Wake::ColorScheme(color_scheme), Some(open)) => {
-                open.runtime.set_color_scheme(color_scheme);
-                let theme = appearance::theme(color_scheme, open.color_scheme);
+            (Wake::Preferences(preferences), Some(open)) => {
+                open.runtime.set_preferences(preferences);
+                let theme = appearance::theme(preferences.color_scheme, open.color_scheme);
                 open.window.set_theme(theme);
             }
+            (Wake::TextSize(font_scale), Some(open)) => open.resize(font_scale),
             (Wake::ColorSchemeChosen(color_scheme), Some(open)) => {
                 open.color_scheme = color_scheme;
-                let theme = appearance::theme(self.color_scheme, color_scheme);
+                let theme = appearance::theme(self.preferences.color_scheme, color_scheme);
                 open.window.set_theme(theme);
             }
         }
@@ -762,7 +786,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
         open.accessibility.handle(&open.window, &event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => open.resize(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                open.resize(self.font_scale)
+            }
             // Frames aren't drawn while the window is hidden, so one is needed
             // when it shows again.
             WindowEvent::Occluded(is_occluded) => {

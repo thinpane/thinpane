@@ -1692,6 +1692,53 @@ function AssistedText() {
   );
 }
 
+// It's green while there are assistive tools.
+function Announcing() {
+  const [isAssisted, setAssisted] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setAssisted);
+    AccessibilityInfo.addEventListener('screenReaderChanged', setAssisted);
+  }, []);
+  return (
+    <View style={{flex: 1, backgroundColor: isAssisted ? '#00ff00' : '#ff0000'}}>
+      <Pressable role="button" onPress={() => AccessibilityInfo.announceForAccessibility('Saved')}>
+        <Text>Save</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// Text and a field with blue behind them, then whether the user wants less motion and more
+// contrast.
+function UserNeeds() {
+  const [needs, setNeeds] = useState([false, false]);
+  useEffect(() => {
+    const update = () =>
+      Promise.all([
+        AccessibilityInfo.isReduceMotionEnabled(),
+        AccessibilityInfo.isDarkerSystemColorsEnabled(),
+      ]).then(setNeeds);
+    update();
+    AccessibilityInfo.addEventListener('reduceMotionChanged', update);
+    AccessibilityInfo.addEventListener('darkerSystemColorsChanged', update);
+  }, []);
+  const text = {width: 50, padding: 0, lineHeight: 20, color: '#0000ff', backgroundColor: '#0000ff'};
+  return (
+    <View style={{flexDirection: 'row', alignItems: 'flex-start'}}>
+      <Text style={text}>a</Text>
+      <TextInput autoFocus multiline caretHidden style={text} />
+      {needs.map((isOn, index) => (
+        <View
+          key={index}
+          style={{width: 50, height: 50, backgroundColor: isOn ? '#00ff00' : '#ff0000'}}
+        />
+      ))}
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Announcing', () => Announcing);
+AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('AppFonts', () => AppFonts);
 AppRegistry.registerComponent('Borders', () => Borders);
 AppRegistry.registerComponent('Clipping', () => Clipping);

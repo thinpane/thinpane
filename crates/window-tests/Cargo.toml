@@ -23,5 +23,5 @@ host = { path = "../host" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 test-bundle = { path = "../test-bundle" }
 test-compositor = { path = "../test-compositor" }
-tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync"] }
+tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }
 zbus = { version = "5.19", default-features = false, features = ["p2p", "tokio"] }

@@ -9,6 +9,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use test_compositor::{App, Key};
@@ -16,6 +17,7 @@ use tokio::{
     runtime::Runtime,
     sync::Notify,
     sync::mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError, unbounded_channel},
+    time::timeout,
 };
 use zbus::{
     Connection, Message, MessageStream, Proxy,
@@ -76,6 +78,14 @@ impl Registry {
     }
 }
 
+/// AccessKit introduces the app slightly before it listens to questions, and earlier ones
+/// never get an answer.
+async fn wait_for_answers(app: &Connection) {
+    const PEER: Option<&str> = Some("org.freedesktop.DBus.Peer");
+    let ask = || app.call_method(None::<&str>, "/", PEER, "Ping", &());
+    while timeout(Duration::from_millis(100), ask()).await.is_err() {}
+}
+
 /// A desktop where a screen reader can run.
 struct Desktop {
     runtime: Runtime,
@@ -122,6 +132,7 @@ impl Desktop {
                 })
                 .await;
                 is_ready.notified().await;
+                wait_for_answers(&connection).await;
                 let (announce, announced) = unbounded_channel();
                 tokio::spawn(collect_announcements(connection.clone(), announce));
                 let _ = sender.send((connection, announced));
@@ -750,4 +761,23 @@ fn screen_readers_never_hear_passwords() {
     app.press_key(&[], Key::X);
     reader.wait_for_announcement(&mut app, "insert •");
     assert_eq!(reader.text("Secret").unwrap(), "•".repeat(8));
+}
+
+#[test]
+fn apps_can_announce() {
+    const RED: [u8; 3] = [255, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    let (mut desktop, mut app) = Desktop::open("Announcing", false);
+    app.wait_for(|picture| picture.pixel(100, 400) == RED);
+    let mut reader = desktop.start_screen_reader(&mut app);
+    // The app knows of it.
+    app.wait_for(|picture| picture.pixel(100, 400) == GREEN);
+    reader.wait_for_line(&mut app, "button \"Save\"");
+    // The same can be said again.
+    for _ in 0..2 {
+        reader.act("Save", Act::Press).unwrap();
+        reader.wait_for_announcement(&mut app, "Saved");
+    }
+    desktop.set_screen_reader(false);
+    app.wait_for(|picture| picture.pixel(100, 400) == RED);
 }

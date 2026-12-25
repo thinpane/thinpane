@@ -91,6 +91,10 @@ react::Size TextInputShadowNode::measureContent(
   if (const auto text = string.getString();
       text == state.reactTreeAttributedString.getString() && text != typed.getString()) {
     string = typed;
+    // The user may want another size since it was typed.
+    for (auto& fragment : string.getFragments()) {
+      fragment.textAttributes.fontSizeMultiplier = context.fontSizeMultiplier;
+    }
   }
   if (string.isEmpty()) {
     // Without any text, it's still as tall as a line.
@@ -119,7 +123,7 @@ void TextInputComponentDescriptor::adopt(react::ShadowNode& node) const {
 TextInput toTextInput(const react::ShadowView& view) {
   const auto& props = textInputProps(view);
   const auto& state = static_cast<const State&>(*view.state).getData();
-  const auto attributes = props.getEffectiveTextAttributes(1);
+  const auto attributes = props.getEffectiveTextAttributes(view.layoutMetrics.fontSizeMultiplier);
   const auto style = inStyle(attributes, " ");
   auto paragraph = toTextParagraph(style, props.paragraphAttributes);
   if (!props.multiline && !props.paragraphAttributes.textAlignVertical) {
@@ -181,7 +185,7 @@ void reportTextInput(const react::ShadowView& view, const TextInputEvent& event)
     case TextInputEventKind::Measure:
     case TextInputEventKind::Change: {
       // It's measured with this from now on, before JavaScript knows of it.
-      const auto base = textInputProps(view).getEffectiveTextAttributes(1);
+      const auto base = textInputProps(view).getEffectiveTextAttributes(view.layoutMetrics.fontSizeMultiplier);
       static_cast<const State&>(*view.state)
           .updateState([base, text, eventCount = event.event_count](const State::Data& old) {
             auto data = std::make_shared<State::Data>(old);

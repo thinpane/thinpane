@@ -3,6 +3,7 @@
 import {useEffect, useRef, useState} from 'react';
 import * as ReactNative from 'react-native';
 import {
+  AccessibilityInfo,
   AppRegistry,
   AppState,
   Appearance,
@@ -294,6 +295,7 @@ function System() {
   const colorScheme = useColorScheme();
   useEffect(() => console.log(`looks ${colorScheme}`), [colorScheme]);
   useEffect(() => {
+    global.AccessibilityInfo = AccessibilityInfo;
     global.Appearance = Appearance;
     global.Linking = Linking;
     global.report = promise =>
@@ -304,12 +306,34 @@ function System() {
     AppState.addEventListener('change', state =>
       console.log(`${state}, now ${AppState.currentState}`),
     );
+    for (const event of ['screenReader', 'reduceMotion', 'darkerSystemColors']) {
+      AccessibilityInfo.addEventListener(`${event}Changed`, isOn => console.log(`${event} ${isOn}`));
+    }
     AppState.addEventListener('focus', () => console.log('focus'));
     AppState.addEventListener('blur', () => console.log('blur'));
     Appearance.addChangeListener(appearance => console.log(`changed to ${appearance.colorScheme}`));
     Linking.getInitialURL().then(url => console.log(`initial link: ${url}`));
   }, []);
   return null;
+}
+
+// All of them have a size of 10, times what the user wants.
+function TextSizes() {
+  const {fontScale} = useWindowDimensions();
+  useEffect(() => console.log(`text is ${fontScale} times larger`), [fontScale]);
+  return (
+    <>
+      <Text style={styles.sized}>One</Text>
+      <Text style={styles.sized} allowFontScaling={false}>
+        One
+      </Text>
+      <Text style={styles.sized} maxFontSizeMultiplier={1.5}>
+        One
+      </Text>
+      <TextInput style={styles.sized} defaultValue="One" />
+      <TextInput style={styles.sized} defaultValue="One" allowFontScaling={false} />
+    </>
+  );
 }
 
 function Unsupported() {
@@ -389,6 +413,7 @@ function Picture() {
 }
 
 const styles = StyleSheet.create({
+  sized: {fontSize: 10, lineHeight: 20, letterSpacing: 1, padding: 0},
   image: {width: 100, height: 100, borderWidth: 1, padding: 2},
   scrolling: {flexGrow: 0, width: 100, height: 100, borderWidth: 5},
   container: {flex: 1, padding: 10, backgroundColor: 'white'},
@@ -438,3 +463,4 @@ AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('Broken', () => () => {
   throw new Error('broken component');
 });
+AppRegistry.registerComponent('TextSizes', () => TextSizes);
