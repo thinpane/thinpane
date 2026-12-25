@@ -7,7 +7,7 @@ string(REPLACE "HERMES_VERSION_NAME=" "" hermes_version "${hermes_version}")
 # Hermes and React Native have to share one copy of JSI.
 set(JSI_DIR ${REACT_COMMON_DIR}/jsi)
 set(HERMES_ENABLE_TEST_SUITE OFF)
-# JavaScript's `Intl`. Windows' own ICU only has a C API, and Hermes needs more.
+# JavaScript's `Intl`. It hasn't been tried with Windows' own ICU yet.
 if(NOT WIN32)
   set(HERMES_ENABLE_INTL ON)
 endif()

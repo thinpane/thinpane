@@ -126,6 +126,15 @@ fn formats_for_languages() {
         log((0.256).toLocaleString('en', {style: 'percent'}));
         log(new Intl.NumberFormat('en', {notation: 'compact'}).format(1234));
         log(new Intl.NumberFormat('ar-EG').format(-12));
+        const date = new Date(Date.UTC(2025, 6, 1, 14, 5));
+        const show = (language, options) =>
+            log(date.toLocaleString(language, {timeZone: 'UTC', ...options}));
+        show('it', {dateStyle: 'long'});
+        show('en-US', {timeStyle: 'short', hour12: false});
+        show('en-GB', {weekday: 'short', day: 'numeric', month: 'short'});
+        show('it', {timeZone: 'Asia/Tokyo', timeStyle: 'short'});
+        log(new Intl.DateTimeFormat('de', {timeZone: 'UTC', dateStyle: 'short'})
+            .formatToParts(date).map(part => part.type).join(' '));
         log('istanbul'.toLocaleUpperCase('tr'));
         log(['z', 'ä', 'a'].sort((a, b) => a.localeCompare(b, 'de')).join(''));
         log(['z', 'ä', 'a'].sort((a, b) => a.localeCompare(b, 'sv')).join(''));
@@ -136,6 +145,11 @@ fn formats_for_languages() {
         "26%",
         "1.2K",
         "\u{61c}-١٢",
+        "1 luglio 2025",
+        "14:05",
+        "Tue 1 Jul",
+        "23:05",
+        "day literal month literal year",
         "İSTANBUL",
         "aäz",
         "azä",
