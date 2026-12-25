@@ -11,9 +11,14 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
 };
 
-use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::{
+    FilterType, PixelTrait, ResizeAlg, ResizeOptions, Resizer,
+    images::{TypedImage, TypedImageRef},
+    pixels::{U8, U8x3, U8x4},
+};
 use image::{
-    DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbaImage, metadata::Orientation,
+    DynamicImage, ImageBuffer, ImageDecoder, ImageError, ImageReader, Limits, Pixel, RgbaImage,
+    metadata::Orientation,
 };
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
@@ -114,7 +119,7 @@ impl<'a> Image<'a> {
             // It shrinks before the rest, so that there's less to do.
             let (width, height) = turn(self.orientation, width, height);
             if (width, height) != (image.width(), image.height()) {
-                image = shrink(&image, width, height)?;
+                image = shrink(image, width, height)?;
             }
             image.apply_orientation(self.orientation);
             let mut image = image.into_rgba8();
@@ -147,11 +152,29 @@ fn turn(orientation: Orientation, width: u32, height: u32) -> (u32, u32) {
     }
 }
 
-fn shrink(image: &DynamicImage, width: u32, height: u32) -> Result<DynamicImage, Error> {
-    let mut shrunk = DynamicImage::new(width, height, image.color());
+fn shrink(image: DynamicImage, width: u32, height: u32) -> Result<DynamicImage, Error> {
+    // Resizing every pixel format takes megabytes of code, and others are rare.
+    let shrunk = match image {
+        DynamicImage::ImageLuma8(image) => shrink_pixels::<U8, _>(&image, width, height)?.into(),
+        DynamicImage::ImageRgb8(image) => shrink_pixels::<U8x3, _>(&image, width, height)?.into(),
+        image => shrink_pixels::<U8x4, _>(&image.into_rgba8(), width, height)?.into(),
+    };
+    Ok(shrunk)
+}
+
+fn shrink_pixels<P: PixelTrait, C: Pixel<Subpixel = u8>>(
+    image: &ImageBuffer<C, Vec<u8>>,
+    width: u32,
+    height: u32,
+) -> Result<ImageBuffer<C, Vec<u8>>, Error> {
+    let mut shrunk = ImageBuffer::new(width, height);
+    let source = TypedImageRef::<P>::from_buffer(image.width(), image.height(), image)
+        .expect("both formats have the same size");
+    let mut target = TypedImage::<P>::from_buffer(width, height, &mut shrunk)
+        .expect("both formats have the same size");
     let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::CatmullRom));
     Resizer::new()
-        .resize(image, &mut shrunk, &options)
+        .resize_typed(&source, &mut target, &options)
         .map_err(|error| Error::Broken(error.to_string()))?;
     Ok(shrunk)
 }

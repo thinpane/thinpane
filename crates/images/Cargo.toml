@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-fast_image_resize = { version = "6.2.0", features = ["image"] }
+fast_image_resize = "6.2.0"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # The version `image` uses.
 moxcms = "0.8.1"

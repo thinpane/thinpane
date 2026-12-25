@@ -1,9 +1,12 @@
 //! Decodes the files in `files`. Most show a quarter each of red, green, blue and
 //! white, on 40x20 pixels.
 
-use std::{fs, path::Path};
+use std::{fs, io::Cursor, path::Path};
 
-use image::{ColorType, ImageEncoder, codecs::png::PngEncoder};
+use image::{
+    ColorType, DynamicImage, GrayImage, ImageBuffer, ImageEncoder, Luma, Rgb,
+    codecs::png::PngEncoder,
+};
 use images::{Error, Image, blur, tint};
 use moxcms::ColorProfile;
 use peniko::{ImageAlphaType, ImageData, ImageFormat};
@@ -85,6 +88,20 @@ fn shrinks_but_never_grows() {
     }
     let image = decode(&file, 0, 0);
     assert_eq!((image.width, image.height), (1, 1));
+}
+
+#[test]
+fn shrinks_grays_and_deep_colors() {
+    let gray = GrayImage::from_pixel(8, 8, Luma([100]));
+    let deep = ImageBuffer::from_pixel(8, 8, Rgb([100_u16 * 257, 50 * 257, 200 * 257]));
+    for (image, color) in [
+        (DynamicImage::from(gray), [100, 100, 100, 255]),
+        (DynamicImage::from(deep), [100, 50, 200, 255]),
+    ] {
+        let mut file = Cursor::new(Vec::new());
+        image.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        assert_quarters(&decode(file.get_ref(), 4, 4), [color; 4]);
+    }
 }
 
 #[test]
