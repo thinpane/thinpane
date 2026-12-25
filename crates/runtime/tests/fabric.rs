@@ -19,6 +19,7 @@ use runtime::{
     ModalAnimation, Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents,
     Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase, SubmitBehavior, TextInput,
     TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    WindowRequest,
 };
 use text::TextLayout;
 
@@ -88,6 +89,8 @@ impl Delegate for Recorder {
     }
 
     fn remove_shortcut(&self, _: i32) {}
+
+    fn window_requested(&self, _: WindowRequest) {}
 
     fn clipboard_requested(&self, request: ClipboardRequest) {
         match request {

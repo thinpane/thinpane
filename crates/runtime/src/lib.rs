@@ -24,7 +24,9 @@ use sockets::Sockets;
 use transaction::Transaction;
 
 pub use blobs::Blobs;
-pub use delegate::{ClipboardRequest, Delegate, ImageRequest, LinkRequest, LogLevel};
+pub use delegate::{
+    ClipboardRequest, Delegate, ImageRequest, LinkRequest, LogLevel, WindowRequest,
+};
 pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
     CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges,
@@ -188,6 +190,11 @@ impl Runtime {
     /// Tells the app that the keys of a shortcut were pressed.
     pub fn shortcut(&self, id: i32) {
         self.instance.shortcut(id);
+    }
+
+    /// Asks the app what to do when the user closes the window, if it wants that.
+    pub fn ask_to_close(&self) {
+        self.instance.ask_to_close();
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where

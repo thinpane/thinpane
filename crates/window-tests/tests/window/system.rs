@@ -6,7 +6,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     process::Command,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use test_compositor::{App, Board, Key, Picture};
@@ -273,4 +273,71 @@ fn opens_links() {
         fs::read_to_string(opened).unwrap(),
         "https://example.org/a%20b\n"
     );
+}
+
+#[test]
+fn gives_the_window_a_title() {
+    let mut app = open("Titles", 200, 100);
+    app.wait_for_title("Titles");
+    app.wait_for_title("Chats (0)");
+    app.click(50, 75);
+    app.wait_for_title("Chats (1)");
+    // The dialog is newer, also than what changes behind it.
+    app.click(150, 75);
+    app.wait_for_title("Settings");
+    app.click(50, 75);
+    app.click(150, 75);
+    app.wait_for_title("Titles");
+}
+
+#[test]
+fn asks_before_closing() {
+    let mut app = open("Unsaved", 200, 100);
+    app.wait_for(|picture| picture.pixel(25, 50) == RED);
+    app.click(25, 50);
+    app.wait_for(|picture| picture.pixel(25, 50) == BLUE);
+    for x in [75, 125] {
+        app.request_close();
+        app.wait_for(|picture| picture.pixel(x, 50) == BLUE);
+    }
+    // Nothing is left to save.
+    app.click(25, 50);
+    app.wait_for(|picture| picture.pixel(25, 50) == RED);
+    assert!(app.close().success());
+
+    let mut app = open("Unsaved", 200, 100);
+    app.wait_for(|picture| picture.pixel(25, 50) == RED);
+    app.click(25, 50);
+    app.wait_for(|picture| picture.pixel(25, 50) == BLUE);
+    app.click(175, 50);
+    assert!(app.wait_until_ended().success());
+}
+
+#[test]
+fn closes_when_the_app_is_stuck() {
+    let mut app = open("Stuck", 200, 100);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+    app.click(50, 50);
+    // Closing comes before presses that are as new.
+    pause(&mut app, 200);
+    app.request_close();
+    pause(&mut app, 200);
+    // The app had little time to answer.
+    app.request_close();
+    pause(&mut app, 2000);
+    assert!(app.close().success());
+
+    // It doesn't matter if it never wanted to be asked.
+    let mut app = open("StuckForever", 200, 100);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+    app.click(50, 50);
+    pause(&mut app, 200);
+    assert!(app.close().success());
+}
+
+/// Gives the app time, in milliseconds, in which it has to go on running.
+#[track_caller]
+fn pause(app: &mut App, duration: u64) {
+    let end = Instant::now() + Duration::from_millis(duration);
+    app.run_until(|| Instant::now() >= end, String::new);
 }

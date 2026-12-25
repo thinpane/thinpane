@@ -15,7 +15,7 @@ use std::{
 
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
-    Preferences, Runtime, WindowMetrics,
+    Preferences, Runtime, WindowMetrics, WindowRequest,
 };
 use url::Url;
 
@@ -82,6 +82,8 @@ impl Delegate for Recorder {
     }
 
     fn remove_shortcut(&self, _: i32) {}
+
+    fn window_requested(&self, _: WindowRequest) {}
 
     fn clipboard_requested(&self, _: ClipboardRequest) {
         unreachable!("no app here asks for it");

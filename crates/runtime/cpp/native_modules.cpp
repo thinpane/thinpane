@@ -17,6 +17,7 @@
 #include "settler.h"
 #include "shortcuts.h"
 #include "web_sockets.h"
+#include "window.h"
 
 namespace host {
 
@@ -318,6 +319,9 @@ void installNativeModules(
         if (name == "BlobModule") {
           return makeBlobModule(runtime, jsInvoker, blobs, webSockets);
         }
+        if (name == "DeviceEventManager") {
+          return makeDeviceEventManager(jsInvoker, events);
+        }
         if (name == "FileReaderModule") {
           return makeFileReader(jsInvoker, blobs);
         }
@@ -335,6 +339,9 @@ void installNativeModules(
         }
         if (name == "WebSocketModule") {
           return makeWebSocketModule(jsInvoker, webSockets, blobs);
+        }
+        if (name == "Window") {
+          return makeWindow(jsInvoker, events);
         }
         return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
       });

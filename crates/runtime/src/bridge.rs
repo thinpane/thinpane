@@ -952,6 +952,10 @@ pub mod ffi {
         fn reload_requested(self: &Events);
         fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
         fn remove_shortcut(self: &Events, id: i32);
+        fn window_title_chosen(self: &Events, is_chosen: bool, title: String);
+        fn window_asks_before_closing(self: &Events, asks: bool);
+        fn window_asked(self: &Events);
+        fn window_close_requested(self: &Events);
         fn clipboard_write_requested(self: &Events, text: String);
         fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
@@ -1081,6 +1085,7 @@ pub mod ffi {
         fn accessibility_action(&self, tag: i32, name: &str);
         fn key(&self, tag: i32, key: &KeyPress);
         fn shortcut(&self, id: i32);
+        fn ask_to_close(&self);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);

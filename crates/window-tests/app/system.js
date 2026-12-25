@@ -4,6 +4,7 @@ import {
   Appearance,
   AppRegistry,
   AppState,
+  BackHandler,
   Linking,
   Pressable,
   Text,
@@ -11,6 +12,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
+import {useCloseRequest, useWindowTitle} from 'thinpane';
 
 // Blue in dark mode and red in light mode, which a click chooses.
 function ColorScheme() {
@@ -85,7 +87,61 @@ function UserNeeds() {
   );
 }
 
+// The left half counts in the title, which stops at 2. The right one opens and closes a
+// dialog that has its own.
+function Titles() {
+  const [count, setCount] = useState(0);
+  const [isOpen, setIsOpen] = useState(false);
+  useWindowTitle(count < 2 ? `Chats (${count})` : null);
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      <Pressable onPress={() => setCount(count + 1)} style={{flex: 1, backgroundColor: '#ff0000'}} />
+      <Pressable onPress={() => setIsOpen(!isOpen)} style={{flex: 1, backgroundColor: '#0000ff'}}>
+        {isOpen && <TitledDialog />}
+      </Pressable>
+    </View>
+  );
+}
+
+function TitledDialog() {
+  useWindowTitle('Settings');
+  return <View style={{height: 50, backgroundColor: '#ffff00'}} />;
+}
+
+// Blue once there's something to save, which a press on the left does, and gets wider
+// each time the window should close. A press on the right quits without asking.
+function Unsaved() {
+  const [hasChanges, setHasChanges] = useState(false);
+  const [asked, setAsked] = useState(0);
+  useCloseRequest(hasChanges ? () => setAsked(asked + 1) : null);
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      <Pressable
+        onPress={() => setHasChanges(!hasChanges)}
+        style={{width: 50 + asked * 50, backgroundColor: hasChanges ? '#0000ff' : '#ff0000'}}
+      />
+      <Pressable
+        onPress={() => BackHandler.exitApp()}
+        style={{flex: 1, backgroundColor: '#ffff00'}}
+      />
+    </View>
+  );
+}
+
+// Gets stuck when pressed.
+function Stuck({asks}) {
+  const loop = () => {
+    while (true);
+  };
+  useCloseRequest(asks ? () => {} : null);
+  return <Pressable onPress={loop} style={{flex: 1, backgroundColor: '#ff0000'}} />;
+}
+
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Focus', () => Focus);
 AppRegistry.registerComponent('Links', () => Links);
+AppRegistry.registerComponent('Titles', () => Titles);
+AppRegistry.registerComponent('Unsaved', () => Unsaved);
+AppRegistry.registerComponent('Stuck', () => () => <Stuck asks />);
+AppRegistry.registerComponent('StuckForever', () => Stuck);

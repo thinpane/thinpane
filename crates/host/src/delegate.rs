@@ -10,7 +10,7 @@ use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
-    Preferences, StackFrame,
+    Preferences, StackFrame, WindowRequest,
 };
 use winit::event_loop::EventLoopProxy;
 
@@ -47,6 +47,7 @@ pub enum Wake {
     },
     /// The app should start again, with what its script is now.
     Reload,
+    Window(WindowRequest),
     /// Metro made the script.
     Script(Vec<u8>),
 }
@@ -156,6 +157,10 @@ impl Delegate for HostDelegate {
 
     fn remove_shortcut(&self, id: i32) {
         self.shortcuts.lock().unwrap().remove(&id);
+    }
+
+    fn window_requested(&self, request: WindowRequest) {
+        let _ = self.proxy.send_event(Wake::Window(request));
     }
 }
 

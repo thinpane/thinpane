@@ -131,6 +131,7 @@ add_library(host STATIC
   text_links.cpp
   view_data.cpp
   web_sockets.cpp
+  window.cpp
   # The module's own CMake file always adds the ones for Android too.
   ${REACT_COMMON_DIR}/react/renderer/components/textinput/BaseTextInputProps.cpp
   ${REACT_COMMON_DIR}/react/renderer/components/textinput/TextInputEventEmitter.cpp)

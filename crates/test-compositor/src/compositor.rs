@@ -337,6 +337,13 @@ impl Compositor {
         })
     }
 
+    pub fn title(&self) -> Option<String> {
+        with_states(self.window.as_ref()?.wl_surface(), |states| {
+            let window = states.data_map.get::<XdgToplevelSurfaceData>().unwrap();
+            window.lock().unwrap().title.clone()
+        })
+    }
+
     /// Tells the app to draw the next frame.
     pub fn next_frame(&mut self) {
         let time = self.time();

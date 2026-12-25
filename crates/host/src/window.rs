@@ -1,3 +1,4 @@
+mod closing;
 mod editing;
 mod keyboard;
 mod menu;
@@ -16,7 +17,7 @@ use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
     ClipboardRequest, ColorScheme, ImageRequest, Modifiers, Offset, Preferences, Runtime,
-    ScrollPhase, WindowMetrics,
+    ScrollPhase, WindowMetrics, WindowRequest,
 };
 use text::FontFile;
 use url::Url;
@@ -31,6 +32,8 @@ use winit::{
     keyboard::PhysicalKey,
     window::{Window, WindowId},
 };
+
+use closing::{Answer, Closing};
 
 use crate::{
     App,
@@ -120,6 +123,7 @@ struct OpenWindow {
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     title: String,
+    closing: Closing,
     /// Whether nothing of the window can be seen, as far as the system tells.
     is_occluded: bool,
     /// Whether it has the keyboard.
@@ -180,6 +184,7 @@ impl Host<'_> {
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
+            closing: Closing::default(),
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
@@ -203,7 +208,6 @@ impl Host<'_> {
             shortcut_keys,
             renderer,
             accessibility,
-            title,
             is_occluded,
             is_focused,
             mut input_method,
@@ -215,6 +219,7 @@ impl Host<'_> {
         // This ends the old app.
         drop((runtime, images));
         input_method.set_field(&window, None, None);
+        window.set_title(self.app.title);
         window.set_theme(appearance::theme(self.preferences.color_scheme, None));
 
         let metrics = metrics(&window, self.font_scale);
@@ -230,7 +235,8 @@ impl Host<'_> {
             swipe: None,
             renderer,
             accessibility,
-            title,
+            title: self.app.title.to_owned(),
+            closing: Closing::default(),
             is_occluded,
             is_focused,
             blink: Blink::default(),
@@ -677,6 +683,16 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 let theme = appearance::theme(preferences.color_scheme, open.color_scheme);
                 open.window.set_theme(theme);
             }
+            (Wake::Window(request), Some(open)) => match request {
+                WindowRequest::SetTitle(title) => {
+                    open.title = title.unwrap_or_else(|| self.app.title.to_owned());
+                    open.window.set_title(&open.title);
+                    open.update_accessibility();
+                }
+                WindowRequest::AskBeforeClosing(asks) => open.closing.asks = asks,
+                WindowRequest::Asked => open.closing.answered(),
+                WindowRequest::Close => event_loop.exit(),
+            },
             (Wake::TextSize(font_scale), Some(open)) => open.resize(font_scale),
             (Wake::ColorSchemeChosen(color_scheme), Some(open)) => {
                 open.color_scheme = color_scheme;
@@ -692,7 +708,11 @@ impl ApplicationHandler<Wake> for Host<'_> {
         };
         open.accessibility.handle(&open.window, &event);
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => match open.closing.request(Instant::now()) {
+                Answer::Close => event_loop.exit(),
+                Answer::AskApp => open.runtime.ask_to_close(),
+                Answer::Wait => {}
+            },
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 open.resize(self.font_scale)
             }

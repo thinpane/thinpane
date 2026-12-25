@@ -54,6 +54,7 @@ class Instance {
   void accessibility_action(int32_t tag, rust::Str name) const;
   void key(int32_t tag, const KeyPress& key) const;
   void shortcut(int32_t id) const;
+  void ask_to_close() const;
   void text_input(int32_t tag, const TextInputEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const;
@@ -66,6 +67,8 @@ class Instance {
   void run_animations() const;
 
  private:
+  void interrupt() const;
+
   struct State;
   std::unique_ptr<State> state_;
 };

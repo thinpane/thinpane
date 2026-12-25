@@ -492,6 +492,24 @@ impl App {
         self.compositor.opened_windows
     }
 
+    /// Waits until the window has a title.
+    #[track_caller]
+    pub fn wait_for_title(&mut self, title: &str) {
+        let deadline = Instant::now() + TIMEOUT;
+        while self.compositor.title().as_deref() != Some(title) {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => panic!("the app ended"),
+                Progress::TimedOut => panic!("the title is {:?}", self.compositor.title()),
+            }
+        }
+    }
+
+    /// Presses the window's close button, which the app may not agree with.
+    pub fn request_close(&self) {
+        self.compositor.close_window();
+    }
+
     /// Closes the window, as its close button would, and waits for the app to
     /// end.
     #[track_caller]

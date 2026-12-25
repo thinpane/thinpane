@@ -1,0 +1,84 @@
+import {useEffect, useMemo} from 'react';
+import {BackHandler, DeviceEventEmitter, TurboModuleRegistry} from 'react-native';
+
+const Window = TurboModuleRegistry.getEnforcing('Window');
+
+// What components want, by an id that's greater for newer ones.
+const titles = new Map();
+const closeHandlers = new Map();
+let lastId = 0;
+// What the window was told.
+let title = null;
+let asksBeforeClosing = false;
+
+/**
+ * Gives the window a title. If it's null, the window has the one it opened with.
+ *
+ * If several components do, the window has the title of the one that did last.
+ */
+export function useWindowTitle(title) {
+  useWish(titles, title, updateTitle);
+}
+
+/**
+ * Calls a function when the user closes the window, instead of closing it. If it's null,
+ * the window closes. `BackHandler.exitApp()` closes it without asking.
+ *
+ * If several components do, only the one that did last is asked.
+ */
+export function useCloseRequest(handler) {
+  useWish(closeHandlers, handler, updateClosing);
+}
+
+function useWish(wishes, value, update) {
+  const isActive = value != null;
+  // Made while rendering, because effects run for children first, and a child is newer
+  // than what it's in.
+  const id = useMemo(() => (isActive ? ++lastId : null), [isActive]);
+  useEffect(() => {
+    if (id != null) {
+      wishes.set(id, value);
+      update();
+    }
+  }, [id, value]);
+  // Not together with the above, so that nothing older shows in between.
+  useEffect(() => {
+    if (id != null) {
+      return () => {
+        wishes.delete(id);
+        update();
+      };
+    }
+  }, [id]);
+}
+
+function newest(wishes) {
+  return wishes.get(Math.max(...wishes.keys())) ?? null;
+}
+
+function updateTitle() {
+  const wanted = newest(titles);
+  if (wanted !== title) {
+    title = wanted;
+    Window.setTitle(title);
+  }
+}
+
+function updateClosing() {
+  const wanted = closeHandlers.size > 0;
+  if (wanted !== asksBeforeClosing) {
+    asksBeforeClosing = wanted;
+    Window.askBeforeClosing(wanted);
+  }
+}
+
+DeviceEventEmitter.addListener('windowCloseRequested', () => {
+  // The function may be gone since the window was told.
+  const handler = newest(closeHandlers) ?? BackHandler.exitApp;
+  try {
+    handler();
+  } finally {
+    // Until then the app counts as stuck, and then the window can close without it.
+    Window.asked();
+  }
+});

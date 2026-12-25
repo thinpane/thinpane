@@ -31,6 +31,18 @@ pub trait Delegate: Send + Sync {
     /// Fails if they don't make sense. A greater `id` is newer.
     fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String>;
     fn remove_shortcut(&self, id: i32);
+    fn window_requested(&self, request: WindowRequest);
+}
+
+/// What JavaScript wants of the window.
+pub enum WindowRequest {
+    /// Its own title again if there is none.
+    SetTitle(Option<String>),
+    /// Whether [`Runtime::ask_to_close`] has to be called instead of closing it.
+    AskBeforeClosing(bool),
+    /// The app has been asked, and decides itself what to do.
+    Asked,
+    Close,
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -137,6 +149,24 @@ impl Events {
 
     pub fn remove_shortcut(&self, id: i32) {
         self.0.remove_shortcut(id);
+    }
+
+    pub fn window_title_chosen(&self, is_chosen: bool, title: String) {
+        let request = WindowRequest::SetTitle(is_chosen.then_some(title));
+        self.0.window_requested(request);
+    }
+
+    pub fn window_asks_before_closing(&self, asks: bool) {
+        self.0
+            .window_requested(WindowRequest::AskBeforeClosing(asks));
+    }
+
+    pub fn window_asked(&self) {
+        self.0.window_requested(WindowRequest::Asked);
+    }
+
+    pub fn window_close_requested(&self) {
+        self.0.window_requested(WindowRequest::Close);
     }
 
     pub fn clipboard_write_requested(&self, text: String) {

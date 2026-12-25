@@ -1,5 +1,7 @@
 #include "instance.h"
 
+#include <chrono>
+#include <future>
 #include <string>
 
 #include <cxxreact/JSBigString.h>
@@ -29,6 +31,8 @@ namespace react = facebook::react;
 struct Instance::State {
   std::shared_ptr<rust::Box<Events>> events;
   std::shared_ptr<JsThread> thread;
+  // Belongs to the one below.
+  facebook::hermes::HermesRuntime* hermes{nullptr};
   std::unique_ptr<react::ReactInstance> react;
   WindowMetrics metrics;
   std::shared_ptr<Dimensions> dimensions;
@@ -69,7 +73,7 @@ void setFeatureFlags() {
   (void)done;
 }
 
-std::unique_ptr<jsi::Runtime> makeHermes() {
+std::unique_ptr<facebook::hermes::HermesRuntime> makeHermes() {
   // React Native's scheduler expects the engine to run promise callbacks itself.
   return facebook::hermes::makeHermesRuntime(
       hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
@@ -157,8 +161,10 @@ Instance::Instance(
   auto timerManager = std::make_shared<react::TimerManager>(std::move(registry));
   timers->setTimerManager(timerManager);
 
+  auto hermes = makeHermes();
+  state_->hermes = hermes.get();
   state_->react = std::make_unique<react::ReactInstance>(
-      std::make_unique<react::JSIRuntimeHolder>(makeHermes()),
+      std::make_unique<react::JSIRuntimeHolder>(std::move(hermes)),
       thread,
       timerManager,
       [events](jsi::Runtime&, const react::JsErrorHandler::ProcessedError& error) {
@@ -204,9 +210,20 @@ Instance::Instance(
   });
 }
 
+// Ends whatever JavaScript does if that takes too long, as it may never end by itself.
+void Instance::interrupt() const {
+  auto done = std::make_shared<std::promise<void>>();
+  auto finished = done->get_future();
+  state_->thread->runOnQueue([done] { done->set_value(); });
+  while (finished.wait_for(std::chrono::seconds(1)) == std::future_status::timeout) {
+    state_->hermes->asyncTriggerTimeout();
+  }
+}
+
 // The thread stops before the runtime it uses goes away, and the renderer goes
 // before the scheduler it uses.
 Instance::~Instance() {
+  interrupt();
   state_->fabric->stop();
   state_->thread->runOnQueueSync([this] { state_->frames->stop(); });
   state_->thread->quitSynchronous();
@@ -299,6 +316,11 @@ void Instance::key(int32_t tag, const KeyPress& key) const {
 void Instance::shortcut(int32_t id) const {
   state_->react->callFunctionOnModule(
       "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
+}
+
+void Instance::ask_to_close() const {
+  state_->react->callFunctionOnModule(
+      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowCloseRequested"));
 }
 
 void Instance::text_input(int32_t tag, const TextInputEvent& event) const {
