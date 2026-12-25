@@ -105,3 +105,29 @@ fn draws_switches_and_indicators() {
         assert_picture(name, &picture);
     }
 }
+
+#[test]
+fn draws_nothing_for_what_is_out_of_view() {
+    let mut app = open("IndicatorBelow", 60, 100);
+    app.wait_for(|picture| picture.pixel(30, 50) == BLUE);
+    app.wait_for(|picture| picture.pixel(30, 50) == GREEN);
+    // It takes a moment to notice.
+    app.measure(Duration::from_millis(800), 60, |_| {});
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert_eq!(measured.frames, 0);
+
+    // It turns as soon as it can be seen, and is left alone again after.
+    app.move_mouse(30, 50);
+    app.turn_wheel(20);
+    for _ in 0..2 {
+        app.wait_for(|picture| picture.pixel(3, 70) == RED);
+        app.wait_for(|picture| picture.pixel(3, 70) == WHITE);
+    }
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert!(measured.frames > 20);
+    app.turn_wheel(-20);
+    app.wait_for(|picture| picture.pixel(30, 50) == GREEN);
+    app.measure(Duration::from_millis(800), 60, |_| {});
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert_eq!(measured.frames, 0);
+}

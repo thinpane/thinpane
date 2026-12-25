@@ -10,6 +10,7 @@ mod delegate;
 mod development;
 mod downloads;
 mod filter;
+mod frames;
 mod gradient;
 mod image;
 mod image_loader;

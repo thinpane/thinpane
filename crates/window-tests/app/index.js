@@ -1792,6 +1792,23 @@ function MovingModal({animationType}) {
   );
 }
 
+// The modal closes 100 ms after it opens.
+function FlashingModal() {
+  const [isOpen, setIsOpen] = useState(false);
+  const flash = () => {
+    setIsOpen(true);
+    setTimeout(() => setIsOpen(false), 100);
+  };
+  return (
+    <ScrollView>
+      <Pressable onPress={flash} style={{height: 200, backgroundColor: '#ff0000'}}>
+        <Modal visible={isOpen} animationType="fade" backdropColor="#0000ff" />
+      </Pressable>
+      <ActivityIndicator />
+    </ScrollView>
+  );
+}
+
 function ToldModal() {
   return (
     <View>
@@ -1895,6 +1912,24 @@ function Indicator() {
   );
 }
 
+// An indicator that's out of view until it's scrolled to. The bar turns green once an
+// animation has ended that was never seen.
+function IndicatorBelow() {
+  const [hasEnded, setHasEnded] = useState(false);
+  const x = useAnimatedValue(0);
+  useEffect(() => {
+    const config = {toValue: 100, duration: 1000, useNativeDriver: true};
+    Animated.timing(x, config).start(() => setHasEnded(true));
+  }, [x]);
+  return (
+    <ScrollView>
+      <View style={{height: 100, backgroundColor: hasEnded ? '#00ff00' : '#0000ff'}} />
+      <Animated.View style={{height: 100, marginTop: 200, transform: [{translateX: x}]}} />
+      <ActivityIndicator size={60} color="#ff0000" />
+    </ScrollView>
+  );
+}
+
 // Has a button for each alert, 20 high, and below what was done with the last one.
 function Alerts() {
   const [last, setLast] = useState('Nothing');
@@ -1950,10 +1985,12 @@ AppRegistry.registerComponent('DarkMenuFields', () => () => {
 AppRegistry.registerComponent('Switches', () => Switches);
 AppRegistry.registerComponent('UsedSwitches', () => UsedSwitches);
 AppRegistry.registerComponent('StoppedIndicators', () => StoppedIndicators);
+AppRegistry.registerComponent('IndicatorBelow', () => IndicatorBelow);
 AppRegistry.registerComponent('Indicator', () => Indicator);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);
 AppRegistry.registerComponent('SlidingModal', () => () => <MovingModal animationType="slide" />);
+AppRegistry.registerComponent('FlashingModal', () => FlashingModal);
 AppRegistry.registerComponent('ToldModal', () => ToldModal);
 AppRegistry.registerComponent('Announcing', () => Announcing);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);

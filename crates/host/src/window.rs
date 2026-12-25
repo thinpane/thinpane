@@ -1,11 +1,11 @@
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use accesskit::ActionRequest;
-use anyrender::WindowRenderer;
+use anyrender::{PaintScene, WindowRenderer, recording::Scene};
 use anyrender_skia::SkiaWindowRenderer;
 use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
@@ -39,6 +39,7 @@ use crate::{
     delegate::{HostDelegate, Place, Wake},
     development::DevServer,
     downloads::Progress,
+    frames::Frames,
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
@@ -122,6 +123,7 @@ struct OpenWindow {
     /// Whether it has the keyboard.
     is_focused: bool,
     blink: Blink,
+    frames: Frames,
     input_method: InputMethod,
     clipboard: Clipboard,
     /// While it's open, the mouse and the keyboard are only for it.
@@ -173,6 +175,7 @@ impl Host<'_> {
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
+            frames: Frames::default(),
             input_method: InputMethod::default(),
             clipboard: Clipboard::new(event_loop.owned_display_handle()),
             menu: None,
@@ -223,6 +226,7 @@ impl Host<'_> {
             is_occluded,
             is_focused,
             blink: Blink::default(),
+            frames: Frames::default(),
             input_method,
             clipboard,
             menu: None,
@@ -290,6 +294,7 @@ impl Host<'_> {
 impl OpenWindow {
     fn resize(&mut self, font_scale: f32) {
         self.close_menu();
+        self.frames.forget();
         let metrics = metrics(&self.window, font_scale);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
@@ -311,6 +316,7 @@ impl OpenWindow {
         if physical.width == 0 || physical.height == 0 {
             return;
         }
+        let is_compared = self.frames.start();
         self.runtime.start_frame();
         self.tree.set_assisted(self.accessibility.is_used());
         // Changes wait for the next frame, so that several can share it.
@@ -349,20 +355,32 @@ impl OpenWindow {
         self.update_accessibility();
         self.renderer.set_size(physical.width, physical.height);
         let size: LogicalSize<f64> = physical.to_logical(scale);
-        self.window.pre_present_notify();
-        self.renderer.render(|scene| {
-            self.tree.draw(
-                scene,
-                Size::new(size.width, size.height),
-                Affine::scale(scale),
-            );
-            if let Some(menu) = &self.menu {
-                menu.draw(scene, Affine::scale(scale));
+        let size = Size::new(size.width, size.height);
+        // While the window is hidden, one that waits to be shown stops the next.
+        if is_compared && !is_moving && !self.is_occluded {
+            let mut scene = Scene::default();
+            draw_window(&self.tree, self.menu.as_ref(), &mut scene, size, scale);
+            if self.frames.is_shown(scene) {
+                self.frames.leave_out(Instant::now(), self.frame_interval());
+                return;
             }
-        });
+        } else {
+            self.frames.forget();
+        }
+        self.window.pre_present_notify();
+        self.renderer
+            .render(|scene| draw_window(&self.tree, self.menu.as_ref(), scene, size, scale));
         if is_moving {
             self.window.request_redraw();
         }
+    }
+
+    /// How long the screen shows each frame.
+    fn frame_interval(&self) -> Duration {
+        let monitor = self.window.current_monitor();
+        let rate = monitor.and_then(|monitor| monitor.refresh_rate_millihertz());
+        let rate = rate.filter(|rate| *rate > 0).unwrap_or(60_000);
+        Duration::from_secs(1000) / rate
     }
 
     /// Tells the app whether there are assistive tools.
@@ -798,6 +816,20 @@ impl OpenWindow {
     }
 }
 
+fn draw_window(
+    tree: &ViewTree,
+    menu: Option<&Menu>,
+    scene: &mut impl PaintScene,
+    size: Size,
+    scale: f64,
+) {
+    let transform = Affine::scale(scale);
+    tree.draw(scene, size, transform);
+    if let Some(menu) = menu {
+        menu.draw(scene, transform);
+    }
+}
+
 /// How a key scrolls, if it does.
 fn key_scroll(key: NamedKey, shift: bool) -> Option<KeyScroll> {
     let by = |x, y| KeyScroll::By(Vec2::new(x, y) * SCROLL_STEP);
@@ -868,7 +900,11 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 });
             }
             (_, None) => {}
-            (Wake::Frame, Some(open)) => open.window.request_redraw(),
+            (Wake::Frame, Some(open)) => {
+                if open.frames.request(Instant::now()) {
+                    open.window.request_redraw();
+                }
+            }
             // Nothing looks different, so it doesn't take a frame.
             (Wake::ImageProgress, Some(open)) => {
                 for (tag, event) in open.tree.image_progress() {
@@ -943,6 +979,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.is_occluded = is_occluded;
                 open.report_visibility();
                 if !is_occluded {
+                    open.frames.forget();
                     open.window.request_redraw();
                 }
             }
@@ -1053,10 +1090,10 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let next = self
-            .open
-            .as_ref()
-            .and_then(|open| open.blink.next(Instant::now()));
+        let next = self.open.as_ref().and_then(|open| {
+            let blink = open.blink.next(Instant::now());
+            blink.into_iter().chain(open.frames.next()).min()
+        });
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 

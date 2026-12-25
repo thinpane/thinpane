@@ -121,6 +121,17 @@ fn slides() {
 }
 
 #[test]
+fn leaves_nothing_behind() {
+    // It closes before it's open, while something out of view moves.
+    let mut app = open("FlashingModal", 100, 100);
+    app.wait_for(|picture| is(picture, (50, 50), RED));
+    app.measure(Duration::from_millis(800), 60, |_| {});
+    app.click(50, 50);
+    app.wait_for(|picture| !is(picture, (50, 50), RED));
+    app.wait_for(|picture| is(picture, (50, 50), RED));
+}
+
+#[test]
 fn alerts() {
     for (index, name) in [
         (1, "Alert"),
@@ -133,10 +144,12 @@ fn alerts() {
         let y = index * 20 + 10;
         app.wait_for(|picture| picture.pixel(5, y) != picture.pixel(5, y + 20));
         app.click(5, y);
+        // It fades in. Without the keyboard, no text cursor blinks.
+        app.measure(Duration::from_millis(300), 60, |_| {});
+        app.focus(false);
         let mut last = None;
-        // It fades in.
         app.watch(
-            Duration::from_millis(600),
+            Duration::from_millis(300),
             60,
             |_| {},
             |picture| last = Some(picture.clone()),

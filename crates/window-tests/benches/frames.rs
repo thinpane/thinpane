@@ -57,6 +57,11 @@ mod linux {
         });
         println!("Processor core used while idle: {idle:.1}%, and moving the mouse: {moving:.1}%");
 
+        let mut window = open("IndicatorBelow", (1000, 800));
+        window.measure_cpu(Duration::from_secs(1), 60, |_| {});
+        let turning = window.measure_cpu(Duration::from_secs(4), 60, |_| {});
+        println!("With an indicator that turns out of view: {turning:.1}%");
+
         println!(
             "\n{:32}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}",
             "At 60 frames a second", "frames", "late", "CPU ms", "GPU ms", "MB", "GPU MB"

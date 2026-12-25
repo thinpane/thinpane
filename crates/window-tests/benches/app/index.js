@@ -180,3 +180,9 @@ AppRegistry.registerComponent('Photos', () => Photos);
 AppRegistry.registerComponent('PhotosOnPress', () => PhotosOnPress);
 AppRegistry.registerComponent('Turning', () => Turning);
 AppRegistry.registerComponent('Indicator', () => Indicator);
+AppRegistry.registerComponent('IndicatorBelow', () => () => (
+  <ScrollView>
+    <Chat />
+    <ActivityIndicator />
+  </ScrollView>
+));
