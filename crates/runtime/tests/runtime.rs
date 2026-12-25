@@ -115,6 +115,35 @@ fn passes_unicode_through() {
     assert_eq!(next_log(&events), "ciào 👋 \u{fffd}");
 }
 
+// Windows doesn't have `Intl` yet.
+#[cfg(not(windows))]
+#[test]
+fn formats_for_languages() {
+    let (_runtime, events) = run(r"
+        const log = text => nativeLoggingHook(text, 1);
+        log((1234567.891).toLocaleString('de'));
+        log((1234.5).toLocaleString('ja', {style: 'currency', currency: 'JPY'}));
+        log((0.256).toLocaleString('en', {style: 'percent'}));
+        log(new Intl.NumberFormat('en', {notation: 'compact'}).format(1234));
+        log(new Intl.NumberFormat('ar-EG').format(-12));
+        log('istanbul'.toLocaleUpperCase('tr'));
+        log(['z', 'ä', 'a'].sort((a, b) => a.localeCompare(b, 'de')).join(''));
+        log(['z', 'ä', 'a'].sort((a, b) => a.localeCompare(b, 'sv')).join(''));
+    ");
+    for expected in [
+        "1.234.567,891",
+        "￥1,235",
+        "26%",
+        "1.2K",
+        "\u{61c}-١٢",
+        "İSTANBUL",
+        "aäz",
+        "azä",
+    ] {
+        assert_eq!(next_log(&events), expected);
+    }
+}
+
 #[test]
 fn runs_timers_and_promises_in_order() {
     let (_runtime, events) = run("

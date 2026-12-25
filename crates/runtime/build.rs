@@ -11,7 +11,12 @@ fn main() {
     let react_native = dunce::canonicalize(node_modules.join("react-native")).unwrap();
     let codegen = dunce::canonicalize(node_modules.join("@react-native/codegen")).unwrap();
 
-    for path in ["cpp", "src/bridge.rs", "../../pnpm-lock.yaml"] {
+    for path in [
+        "cpp",
+        "src/bridge.rs",
+        "../../patches/hermes.patch",
+        "../../pnpm-lock.yaml",
+    ] {
         println!("cargo:rerun-if-changed={path}");
     }
 
@@ -64,7 +69,11 @@ fn main() {
 
     // Hermes uses the system's Unicode library.
     match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
-        "macos" => println!("cargo:rustc-link-lib=framework=CoreFoundation"),
+        "macos" => {
+            for name in ["CoreFoundation", "Foundation"] {
+                println!("cargo:rustc-link-lib=framework={name}");
+            }
+        }
         "windows" => {
             // Its profiler needs precise timers.
             for name in ["icu", "winmm"] {

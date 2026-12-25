@@ -1,0 +1,1091 @@
+diff --git a/lib/Platform/Intl/CMakeLists.txt b/lib/Platform/Intl/CMakeLists.txt
+index 0503bc18..56b46b69 100644
+--- a/lib/Platform/Intl/CMakeLists.txt
++++ b/lib/Platform/Intl/CMakeLists.txt
+@@ -29,6 +29,7 @@ if(HERMES_ENABLE_INTL)
+         impl_icu/LocaleConverter.cpp
+         impl_icu/LocaleBCP47Object.cpp
+         impl_icu/LocaleResolver.cpp
++        impl_icu/NumberFormat.cpp
+         impl_icu/OptionHelpers.cpp
+         LINK_OBJLIBS
+         hermesBCP47Parser
+diff --git a/lib/Platform/Intl/PlatformIntlICU.cpp b/lib/Platform/Intl/PlatformIntlICU.cpp
+index ccdc133e..0783f4f3 100644
+--- a/lib/Platform/Intl/PlatformIntlICU.cpp
++++ b/lib/Platform/Intl/PlatformIntlICU.cpp
+@@ -11,7 +11,9 @@
+ #include "impl_icu/Collator.h"
+ #include "impl_icu/IntlUtils.h"
+ #include "impl_icu/LocaleBCP47Object.h"
++#include "impl_icu/LocaleConverter.h"
+ #include "impl_icu/LocaleResolver.h"
++#include "impl_icu/NumberFormat.h"
+ #include "impl_icu/OptionHelpers.h"
+ 
+ #include <shared_mutex>
+@@ -28,6 +30,7 @@
+ #include "unicode/timezone.h"
+ #include "unicode/udat.h"
+ #include "unicode/unistr.h"
++#include "unicode/ustring.h"
+ 
+ using namespace U_ICU_NAMESPACE;
+ 
+@@ -151,21 +154,66 @@ vm::CallResult<std::unique_ptr<BaseT>> createInstance(
+   return std::move(instance);
+ }
+ 
++/// https://tc39.es/ecma402/#sec-transform-case
++vm::CallResult<std::u16string> transformCase(
++    vm::Runtime &runtime,
++    const std::vector<std::u16string> &locales,
++    const std::u16string &str,
++    decltype(&u_strToLower) convert) {
++  auto requestedLocales =
++      impl_icu::LocaleBCP47Object::canonicalizeLocaleList(runtime, locales);
++  if (LLVM_UNLIKELY(requestedLocales == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // ICU uses the rules of the default locale for null, and general ones for a
++  // locale that has none.
++  std::string locale;
++  if (!requestedLocales->empty()) {
++    locale = impl_icu::convertBCP47toICULocale(
++        requestedLocales->front().getLocaleNoExt());
++  }
++  const char *localeOrDefault =
++      requestedLocales->empty() ? nullptr : locale.c_str();
++
++  // It's usually as long as before.
++  std::u16string result(str.size(), u'\0');
++  UErrorCode status = U_ZERO_ERROR;
++  const int32_t length = convert(
++      result.data(),
++      result.size(),
++      str.data(),
++      str.size(),
++      localeOrDefault,
++      &status);
++  result.resize(length);
++  if (status == U_BUFFER_OVERFLOW_ERROR) {
++    status = U_ZERO_ERROR;
++    convert(
++        result.data(),
++        result.size(),
++        str.data(),
++        str.size(),
++        localeOrDefault,
++        &status);
++  }
++  assert(U_SUCCESS(status) && "failed to change the case of a string");
++  return result;
++}
++
+ } // namespace
+ 
+-// Not yet implemented.
+ vm::CallResult<std::u16string> toLocaleLowerCase(
+     vm::Runtime &runtime,
+     const std::vector<std::u16string> &locales,
+     const std::u16string &str) {
+-  return std::u16string(u"lowered");
++  return transformCase(runtime, locales, str, u_strToLower);
+ }
+-// Not yet implemented.
++
+ vm::CallResult<std::u16string> toLocaleUpperCase(
+     vm::Runtime &runtime,
+     const std::vector<std::u16string> &locales,
+     const std::u16string &str) {
+-  return std::u16string(u"uppered");
++  return transformCase(runtime, locales, str, u_strToUpper);
+ }
+ 
+ Collator::Collator() = default;
+@@ -977,13 +1025,6 @@ DateTimeFormat::formatToParts(double jsTimeValue) noexcept {
+   return std::vector<std::unordered_map<std::u16string, std::u16string>>{part};
+ }
+ 
+-namespace {
+-struct NumberFormatDummy : NumberFormat {
+-  NumberFormatDummy(const char16_t *l) : locale(l) {}
+-  std::u16string locale;
+-};
+-} // namespace
+-
+ NumberFormat::NumberFormat() = default;
+ NumberFormat::~NumberFormat() = default;
+ 
+@@ -991,37 +1032,27 @@ vm::CallResult<std::vector<std::u16string>> NumberFormat::supportedLocalesOf(
+     vm::Runtime &runtime,
+     const std::vector<std::u16string> &locales,
+     const Options &options) noexcept {
+-  return std::vector<std::u16string>{u"en-CA", u"de-DE"};
++  return impl_icu::NumberFormat::supportedLocalesOf(runtime, locales, options);
+ }
+ 
+ vm::CallResult<std::unique_ptr<NumberFormat>> NumberFormat::create(
+     vm::Runtime &runtime,
+     const std::vector<std::u16string> &locales,
+     const Options &options) noexcept {
+-  return std::make_unique<NumberFormatDummy>(u"en-US");
++  return createInstance<impl_icu::NumberFormat, NumberFormat>(
++      runtime, locales, options);
+ }
+ 
+ Options NumberFormat::resolvedOptions() noexcept {
+-  Options options;
+-  options.emplace(
+-      u"locale", Option(static_cast<NumberFormatDummy *>(this)->locale));
+-  options.emplace(u"numeric", Option(false));
+-  return options;
++  return static_cast<impl_icu::NumberFormat *>(this)->resolvedOptions();
+ }
+ 
+ std::u16string NumberFormat::format(double number) noexcept {
+-  auto s = std::to_string(number);
+-  return std::u16string(s.begin(), s.end());
++  return static_cast<impl_icu::NumberFormat *>(this)->format(number);
+ }
+ 
+-std::vector<std::unordered_map<std::u16string, std::u16string>>
+-NumberFormat::formatToParts(double number) noexcept {
+-  std::unordered_map<std::u16string, std::u16string> part;
+-  part[u"type"] = u"integer";
+-  // This isn't right, but I didn't want to do more work for a stub.
+-  std::string s = std::to_string(number);
+-  part[u"value"] = {s.begin(), s.end()};
+-  return std::vector<std::unordered_map<std::u16string, std::u16string>>{part};
++std::vector<Part> NumberFormat::formatToParts(double number) noexcept {
++  return static_cast<impl_icu::NumberFormat *>(this)->formatToParts(number);
+ }
+ 
+ } // namespace platform_intl
+diff --git a/lib/Platform/Intl/impl_icu/LocaleResolver.cpp b/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
+index 844a3148..34d5aa08 100644
+--- a/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
++++ b/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
+@@ -161,6 +161,13 @@ LocaleBCP47Object lookupMatcher(
+  */
+ std::string bestFitBestAvailableLocale(
+     const LocaleBCP47Object &localeBCP47Object) {
++  // Nothing fits better than the locale itself, and comparing it with all the
++  // others is slow.
++  const std::string locale = toUTF8ASCII(localeBCP47Object.getLocaleNoExt());
++  if (getAvailableLocales().count(toLowerASCII(locale)) != 0) {
++    return locale;
++  }
++
+   UErrorCode status = U_ZERO_ERROR;
+   char result[ULOC_FULLNAME_CAPACITY + 1]; // +1 for null terminator
+   UAcceptResult outResult = ULOC_ACCEPT_VALID;
+diff --git a/lib/Platform/Intl/impl_icu/NumberFormat.cpp b/lib/Platform/Intl/impl_icu/NumberFormat.cpp
+new file mode 100644
+index 00000000..b29c4514
+--- /dev/null
++++ b/lib/Platform/Intl/impl_icu/NumberFormat.cpp
+@@ -0,0 +1,686 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++
++#include "NumberFormat.h"
++
++#include "Constants.h"
++#include "IntlUtils.h"
++#include "LocaleBCP47Object.h"
++#include "LocaleConverter.h"
++#include "LocaleResolver.h"
++#include "OptionHelpers.h"
++#include "hermes/Platform/Intl/BCP47Parser.h"
++#include "hermes/Platform/Intl/PlatformIntlShared.h"
++
++#include <unicode/ucurr.h>
++#include <unicode/ufieldpositer.h>
++#include <unicode/unum.h>
++#include <unicode/unumsys.h>
++
++#include <algorithm>
++#include <cmath>
++#include <limits>
++
++namespace hermes {
++namespace platform_intl {
++namespace impl_icu {
++namespace {
++
++using namespace constants;
++
++/**
++ * Returns whether a unit is one that doesn't consist of others.
++ *
++ * See
++ * https://402.ecma-international.org/8.0/#sec-issanctionedsimpleunitidentifier.
++ */
++bool isSanctionedSimpleUnit(std::u16string_view unit) {
++  static constexpr std::u16string_view units[] = {
++      u"acre",       u"bit",        u"byte",
++      u"celsius",    u"centimeter", u"day",
++      u"degree",     u"fahrenheit", u"fluid-ounce",
++      u"foot",       u"gallon",     u"gigabit",
++      u"gigabyte",   u"gram",       u"hectare",
++      u"hour",       u"inch",       u"kilobit",
++      u"kilobyte",   u"kilogram",   u"kilometer",
++      u"liter",      u"megabit",    u"megabyte",
++      u"meter",      u"mile",       u"mile-scandinavian",
++      u"milliliter", u"millimeter", u"millisecond",
++      u"minute",     u"month",      u"ounce",
++      u"percent",    u"petabyte",   u"pound",
++      u"second",     u"stone",      u"terabit",
++      u"terabyte",   u"week",       u"yard",
++      u"year"};
++  return std::find(std::begin(units), std::end(units), unit) != std::end(units);
++}
++
++// https://402.ecma-international.org/8.0/#sec-iswellformedunitidentifier
++bool isWellFormedUnit(std::u16string_view unit) {
++  if (isSanctionedSimpleUnit(unit)) {
++    return true;
++  }
++  constexpr std::u16string_view per = u"-per-";
++  const size_t position = unit.find(per);
++  return position != std::u16string_view::npos &&
++      isSanctionedSimpleUnit(unit.substr(0, position)) &&
++      isSanctionedSimpleUnit(unit.substr(position + per.size()));
++}
++
++// https://402.ecma-international.org/8.0/#sec-iswellformedcurrencycode
++bool isWellFormedCurrency(std::u16string_view currency) {
++  const std::u16string upper = toASCIIUppercase(currency);
++  return upper.size() == 3 &&
++      std::all_of(upper.begin(), upper.end(), [](char16_t c) {
++           return c >= u'A' && c <= u'Z';
++         });
++}
++
++/**
++ * Returns whether ICU has a numbering system, and it only replaces the digits.
++ * Others, like Roman numerals, can't be used for all numbers.
++ */
++bool isNumberingSystemSupported(std::u16string_view name) {
++  UErrorCode status = U_ZERO_ERROR;
++  UNumberingSystem *system =
++      unumsys_openByName(toUTF8ASCII(name).c_str(), &status);
++  if (U_FAILURE(status)) {
++    return false;
++  }
++  const bool isSupported = !unumsys_isAlgorithmic(system);
++  unumsys_close(system);
++  return isSupported;
++}
++
++std::u16string getDefaultNumberingSystem(const std::string &localeICU) {
++  UErrorCode status = U_ZERO_ERROR;
++  UNumberingSystem *system = unumsys_open(localeICU.c_str(), &status);
++  if (U_FAILURE(status)) {
++    return u"latn";
++  }
++  std::u16string name = toUTF16ASCII(unumsys_getName(system));
++  unumsys_close(system);
++  return name;
++}
++
++} // namespace
++
++NumberFormat::~NumberFormat() {
++  // These ignore null.
++  unumf_closeResult(result_);
++  unumf_close(formatter_);
++}
++
++vm::CallResult<std::vector<std::u16string>> NumberFormat::supportedLocalesOf(
++    vm::Runtime &runtime,
++    const std::vector<std::u16string> &locales,
++    const Options &options) noexcept {
++  return supportedLocales(runtime, locales, options);
++}
++
++vm::ExecutionStatus NumberFormat::initialize(
++    vm::Runtime &runtime,
++    const std::vector<std::u16string> &locales,
++    const Options &options) noexcept {
++  // 1. Let requestedLocales be ? CanonicalizeLocaleList(locales).
++  auto requestedLocalesRes =
++      LocaleBCP47Object::canonicalizeLocaleList(runtime, locales);
++  if (LLVM_UNLIKELY(requestedLocalesRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 2. Set options to ? CoerceOptionsToObject(options).
++  // 3. Let opt be a new Record.
++  Options opt;
++  // 4. Let matcher be ? GetOption(options, "localeMatcher", "string", «
++  // "lookup", "best fit" », "best fit").
++  auto matcherRes = getStringOption(
++      runtime,
++      options,
++      opt_name::localeMatcher,
++      opt_value::locale_matcher::validLocaleMatchers,
++      opt_value::locale_matcher::best_fit);
++  if (LLVM_UNLIKELY(matcherRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 5. Set opt.[[localeMatcher]] to matcher.
++  opt.emplace(opt_name::localeMatcher, **matcherRes);
++  // 6. Let numberingSystem be ? GetOption(options, "numberingSystem", "string",
++  // undefined, undefined).
++  auto numberingSystemRes = getStringOption(
++      runtime, options, opt_name::numberingSystem, {}, std::nullopt);
++  if (LLVM_UNLIKELY(numberingSystemRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 7. If numberingSystem is not undefined, then
++  //   a. If numberingSystem does not match the Unicode Locale Identifier type
++  //   nonterminal, throw a RangeError exception.
++  // 8. Set opt.[[nu]] to numberingSystem.
++  if (numberingSystemRes->has_value()) {
++    if (!isUnicodeExtensionType(**numberingSystemRes)) {
++      return runtime.raiseRangeError(
++          vm::TwineChar16("Invalid numbering system: ") +
++          vm::TwineChar16((*numberingSystemRes)->c_str()));
++    }
++    opt.emplace(extension_key::nu, **numberingSystemRes);
++  }
++  // 9. Let localeData be %NumberFormat%.[[LocaleData]].
++  // 10. Let r be ResolveLocale(%NumberFormat%.[[AvailableLocales]],
++  // requestedLocales, opt, %NumberFormat%.[[RelevantExtensionKeys]],
++  // localeData).
++  static constexpr std::u16string_view relevantExtensionKeys[] = {
++      extension_key::nu};
++  const ResolvedResult r = resolveLocale(
++      *requestedLocalesRes,
++      opt,
++      relevantExtensionKeys,
++      [](std::u16string_view, std::u16string_view type, const auto &) {
++        return isNumberingSystemSupported(type);
++      });
++  // 11. Set numberFormat.[[Locale]] to r.[[locale]].
++  locale_ = r.localeBcp47Object.getCanonicalizedLocaleId();
++  // 12. Set numberFormat.[[DataLocale]] to r.[[dataLocale]].
++  const std::string localeICU = convertBCP47toICULocale(locale_);
++  // 13. Set numberFormat.[[NumberingSystem]] to r.[[nu]].
++  auto nu = r.resolvedOpts.find(extension_key::nu);
++  numberingSystem_ = nu == r.resolvedOpts.end()
++      ? getDefaultNumberingSystem(localeICU)
++      : nu->second.getString();
++  // 14. Perform ? SetNumberFormatUnitOptions(numberFormat, options).
++  if (LLVM_UNLIKELY(
++          setUnitOptions(runtime, options) == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 15. Let style be numberFormat.[[Style]].
++  // 16. If style is "currency", then
++  //   a. Let currency be numberFormat.[[Currency]].
++  //   b. Let cDigits be CurrencyDigits(currency).
++  //   c. Let mnfdDefault be cDigits.
++  //   d. Let mxfdDefault be cDigits.
++  // 17. Else,
++  //   a. Let mnfdDefault be 0.
++  //   b. If style is "percent", then
++  //     i. Let mxfdDefault be 0.
++  //   c. Else,
++  //     i. Let mxfdDefault be 3.
++  uint8_t minimumFractionDefault = 0;
++  uint8_t maximumFractionDefault = 3;
++  if (style_ == u"currency") {
++    UErrorCode status = U_ZERO_ERROR;
++    // It's 2 for currencies that ICU doesn't know.
++    const int32_t digits =
++        ucurr_getDefaultFractionDigits(currency_.c_str(), &status);
++    minimumFractionDefault = U_SUCCESS(status) ? digits : 2;
++    maximumFractionDefault = minimumFractionDefault;
++  } else if (style_ == u"percent") {
++    maximumFractionDefault = 0;
++  }
++  // 18. Let notation be ? GetOption(options, "notation", "string", «
++  // "standard", "scientific", "engineering", "compact" », "standard").
++  auto notationRes = getStringOption(
++      runtime,
++      options,
++      u"notation",
++      {u"standard", u"scientific", u"engineering", u"compact"},
++      u"standard");
++  if (LLVM_UNLIKELY(notationRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 19. Set numberFormat.[[Notation]] to notation.
++  notation_ = **notationRes;
++  // 20. Perform ? SetNumberFormatDigitOptions(numberFormat, options,
++  // mnfdDefault, mxfdDefault, notation).
++  if (LLVM_UNLIKELY(
++          setDigitOptions(
++              runtime,
++              options,
++              minimumFractionDefault,
++              maximumFractionDefault) == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 21. Let compactDisplay be ? GetOption(options, "compactDisplay", "string",
++  // « "short", "long" », "short").
++  auto compactDisplayRes = getStringOption(
++      runtime, options, u"compactDisplay", {u"short", u"long"}, u"short");
++  if (LLVM_UNLIKELY(compactDisplayRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 22. If notation is "compact", then
++  //   a. Set numberFormat.[[CompactDisplay]] to compactDisplay.
++  if (notation_ == u"compact") {
++    compactDisplay_ = **compactDisplayRes;
++  }
++  // 23. Let useGrouping be ? GetOption(options, "useGrouping", "boolean",
++  // undefined, true).
++  // 24. Set numberFormat.[[UseGrouping]] to useGrouping.
++  useGrouping_ = *getBoolOption(options, u"useGrouping", true);
++  // 25. Let signDisplay be ? GetOption(options, "signDisplay", "string", «
++  // "auto", "never", "always", "exceptZero" », "auto").
++  auto signDisplayRes = getStringOption(
++      runtime,
++      options,
++      u"signDisplay",
++      {u"auto", u"never", u"always", u"exceptZero"},
++      u"auto");
++  if (LLVM_UNLIKELY(signDisplayRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 26. Set numberFormat.[[SignDisplay]] to signDisplay.
++  signDisplay_ = **signDisplayRes;
++
++  const std::u16string skeleton = getSkeleton();
++  UErrorCode status = U_ZERO_ERROR;
++  formatter_ = unumf_openForSkeletonAndLocale(
++      skeleton.data(), skeleton.size(), localeICU.c_str(), &status);
++  result_ = unumf_openResult(&status);
++  if (LLVM_UNLIKELY(U_FAILURE(status))) {
++    // For example, units need ICU 68.
++    return runtime.raiseRangeError(
++        "The options aren't supported by this version of ICU");
++  }
++  // 27. Return numberFormat.
++  return vm::ExecutionStatus::RETURNED;
++}
++
++vm::ExecutionStatus NumberFormat::setUnitOptions(
++    vm::Runtime &runtime,
++    const Options &options) noexcept {
++  // 1. Assert: Type(intlObj) is Object.
++  // 2. Assert: Type(options) is Object.
++  // 3. Let style be ? GetOption(options, "style", "string", « "decimal",
++  // "percent", "currency", "unit" », "decimal").
++  auto styleRes = getStringOption(
++      runtime,
++      options,
++      opt_name::style,
++      {u"decimal", u"percent", u"currency", u"unit"},
++      u"decimal");
++  if (LLVM_UNLIKELY(styleRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 4. Set intlObj.[[Style]] to style.
++  style_ = **styleRes;
++  // 5. Let currency be ? GetOption(options, "currency", "string", undefined,
++  // undefined).
++  auto currencyRes =
++      getStringOption(runtime, options, u"currency", {}, std::nullopt);
++  if (LLVM_UNLIKELY(currencyRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 6. If currency is undefined, then
++  //   a. If style is "currency", throw a TypeError exception.
++  // 7. Else,
++  //   a. If the result of IsWellFormedCurrencyCode(currency) is false, throw a
++  //   RangeError exception.
++  if (!currencyRes->has_value()) {
++    if (style_ == u"currency") {
++      return runtime.raiseTypeError("Currency is undefined");
++    }
++  } else if (!isWellFormedCurrency(**currencyRes)) {
++    return runtime.raiseRangeError("Currency is invalid");
++  }
++  // 8. Let currencyDisplay be ? GetOption(options, "currencyDisplay", "string",
++  // « "code", "symbol", "narrowSymbol", "name" », "symbol").
++  auto currencyDisplayRes = getStringOption(
++      runtime,
++      options,
++      u"currencyDisplay",
++      {u"code", u"symbol", u"narrowSymbol", u"name"},
++      u"symbol");
++  if (LLVM_UNLIKELY(currencyDisplayRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 9. Let currencySign be ? GetOption(options, "currencySign", "string", «
++  // "standard", "accounting" », "standard").
++  auto currencySignRes = getStringOption(
++      runtime,
++      options,
++      u"currencySign",
++      {u"standard", u"accounting"},
++      u"standard");
++  if (LLVM_UNLIKELY(currencySignRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 10. Let unit be ? GetOption(options, "unit", "string", undefined,
++  // undefined).
++  auto unitRes =
++      getStringOption(runtime, options, part_key::unit, {}, std::nullopt);
++  if (LLVM_UNLIKELY(unitRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 11. If unit is undefined, then
++  //   a. If style is "unit", throw a TypeError exception.
++  // 12. Else,
++  //   a. If the result of IsWellFormedUnitIdentifier(unit) is false, throw a
++  //   RangeError exception.
++  if (!unitRes->has_value()) {
++    if (style_ == u"unit") {
++      return runtime.raiseTypeError("Unit is undefined");
++    }
++  } else if (!isWellFormedUnit(**unitRes)) {
++    return runtime.raiseRangeError("Unit is invalid");
++  }
++  // 13. Let unitDisplay be ? GetOption(options, "unitDisplay", "string", «
++  // "short", "narrow", "long" », "short").
++  auto unitDisplayRes = getStringOption(
++      runtime,
++      options,
++      u"unitDisplay",
++      {u"short", u"narrow", u"long"},
++      u"short");
++  if (LLVM_UNLIKELY(unitDisplayRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 14. If style is "currency", then
++  //   a. Let currency be the result of converting currency to upper case as
++  //   specified in 6.1.
++  //   b. Set intlObj.[[Currency]] to currency.
++  //   c. Set intlObj.[[CurrencyDisplay]] to currencyDisplay.
++  //   d. Set intlObj.[[CurrencySign]] to currencySign.
++  if (style_ == u"currency") {
++    currency_ = toASCIIUppercase(**currencyRes);
++    currencyDisplay_ = **currencyDisplayRes;
++    currencySign_ = **currencySignRes;
++  }
++  // 15. If style is "unit", then
++  //   a. Set intlObj.[[Unit]] to unit.
++  //   b. Set intlObj.[[UnitDisplay]] to unitDisplay.
++  if (style_ == u"unit") {
++    unit_ = **unitRes;
++    unitDisplay_ = **unitDisplayRes;
++  }
++  return vm::ExecutionStatus::RETURNED;
++}
++
++vm::ExecutionStatus NumberFormat::setDigitOptions(
++    vm::Runtime &runtime,
++    const Options &options,
++    uint8_t minimumFractionDefault,
++    uint8_t maximumFractionDefault) noexcept {
++  // 5. Let mnid be ? GetNumberOption(options, "minimumIntegerDigits,", 1, 21,
++  // 1).
++  auto integerRes =
++      getNumberOption(runtime, options, u"minimumIntegerDigits", 1, 21, 1);
++  if (LLVM_UNLIKELY(integerRes == vm::ExecutionStatus::EXCEPTION)) {
++    return vm::ExecutionStatus::EXCEPTION;
++  }
++  // 10. Set intlObj.[[MinimumIntegerDigits]] to mnid.
++  minimumIntegerDigits_ = **integerRes;
++  const auto has = [&](const char16_t *name) {
++    return options.find(name) != options.end();
++  };
++  // 11. If mnsd is not undefined or mxsd is not undefined, then
++  if (has(u"minimumSignificantDigits") || has(u"maximumSignificantDigits")) {
++    // b. Let mnsd be ? DefaultNumberOption(mnsd, 1, 21, 1).
++    auto minimumRes = getNumberOption(
++        runtime, options, u"minimumSignificantDigits", 1, 21, 1);
++    if (LLVM_UNLIKELY(minimumRes == vm::ExecutionStatus::EXCEPTION)) {
++      return vm::ExecutionStatus::EXCEPTION;
++    }
++    // c. Let mxsd be ? DefaultNumberOption(mxsd, mnsd, 21, 21).
++    auto maximumRes = getNumberOption(
++        runtime, options, u"maximumSignificantDigits", **minimumRes, 21, 21);
++    if (LLVM_UNLIKELY(maximumRes == vm::ExecutionStatus::EXCEPTION)) {
++      return vm::ExecutionStatus::EXCEPTION;
++    }
++    // d. Set intlObj.[[MinimumSignificantDigits]] to mnsd.
++    // e. Set intlObj.[[MaximumSignificantDigits]] to mxsd.
++    significantDigits_ = {
++        static_cast<uint8_t>(**minimumRes), static_cast<uint8_t>(**maximumRes)};
++  }
++  // 12. Else if mnfd is not undefined or mxfd is not undefined, then
++  else if (has(u"minimumFractionDigits") || has(u"maximumFractionDigits")) {
++    // b. Let mnfd be ? DefaultNumberOption(mnfd, 0, 20, undefined).
++    auto minimumRes = getNumberOption(
++        runtime, options, u"minimumFractionDigits", 0, 20, std::nullopt);
++    if (LLVM_UNLIKELY(minimumRes == vm::ExecutionStatus::EXCEPTION)) {
++      return vm::ExecutionStatus::EXCEPTION;
++    }
++    // c. Let mxfd be ? DefaultNumberOption(mxfd, 0, 20, undefined).
++    auto maximumRes = getNumberOption(
++        runtime, options, u"maximumFractionDigits", 0, 20, std::nullopt);
++    if (LLVM_UNLIKELY(maximumRes == vm::ExecutionStatus::EXCEPTION)) {
++      return vm::ExecutionStatus::EXCEPTION;
++    }
++    // d. If mnfd is undefined, set mnfd to min(mnfdDefault, mxfd).
++    // e. Else if mxfd is undefined, set mxfd to max(mxfdDefault, mnfd).
++    // f. Else if mnfd is greater than mxfd, throw a RangeError exception.
++    const double minimum = minimumRes->has_value()
++        ? **minimumRes
++        : std::min<double>(minimumFractionDefault, **maximumRes);
++    const double maximum = maximumRes->has_value()
++        ? **maximumRes
++        : std::max<double>(maximumFractionDefault, minimum);
++    if (minimum > maximum) {
++      return runtime.raiseRangeError(
++          "minimumFractionDigits is greater than maximumFractionDigits");
++    }
++    // g. Set intlObj.[[MinimumFractionDigits]] to mnfd.
++    // h. Set intlObj.[[MaximumFractionDigits]] to mxfd.
++    fractionDigits_ = {
++        static_cast<uint8_t>(minimum), static_cast<uint8_t>(maximum)};
++  }
++  // 13. Else if notation is "compact", then
++  //   a. Set intlObj.[[RoundingType]] to compactRounding.
++  // 14. Else,
++  //   b. Set intlObj.[[MinimumFractionDigits]] to mnfdDefault.
++  //   c. Set intlObj.[[MaximumFractionDigits]] to mxfdDefault.
++  else if (notation_ != u"compact") {
++    fractionDigits_ = {minimumFractionDefault, maximumFractionDefault};
++  }
++  return vm::ExecutionStatus::RETURNED;
++}
++
++std::u16string NumberFormat::getSkeleton() const {
++  // ICU's default is to round half to even.
++  std::u16string skeleton = u"rounding-mode-half-up";
++  const auto add = [&](std::u16string_view stem) {
++    skeleton += u' ';
++    skeleton += stem;
++  };
++
++  add(u"numbering-system/");
++  skeleton += numberingSystem_;
++
++  if (style_ == u"percent") {
++    add(u"percent scale/100");
++  } else if (style_ == u"currency") {
++    add(u"currency/");
++    skeleton += currency_;
++    if (currencyDisplay_ == u"code") {
++      add(u"unit-width-iso-code");
++    } else if (currencyDisplay_ == u"narrowSymbol") {
++      add(u"unit-width-narrow");
++    } else if (currencyDisplay_ == u"name") {
++      add(u"unit-width-full-name");
++    }
++  } else if (style_ == u"unit") {
++    add(u"unit/");
++    skeleton += unit_;
++    if (unitDisplay_ == u"narrow") {
++      add(u"unit-width-narrow");
++    } else if (unitDisplay_ == u"long") {
++      add(u"unit-width-full-name");
++    }
++  }
++
++  if (notation_ == u"compact") {
++    add(compactDisplay_ == u"long" ? u"compact-long" : u"compact-short");
++  } else if (notation_ != u"standard") {
++    add(notation_);
++  }
++
++  if (significantDigits_) {
++    add(std::u16string(significantDigits_->minimum, u'@'));
++    skeleton.append(
++        significantDigits_->maximum - significantDigits_->minimum, u'#');
++  } else if (fractionDigits_) {
++    if (fractionDigits_->maximum == 0) {
++      add(u"precision-integer");
++    } else {
++      add(u".");
++      skeleton.append(fractionDigits_->minimum, u'0');
++      skeleton.append(
++          fractionDigits_->maximum - fractionDigits_->minimum, u'#');
++    }
++  }
++
++  if (minimumIntegerDigits_ > 1) {
++    add(u"integer-width/+");
++    skeleton.append(minimumIntegerDigits_, u'0');
++  }
++
++  if (!useGrouping_) {
++    add(u"group-off");
++  }
++
++  const bool isAccounting = currencySign_ == u"accounting";
++  if (signDisplay_ == u"never") {
++    add(u"sign-never");
++  } else if (signDisplay_ == u"always") {
++    add(isAccounting ? u"sign-accounting-always" : u"sign-always");
++  } else if (signDisplay_ == u"exceptZero") {
++    add(isAccounting ? u"sign-accounting-except-zero" : u"sign-except-zero");
++  } else if (isAccounting) {
++    add(u"sign-accounting");
++  }
++  return skeleton;
++}
++
++Options NumberFormat::resolvedOptions() noexcept {
++  Options options;
++  options.emplace(opt_name::locale, locale_);
++  options.emplace(opt_name::numberingSystem, numberingSystem_);
++  options.emplace(opt_name::style, style_);
++  if (style_ == u"currency") {
++    options.emplace(u"currency", currency_);
++    options.emplace(u"currencyDisplay", currencyDisplay_);
++    options.emplace(u"currencySign", currencySign_);
++  }
++  if (style_ == u"unit") {
++    options.emplace(u"unit", unit_);
++    options.emplace(u"unitDisplay", unitDisplay_);
++  }
++  options.emplace(
++      u"minimumIntegerDigits", static_cast<double>(minimumIntegerDigits_));
++  if (fractionDigits_) {
++    options.emplace(
++        u"minimumFractionDigits",
++        static_cast<double>(fractionDigits_->minimum));
++    options.emplace(
++        u"maximumFractionDigits",
++        static_cast<double>(fractionDigits_->maximum));
++  }
++  if (significantDigits_) {
++    options.emplace(
++        u"minimumSignificantDigits",
++        static_cast<double>(significantDigits_->minimum));
++    options.emplace(
++        u"maximumSignificantDigits",
++        static_cast<double>(significantDigits_->maximum));
++  }
++  options.emplace(u"useGrouping", useGrouping_);
++  options.emplace(u"notation", notation_);
++  if (notation_ == u"compact") {
++    options.emplace(u"compactDisplay", compactDisplay_);
++  }
++  options.emplace(u"signDisplay", signDisplay_);
++  return options;
++}
++
++std::u16string NumberFormat::format(double number) noexcept {
++  // JavaScript has a single NaN, but ICU shows the sign it has here.
++  if (std::isnan(number)) {
++    number = std::numeric_limits<double>::quiet_NaN();
++  }
++  UErrorCode status = U_ZERO_ERROR;
++  unumf_formatDouble(formatter_, number, result_, &status);
++  assert(U_SUCCESS(status) && "failed to format a number");
++  const int32_t length = unumf_resultToString(result_, nullptr, 0, &status);
++  std::u16string text(length, u'\0');
++  // It was only asked for the length.
++  status = U_ZERO_ERROR;
++  // There's space for the null at the end too.
++  unumf_resultToString(result_, text.data(), length + 1, &status);
++  assert(U_SUCCESS(status) && "failed to read a formatted number");
++  return text;
++}
++
++std::u16string_view NumberFormat::getPartType(int32_t field, double number)
++    const {
++  switch (field) {
++    case UNUM_INTEGER_FIELD:
++      return std::isnan(number) ? u"nan"
++          : std::isinf(number)  ? u"infinity"
++                                : u"integer";
++    case UNUM_FRACTION_FIELD:
++      return u"fraction";
++    case UNUM_DECIMAL_SEPARATOR_FIELD:
++      return u"decimal";
++    case UNUM_GROUPING_SEPARATOR_FIELD:
++      return u"group";
++    case UNUM_EXPONENT_SYMBOL_FIELD:
++      return u"exponentSeparator";
++    case UNUM_EXPONENT_SIGN_FIELD:
++      return u"exponentMinusSign";
++    case UNUM_EXPONENT_FIELD:
++      return u"exponentInteger";
++    case UNUM_CURRENCY_FIELD:
++      return u"currency";
++    case UNUM_PERCENT_FIELD:
++      return style_ == u"unit" ? u"unit" : u"percentSign";
++    case UNUM_SIGN_FIELD:
++      return std::signbit(number) && !std::isnan(number) ? u"minusSign"
++                                                         : u"plusSign";
++    case UNUM_MEASURE_UNIT_FIELD:
++      return u"unit";
++    case UNUM_COMPACT_FIELD:
++      return u"compact";
++    default:
++      return part_type::literal;
++  }
++}
++
++std::vector<Part> NumberFormat::formatToParts(double number) noexcept {
++  const std::u16string text = format(number);
++
++  // What each character is. The only fields inside of others are the
++  // separators in the integer, so they come last.
++  std::vector<std::u16string_view> types(text.size(), part_type::literal);
++  UErrorCode status = U_ZERO_ERROR;
++  UFieldPositionIterator *fields = ufieldpositer_open(&status);
++  for (const bool areSeparators : {false, true}) {
++    unumf_resultGetAllFieldPositions(result_, fields, &status);
++    assert(U_SUCCESS(status) && "failed to read the parts of a number");
++    int32_t begin, end, field;
++    while ((field = ufieldpositer_next(fields, &begin, &end)) >= 0) {
++      if ((field == UNUM_GROUPING_SEPARATOR_FIELD) == areSeparators) {
++        std::fill(
++            types.begin() + begin,
++            types.begin() + end,
++            getPartType(field, number));
++      }
++    }
++  }
++  ufieldpositer_close(fields);
++
++  std::vector<Part> parts;
++  for (size_t begin = 0; begin < text.size();) {
++    size_t end = begin + 1;
++    while (end < text.size() && types[end] == types[begin]) {
++      ++end;
++    }
++    Part part;
++    part.emplace(part_key::type, types[begin]);
++    part.emplace(part_key::value, text.substr(begin, end - begin));
++    parts.push_back(std::move(part));
++    begin = end;
++  }
++  return parts;
++}
++
++} // namespace impl_icu
++} // namespace platform_intl
++} // namespace hermes
+diff --git a/lib/Platform/Intl/impl_icu/NumberFormat.h b/lib/Platform/Intl/impl_icu/NumberFormat.h
+new file mode 100644
+index 00000000..a457b735
+--- /dev/null
++++ b/lib/Platform/Intl/impl_icu/NumberFormat.h
+@@ -0,0 +1,138 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++
++#ifndef HERMES_PLATFORMINTL_IMPLICU_NUMBERFORMAT_H
++#define HERMES_PLATFORMINTL_IMPLICU_NUMBERFORMAT_H
++
++#include "LocaleBCP47Object.h"
++#include "hermes/Platform/Intl/PlatformIntl.h"
++#include "hermes/Platform/Unicode/icu.h"
++
++#include <unicode/unumberformatter.h>
++
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace hermes {
++namespace platform_intl {
++namespace impl_icu {
++
++class NumberFormat : public platform_intl::NumberFormat {
++ public:
++  NumberFormat() = default;
++  ~NumberFormat() override;
++
++  /**
++   * Initializes the NumberFormat.
++   *
++   * See https://402.ecma-international.org/8.0/#sec-initializenumberformat.
++   *
++   * @param runtime runtime object
++   * @param locales locales passed from JS
++   * @param options options passed from JS
++   * @return ExecutionStatus.RETURNED on success, ExecutionStatus.EXCEPTION
++   * on failure.
++   */
++  vm::ExecutionStatus initialize(
++      vm::Runtime &runtime,
++      const std::vector<std::u16string> &locales,
++      const Options &options) noexcept;
++
++  /**
++   * Returns the resolved options.
++   *
++   * See
++   * https://402.ecma-international.org/8.0/#sec-intl.numberformat.prototype.resolvedoptions.
++   */
++  Options resolvedOptions() noexcept;
++
++  /**
++   * Formats a number.
++   *
++   * See https://402.ecma-international.org/8.0/#sec-formatnumber.
++   */
++  std::u16string format(double number) noexcept;
++
++  /**
++   * Formats a number, and says what each part of the result is.
++   *
++   * See https://402.ecma-international.org/8.0/#sec-formatnumbertoparts.
++   */
++  std::vector<Part> formatToParts(double number) noexcept;
++
++  /**
++   * Returns provided locales that NumberFormat supports.
++   *
++   * See
++   * https://402.ecma-international.org/8.0/#sec-intl.numberformat.supportedlocalesof.
++   */
++  static vm::CallResult<std::vector<std::u16string>> supportedLocalesOf(
++      vm::Runtime &runtime,
++      const std::vector<std::u16string> &locales,
++      const Options &options) noexcept;
++
++ private:
++  struct Digits {
++    uint8_t minimum;
++    uint8_t maximum;
++  };
++
++  // https://402.ecma-international.org/8.0/#sec-setnumberformatunitoptions
++  vm::ExecutionStatus setUnitOptions(
++      vm::Runtime &runtime,
++      const Options &options) noexcept;
++
++  // https://402.ecma-international.org/8.0/#sec-setnfdigitoptions
++  vm::ExecutionStatus setDigitOptions(
++      vm::Runtime &runtime,
++      const Options &options,
++      uint8_t minimumFractionDefault,
++      uint8_t maximumFractionDefault) noexcept;
++
++  /**
++   * Describes the resolved options in the way ICU takes them.
++   *
++   * See
++   * https://unicode-org.github.io/icu/userguide/format_parse/numbers/skeletons.html.
++   */
++  std::u16string getSkeleton() const;
++
++  std::u16string_view getPartType(int32_t field, double number) const;
++
++  std::u16string locale_;
++  std::u16string numberingSystem_;
++  std::u16string style_;
++  // Only for the style "currency".
++  std::u16string currency_;
++  std::u16string currencyDisplay_;
++  std::u16string currencySign_;
++  // Only for the style "unit".
++  std::u16string unit_;
++  std::u16string unitDisplay_;
++  uint8_t minimumIntegerDigits_ = 1;
++  // At most one of these is set. If neither is, compact numbers are rounded to
++  // integers, or to two significant digits if that's more.
++  std::optional<Digits> fractionDigits_;
++  std::optional<Digits> significantDigits_;
++  bool useGrouping_ = true;
++  std::u16string notation_;
++  // Only for the notation "compact".
++  std::u16string compactDisplay_;
++  std::u16string signDisplay_;
++
++  UNumberFormatter *formatter_ = nullptr;
++  // The last number that was formatted.
++  UFormattedNumber *result_ = nullptr;
++};
++
++} // namespace impl_icu
++} // namespace platform_intl
++} // namespace hermes
++
++#endif // HERMES_PLATFORMINTL_IMPLICU_NUMBERFORMAT_H
+diff --git a/test/hermes/intl/number-format-icu.js b/test/hermes/intl/number-format-icu.js
+new file mode 100644
+index 00000000..2bc71f2b
+--- /dev/null
++++ b/test/hermes/intl/number-format-icu.js
+@@ -0,0 +1,67 @@
++/**
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++
++// RUN: %hermes %s | %FileCheck --match-full-lines %s
++// REQUIRES: intl
++// UNSUPPORTED: apple
++
++function show(locale, options, number) {
++  const format = new Intl.NumberFormat(locale, options);
++  const parts = format.formatToParts(number);
++  if (parts.map(part => part.value).join('') !== format.format(number)) {
++    throw new Error('The parts are different');
++  }
++  print(parts.map(part => part.type + '=' + part.value).join(' '));
++}
++
++show('en-US', {}, -1234567.891);
++// CHECK: minusSign=- integer=1 group=, integer=234 group=, integer=567 decimal=. fraction=891
++
++show('de-DE', {}, 1234.5);
++// CHECK-NEXT: integer=1 group=. integer=234 decimal=, fraction=5
++
++show('en-US', {maximumFractionDigits: 0}, 2.5);
++// CHECK-NEXT: integer=3
++
++show('en-US', {maximumSignificantDigits: 2, useGrouping: false}, 1234);
++// CHECK-NEXT: integer=1200
++
++show('en-US', {minimumIntegerDigits: 2, signDisplay: 'always'}, 5);
++// CHECK-NEXT: plusSign=+ integer=05
++
++show('en-US', {style: 'percent', maximumFractionDigits: 1}, 0.256);
++// CHECK-NEXT: integer=25 decimal=. fraction=6 percentSign=%
++
++show('en-US', {style: 'currency', currency: 'usd', currencySign: 'accounting'}, -5);
++// CHECK-NEXT: literal=( currency=$ integer=5 decimal=. fraction=00 literal=)
++
++show('en-US', {style: 'currency', currency: 'JPY'}, 5);
++// CHECK-NEXT: currency=¥ integer=5
++
++show('en-US', {style: 'unit', unit: 'kilometer-per-hour'}, 50);
++// CHECK-NEXT: integer=50 literal=  unit=km/h
++
++show('en-US', {notation: 'compact'}, 1234);
++// CHECK-NEXT: integer=1 decimal=. fraction=2 compact=K
++
++show('en-US', {notation: 'scientific'}, 0.00012);
++// CHECK-NEXT: integer=1 decimal=. fraction=2 exponentSeparator=E exponentMinusSign=- exponentInteger=4
++
++show('en-US', {}, NaN);
++// CHECK-NEXT: nan=NaN
++
++show('en-US', {}, -Infinity);
++// CHECK-NEXT: minusSign=- infinity=∞
++
++print(new Intl.NumberFormat('en-US', {numberingSystem: 'arab'}).resolvedOptions().numberingSystem);
++// CHECK-NEXT: arab
++
++try { new Intl.NumberFormat('en-US', {style: 'currency'}) } catch (e) { print(e) }
++// CHECK-NEXT: TypeError: Style 'currency' requires option 'currency'
++
++try { new Intl.NumberFormat('en-US', {style: 'unit', unit: 'parsec'}) } catch (e) { print(e) }
++// CHECK-NEXT: RangeError: Unit is invalid
