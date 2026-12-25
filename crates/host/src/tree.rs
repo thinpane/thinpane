@@ -12,6 +12,7 @@ mod modals;
 mod scrollbars;
 mod scrolling;
 mod selection;
+mod snapping;
 mod text_input;
 mod text_runs;
 
@@ -38,6 +39,7 @@ use modals::{Modal, stand_in, stand_in_view};
 pub use scrolling::QUICK;
 use scrolling::{CALM, Glide};
 use selection::Selection;
+use snapping::Turn;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
@@ -51,6 +53,8 @@ pub struct ViewTree {
     glides: BTreeMap<i32, Glide>,
     /// Those that aren't any more since the app was told.
     arrived: Vec<i32>,
+    /// The last use of the wheel on a view that snaps.
+    turn: Option<Turn>,
     /// Those whose image may have to be loaded, or is being loaded.
     loading: HashSet<i32>,
     /// How many physical pixels a logical one is, for images.
@@ -128,6 +132,7 @@ impl ViewTree {
             scrolled: BTreeSet::new(),
             glides: BTreeMap::new(),
             arrived: Vec::new(),
+            turn: None,
             loading: HashSet::new(),
             scale: 1.0,
             focus: Focus::default(),
@@ -709,7 +714,7 @@ mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use runtime::{
         BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Filter, FilterKind,
-        Frame, Offset, Outline, Scrolling, Transform,
+        Frame, Offset, Outline, Scrolling, Snapping, Transform,
     };
 
     use super::*;
@@ -784,6 +789,14 @@ mod tests {
                 keeps_bars: false,
                 has_white_bars: false,
                 deceleration_rate: 0.998,
+            },
+            snapping: Snapping {
+                offsets: Vec::new(),
+                interval: 0.0,
+                shift: 0.0,
+                is_free_before: false,
+                is_free_after: false,
+                one_at_a_time: false,
             },
         }
     }

@@ -31,7 +31,7 @@ pub use ffi::{
     Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
     JsError, KeyPress, Length, LiveRegion, ModalAnimation, Modifiers, MouseAction, MouseEvent,
     Offset, OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode,
-    ScrollPhase, Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
+    ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
     TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
     ViewData, WindowMetrics,
 };

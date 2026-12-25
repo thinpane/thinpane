@@ -123,6 +123,38 @@ function Glides() {
   );
 }
 
+// A view with a page for each color, and items that stop in the middle of theirs. The square
+// is green while the first one is known to be on the second page.
+function Pages() {
+  const [page, setPage] = useState(0);
+  return (
+    <View style={[styles.window, {gap: 20, padding: 20}]}>
+      <ScrollView
+        onMomentumScrollEnd={({nativeEvent: {contentOffset, layoutMeasurement}}) =>
+          setPage(contentOffset.y / layoutMeasurement.height)
+        }
+        pagingEnabled
+        style={{width: 100}}>
+        {RAINBOW.map(color => (
+          <View key={color} style={{height: 200, backgroundColor: color}} />
+        ))}
+      </ScrollView>
+      <ScrollView
+        horizontal
+        decelerationRate="fast"
+        snapToAlignment="center"
+        snapToInterval={80}
+        style={{width: 200}}>
+        {RAINBOW.map(color => (
+          <View key={color} style={{width: 80, backgroundColor: color}} />
+        ))}
+      </ScrollView>
+      <View style={[styles.corner, page === 1 && {backgroundColor: '#00ff00'}]} />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Pages', () => Pages);
 AppRegistry.registerComponent('Glides', () => Glides);
 AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);

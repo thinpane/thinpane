@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kurbo::{Point, Vec2};
+use kurbo::{Affine, Point, Vec2};
 
 use super::{View, ViewTree, linear, placement, size};
 
@@ -31,6 +31,8 @@ enum Pace {
     Within(Duration),
     /// It was thrown, and loses its speed by this much of it a second.
     Slowing(f64),
+    /// The same, but it only stops at its end.
+    Snapping(f64),
 }
 
 /// A view that was thrown.
@@ -43,7 +45,11 @@ pub struct Throw {
 }
 
 /// It has arrived when it's closer than this, in logical pixels.
-const CLOSE: f64 = 0.5;
+pub(super) const CLOSE: f64 = 0.5;
+
+/// How fast something thrown gets to where it snaps, at least, if that isn't about as far
+/// as it would go by itself. It's what `decelerationRate="fast"` means.
+const SNAP_FRICTION: f64 = 10.0;
 
 impl Glide {
     /// Where it is at a time, and whether that's the end.
@@ -56,7 +62,7 @@ impl Glide {
                 // It starts at once and slows down.
                 end + (self.from - end) * (1.0 - progress).powi(3)
             }
-            Pace::Slowing(friction) => {
+            Pace::Slowing(friction) | Pace::Snapping(friction) => {
                 let left = (self.from - self.to) * (-friction * passed.as_secs_f64()).exp();
                 if left.hypot() < CLOSE {
                     end
@@ -70,8 +76,12 @@ impl Glide {
     }
 
     fn is_thrown(&self) -> bool {
-        matches!(self.pace, Pace::Slowing(_))
+        !matches!(self.pace, Pace::Within(_))
     }
+}
+
+fn delta_in(from_window: Affine, delta: Vec2) -> Vec2 {
+    (from_window * delta.to_point()).to_vec2()
 }
 
 pub(super) fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
@@ -221,6 +231,30 @@ impl ViewTree {
         true
     }
 
+    /// Goes on by itself after a swipe.
+    fn throw_to(&mut self, tag: i32, to: Vec2, pace: Pace, start: Instant) {
+        self.stop_glide(tag);
+        let from = self.position(tag).unwrap_or(to);
+        let glide = Glide {
+            from,
+            to,
+            start,
+            pace,
+            at: from,
+        };
+        self.glides.insert(tag, glide);
+    }
+
+    /// After the user scrolled a view that snaps in a way that doesn't.
+    pub(super) fn settle(&mut self, tag: i32, start: Instant) {
+        if !self.glides.contains_key(&tag)
+            && let Some((from, to)) = self.position(tag).zip(self.nearest_snap(tag))
+            && from != to
+        {
+            self.throw_to(tag, to, Pace::Snapping(SNAP_FRICTION), start);
+        }
+    }
+
     fn stop_glide(&mut self, tag: i32) {
         if self.glides.remove(&tag).is_some() {
             self.arrived.push(tag);
@@ -290,20 +324,17 @@ impl ViewTree {
             };
             let to_parent = linear(placement(data));
             next = view.parent;
-            let from = if start.is_some() {
-                self.destination(tag)
-            } else {
-                self.position(tag)
+            let position = match start {
+                Some(start) => self.turned_from(tag, delta_in(from_window, delta), start),
+                None => self.position(tag).map(|from| (from, from)),
             };
             if view.input.is_some() || data.scrolling.enabled {
-                let from = from.unwrap_or_default();
-                let wanted = from + (from_window * delta.to_point()).to_vec2();
+                let (origin, from) = position.unwrap_or_default();
+                let wanted = from + delta_in(from_window, delta);
                 let to = clamp(wanted, self.scroll_range(tag).unwrap_or_default());
                 if to != from {
                     match start {
-                        Some(start) => {
-                            self.glide_to(tag, to, QUICK, start);
-                        }
+                        Some(start) => self.turn_to(tag, origin, to, start),
                         None => {
                             self.scroll_to(tag, to);
                         }
@@ -319,7 +350,7 @@ impl ViewTree {
     }
 
     /// Lets what's at a point in the window go on by itself after a swipe, at a velocity in
-    /// logical pixels a second. In a direction that a view can't scroll any further, it's
+    /// logical pixels a second, which can be zero. Those that snap do that in any case. In a direction that a view can't scroll any further, it's
     /// for the one around it. Returns those that move.
     pub fn throw(&mut self, point: Point, mut velocity: Vec2, start: Instant) -> Vec<Throw> {
         let mut thrown = Vec::new();
@@ -341,7 +372,7 @@ impl ViewTree {
                 // At 1 it would never stop.
                 let rate = f64::from(data.scrolling.deceleration_rate).clamp(0.0, 0.9999);
                 let friction = -rate.ln() * 1000.0;
-                let wanted = (from_window * velocity.to_point()).to_vec2();
+                let wanted = delta_in(from_window, velocity);
                 let can_move = |wanted: f64, from: f64, range: f64| {
                     (wanted > 0.0 && from < range) || (wanted < 0.0 && from > 0.0)
                 };
@@ -353,17 +384,29 @@ impl ViewTree {
                     taken.y = wanted.y;
                 }
                 velocity = (from_window.inverse() * (wanted - taken).to_point()).to_vec2();
-                let to = from + taken / friction;
-                if (to - from).hypot() >= CLOSE {
-                    self.stop_glide(tag);
-                    let glide = Glide {
-                        from,
-                        to,
-                        start,
-                        pace: Pace::Slowing(friction),
-                        at: from,
-                    };
-                    self.glides.insert(tag, glide);
+                let one_at_a_time = data.snapping.one_at_a_time;
+                let free = from + taken / friction;
+                let (to, pace) = match self.snap_after_throw(tag, from, free, taken) {
+                    Some(to) => {
+                        let needed = taken.hypot() / (to - from).hypot();
+                        let is_natural = !one_at_a_time && needed >= friction / 2.0;
+                        let friction = if is_natural {
+                            needed
+                        } else {
+                            needed.max(SNAP_FRICTION)
+                        };
+                        (to, Pace::Snapping(friction))
+                    }
+                    None => (free, Pace::Slowing(friction)),
+                };
+                let is_far = match pace {
+                    Pace::Snapping(_) => to != from,
+                    _ => (to - from).hypot() >= CLOSE,
+                };
+                // Then something else moves it.
+                let is_busy = taken == Vec2::ZERO && self.glides.contains_key(&tag);
+                if is_far && !is_busy {
+                    self.throw_to(tag, to, pace, start);
                     thrown.push(Throw {
                         tag,
                         velocity: taken,
@@ -376,11 +419,12 @@ impl ViewTree {
         thrown
     }
 
-    /// Stops what was thrown and is at a point in the window.
+    /// Stops what was thrown and is at a point in the window, unless it's about to snap.
     pub fn catch(&mut self, point: Point) {
         let mut next = self.hit_test(point).map(|target| target.tag);
         while let Some(tag) = next {
-            if self.glides.get(&tag).is_some_and(Glide::is_thrown) {
+            let glide = self.glides.get(&tag);
+            if glide.is_some_and(|glide| matches!(glide.pace, Pace::Slowing(_))) {
                 self.stop_glide(tag);
             }
             next = self.views[&tag].parent;

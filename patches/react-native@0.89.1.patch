@@ -1,3 +1,15 @@
+diff --git a/Libraries/Components/ScrollView/ScrollView.js b/Libraries/Components/ScrollView/ScrollView.js
+index a806d58ffb960f0143419576d132beabd78c2973..8e5124f6ae627cdb6605ba67b4c2a2b4267fbf13 100644
+--- a/Libraries/Components/ScrollView/ScrollView.js
++++ b/Libraries/Components/ScrollView/ScrollView.js
+@@ -1957,6 +1957,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+           this.props.pagingEnabled === true ||
+           this.props.snapToInterval != null ||
+           this.props.snapToOffsets != null,
++        default: this.props.pagingEnabled === true,
+       }),
+     };
+ 
 diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
 index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b69de7ce1b 100644
 --- a/Libraries/Components/TextInput/TextInput.js

@@ -1042,6 +1042,9 @@ fn scrolls() {
     assert!(scrolling.has_vertical_bar && !scrolling.has_horizontal_bar);
     assert!(scrolling.keeps_bars && scrolling.has_white_bars);
     assert_eq!(scrolling.deceleration_rate, 0.99);
+    let snapping = &app.tree.views()[0].snapping;
+    assert_eq!(snapping.offsets, [50.0, 120.0]);
+    assert!(snapping.one_at_a_time && snapping.is_free_after && !snapping.is_free_before);
     let start = Offset { x: 0.0, y: 20.0 };
     assert!(
         matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset, animated: false }]

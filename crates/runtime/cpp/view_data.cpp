@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -346,6 +347,35 @@ Scrolling toScrolling(const react::ShadowView& view) {
   return scrolling;
 }
 
+Snapping toSnapping(const react::ShadowView& view) {
+  Snapping snapping{};
+  if (!isScrollView(view)) {
+    return snapping;
+  }
+  const auto& props = scrollViewProps(view);
+  const auto shown = view.layoutMetrics.getPaddingFrame().size;
+  const auto length = props.horizontal ? shown.width : shown.height;
+  snapping.one_at_a_time = props.disableIntervalMomentum;
+  if (!props.snapToOffsets.empty()) {
+    std::ranges::copy(props.snapToOffsets, std::back_inserter(snapping.offsets));
+    snapping.is_free_before = !props.snapToStart;
+    snapping.is_free_after = !props.snapToEnd;
+  } else if (props.snapToInterval > 0) {
+    snapping.interval = props.snapToInterval;
+    using Alignment = react::ScrollViewSnapToAlignment;
+    const auto alignment = props.snapToAlignment.value_or(Alignment::Start);
+    if (alignment == Alignment::Center) {
+      snapping.shift = (length - snapping.interval) / 2;
+    } else if (alignment == Alignment::End) {
+      snapping.shift = length;
+    }
+  } else if (props.pagingEnabled) {
+    snapping.interval = length;
+    snapping.one_at_a_time = true;
+  }
+  return snapping;
+}
+
 // Lines and shadows are black unless they're given a color.
 uint32_t toDefaultBlack(const react::SharedColor& color) {
   return color ? static_cast<uint32_t>(*color) : 0xff000000;
@@ -549,6 +579,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
       // As on Android, disabled ones can't.
       .focusable = props.focusable && !isReadOnly && !(state && state->disabled),
       .scrolling = toScrolling(shadowView),
+      .snapping = toSnapping(shadowView),
   };
 }
 

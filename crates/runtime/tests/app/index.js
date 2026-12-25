@@ -366,6 +366,9 @@ function Scrolling() {
       ref={scrollView}
       contentOffset={{x: 0, y: 20}}
       decelerationRate="fast"
+      disableIntervalMomentum
+      snapToEnd={false}
+      snapToOffsets={[50, 120]}
       indicatorStyle="white"
       persistentScrollbar
       showsHorizontalScrollIndicator={false}

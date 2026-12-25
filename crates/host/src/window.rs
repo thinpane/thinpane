@@ -463,14 +463,15 @@ impl OpenWindow {
 
     fn end_swipe(&mut self, swipe: Swipe, now: Instant) {
         let tag = swipe.tag;
-        let velocity = swipe.velocity(now);
-        // macOS goes on sending movements by itself.
-        let thrown = match self.pointer.position() {
-            Some(position) if cfg!(not(target_os = "macos")) && velocity != Vec2::ZERO => {
-                self.tree.throw(position, velocity, now)
-            }
-            _ => Vec::new(),
+        let velocity = if cfg!(target_os = "macos") {
+            // It goes on sending movements by itself.
+            Vec2::ZERO
+        } else {
+            swipe.velocity(now)
         };
+        let thrown = self.pointer.position().map_or_else(Vec::new, |position| {
+            self.tree.throw(position, velocity, now)
+        });
         self.report_scrolling();
         if let Some(scroll) = self.tree.scroll_offset(tag) {
             let (velocity, target) = thrown

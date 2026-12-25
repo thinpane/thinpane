@@ -6,7 +6,7 @@ use anyrender::PaintScene;
 use kurbo::{Affine, Point, Vec2};
 use runtime::ViewData;
 
-use super::{QUICK, Target, View, ViewTree};
+use super::{Target, View, ViewTree};
 use crate::{
     boxes,
     scrollbars::{Axis, Content},
@@ -119,7 +119,8 @@ impl ViewTree {
         };
         let delta = self.bars.press((tag, axis), &content, point, mouse);
         if delta != Vec2::ZERO {
-            self.glide_to(tag, content.scroll + delta, QUICK, Instant::now());
+            let from = content.scroll;
+            self.glide_on(tag, from, from + delta, Instant::now());
         }
         true
     }
@@ -148,6 +149,8 @@ impl ViewTree {
 
     /// Returns where the mouse is, if it held one.
     pub fn release_scrollbar(&mut self) -> Option<Point> {
+        let tag = self.bars.dragged()?;
+        self.settle(tag, Instant::now());
         self.bars.release()
     }
 }

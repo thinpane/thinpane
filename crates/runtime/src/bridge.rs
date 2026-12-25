@@ -74,6 +74,7 @@ pub mod ffi {
         /// Whether the keyboard can go to it.
         focusable: bool,
         scrolling: Scrolling,
+        snapping: Snapping,
     }
 
     /// How a modal opens and closes.
@@ -224,6 +225,22 @@ pub mod ffi {
         has_white_bars: bool,
         /// How much of its speed is left after each millisecond, once it's let go.
         deceleration_rate: f32,
+    }
+
+    /// Where a `ScrollView` stops, in the direction it scrolls. It can always stop at the
+    /// start and the end too, unless it scrolls freely there.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Snapping {
+        /// If there are any, the rest is only for those.
+        offsets: Vec<f32>,
+        /// It stops at multiples of this, moved back by `shift`. Zero if it doesn't.
+        interval: f32,
+        shift: f32,
+        /// Whether it scrolls freely before the first of the offsets, and after the last.
+        is_free_before: bool,
+        is_free_after: bool,
+        /// Whether a swipe goes no further than to the next one.
+        one_at_a_time: bool,
     }
 
     /// Changes what a view looks like, as the CSS filter of the same name.

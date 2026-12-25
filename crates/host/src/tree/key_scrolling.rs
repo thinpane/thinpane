@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use kurbo::{Affine, Vec2};
 
-use super::{QUICK, ViewTree, linear, placement, scrolling::clamp, size};
+use super::{ViewTree, linear, placement, scrolling::clamp, size};
 use crate::scrollbars::PAGE_OVERLAP;
 
 /// What a key does, in the window's directions even if a view is turned around, like
@@ -57,7 +57,7 @@ impl ViewTree {
         };
         let to = clamp(before + delta, range);
         if to != before {
-            self.glide_to(tag, to, QUICK, start);
+            self.glide_on(tag, before, to, start);
         }
         to != before
     }
