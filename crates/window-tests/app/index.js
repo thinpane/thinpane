@@ -1803,6 +1803,26 @@ function ToldModal() {
   );
 }
 
+// The text says when the first field loses the focus. The second has no menu.
+function MenuFields() {
+  const [heard, setHeard] = useState('');
+  const style = {height: 40, padding: 0, fontSize: 20, color: '#808080'};
+  return (
+    <>
+      <TextInput
+        autoFocus
+        caretHidden
+        aria-label="First"
+        defaultValue="one two"
+        onBlur={() => setHeard('blur')}
+        style={style}
+      />
+      <TextInput aria-label="Without" contextMenuHidden style={style} />
+      <Text>{heard}</Text>
+    </>
+  );
+}
+
 // Shows things on a light and on a dark background.
 function OnBoth({children}) {
   return (
@@ -1918,6 +1938,15 @@ function Alerts() {
 }
 
 AppRegistry.registerComponent('Alerts', () => Alerts);
+AppRegistry.registerComponent('MenuFields', () => MenuFields);
+AppRegistry.registerComponent('DarkMenuFields', () => () => {
+  useState(() => Appearance.setColorScheme('dark'));
+  return (
+    <View style={{flex: 1, backgroundColor: '#202020'}}>
+      <MenuFields />
+    </View>
+  );
+});
 AppRegistry.registerComponent('Switches', () => Switches);
 AppRegistry.registerComponent('UsedSwitches', () => UsedSwitches);
 AppRegistry.registerComponent('StoppedIndicators', () => StoppedIndicators);

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use test_compositor::{App, Board, Key, Picture};
 
-use crate::open;
+use crate::{assert_picture, open};
 
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -149,4 +149,91 @@ fn has_the_clipboard_of_react_native() {
     let picture = app.wait_for(|picture| picture.pixel(100, 220) != RED);
     assert_eq!(picture.pixel(100, 220), GREEN);
     assert_eq!(app.wait_for_offer(Board::Clipboard), "é👋");
+}
+
+/// Where an item of a menu is that opened at a point.
+fn item(at: (u32, u32), index: u32) -> (u32, u32) {
+    (at.0 + 30, at.1 + 20 + index * 28)
+}
+
+#[test]
+fn has_a_menu() {
+    const CUT: u32 = 0;
+    const COPY: u32 = 1;
+    const PASTE: u32 = 2;
+    const SELECT_ALL: u32 = 3;
+    let mut app = start();
+    let pick = |app: &mut App, at: (u32, u32), index| {
+        app.right_click(at.0, at.1);
+        let (x, y) = item(at, index);
+        app.click(x, y);
+    };
+    let first = (5, 5);
+    pick(&mut app, first, SELECT_ALL);
+    // It's all still selected if the menu opens there.
+    pick(&mut app, first, COPY);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), "one two");
+    pick(&mut app, first, CUT);
+    app.wait_for(has_length(0));
+    assert_eq!(app.wait_for_offer(Board::Clipboard), "one two");
+    pick(&mut app, first, PASTE);
+    app.wait_for(has_length(7));
+
+    // The other field gets the focus. What does nothing leaves the menu open.
+    let second = (20, 60);
+    app.right_click(second.0, second.1);
+    let (x, y) = item(second, COPY);
+    app.click(x, y);
+    let (x, y) = item(second, PASTE);
+    app.click(x, y);
+    app.wait_for(has_length(7));
+    press(&mut app, &[Key::V]);
+    app.wait_for(has_length(14));
+
+    // The keyboard is for the menu while it's open.
+    app.press_key(&[], Key::Menu);
+    app.press_key(&[], Key::A);
+    app.press_key(&[], Key::Escape);
+    app.press_key(&[], Key::A);
+    app.wait_for(has_length(15));
+    app.press_key(&[], Key::Menu);
+    app.press_key(&[], Key::End);
+    app.press_key(&[], Key::Enter);
+    app.press_key(&[], Key::Backspace);
+    app.wait_for(has_length(0));
+
+    // A click next to it only closes it, and isn't one on the button there.
+    app.right_click(5, 60);
+    app.click(195, 220);
+    press(&mut app, &[Key::V]);
+    let picture = app.wait_for(has_length(7));
+    assert_eq!(picture.pixel(150, 220), RED);
+}
+
+#[test]
+fn draws_menus() {
+    for (name, is_dark) in [("Menu", false), ("DarkMenu", true)] {
+        let mut app = open(
+            if is_dark {
+                "DarkMenuFields"
+            } else {
+                "MenuFields"
+            },
+            240,
+            160,
+        );
+        app.wait_for(|picture| !picture.is_blank());
+        // There's no space for it on the right.
+        app.press_key(&[Key::Shift], Key::Home);
+        app.right_click(if is_dark { 230 } else { 10 }, 15);
+        app.move_mouse(if is_dark { 200 } else { 60 }, 92);
+        let mut last = None;
+        app.watch(
+            Duration::from_millis(300),
+            60,
+            |_| {},
+            |picture| last = Some(picture.clone()),
+        );
+        assert_picture(name, &last.unwrap());
+    }
 }

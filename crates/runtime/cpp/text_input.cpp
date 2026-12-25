@@ -70,6 +70,8 @@ TextInputProps::TextInputProps(
           context, rawProps, "secureTextEntry", sourceProps.secureTextEntry, false)),
       caretHidden(
           react::convertRawProp(context, rawProps, "caretHidden", sourceProps.caretHidden, false)),
+      contextMenuHidden(react::convertRawProp(
+          context, rawProps, "contextMenuHidden", sourceProps.contextMenuHidden, false)),
       selectTextOnFocus(react::convertRawProp(
           context, rawProps, "selectTextOnFocus", sourceProps.selectTextOnFocus, false)) {}
 
@@ -159,6 +161,7 @@ TextInput toTextInput(const react::ShadowView& view) {
       .multiline = props.multiline,
       .secret = props.secureTextEntry && !props.multiline,
       .hides_cursor = props.caretHidden,
+      .hides_menu = props.contextMenuHidden,
       .selects_on_focus = props.selectTextOnFocus,
       .submit_behavior = toSubmitBehavior(props.getNonDefaultSubmitBehavior()),
   };

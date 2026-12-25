@@ -74,6 +74,7 @@ pub enum Key {
     Down = 108,
     PageDown = 109,
     Delete = 111,
+    Menu = 127,
 }
 
 /// Where text goes from one app to another.

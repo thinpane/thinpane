@@ -91,6 +91,22 @@ impl TextContext {
         self.0.lock().unwrap().layout(&parts, paragraph, bounds)
     }
 
+    /// Lays out a line that isn't the app's.
+    pub fn layout_line(&self, text: &str, style: Style, scale: f32) -> TextLayout {
+        let bounds = Bounds {
+            min_width: 0.0,
+            max_width: f32::INFINITY,
+            min_height: 0.0,
+            max_height: f32::INFINITY,
+            scale,
+        };
+        let runs = [Run::text(text, style)];
+        self.0
+            .lock()
+            .unwrap()
+            .layout(&runs, Paragraph::default(), bounds)
+    }
+
     pub(crate) fn layout(
         &self,
         runs: &[TextRun],

@@ -20,6 +20,7 @@ use winit::{
 
 use crate::{
     delegate::Wake,
+    menu::Menu,
     tree::{ROOT, ViewTree},
 };
 
@@ -89,7 +90,14 @@ impl Accessibility {
 
     /// Has to be called when the views may have changed. `size` is the window's in logical
     /// pixels.
-    pub fn update(&mut self, tree: &ViewTree, title: &str, size: Size, scale: f64) {
+    pub fn update(
+        &mut self,
+        tree: &ViewTree,
+        menu: Option<&Menu>,
+        title: &str,
+        size: Size,
+        scale: f64,
+    ) {
         self.adapter.update_if_active(|| {
             let mut told = self.told.lock().unwrap();
             let is_first = told.is_empty();
@@ -97,12 +105,18 @@ impl Accessibility {
             if is_first {
                 self.announcement = None;
             }
-            if let Some((id, announcement)) = &self.announcement {
-                let window = nodes.iter_mut().find(|(id, _)| *id == ROOT);
-                let (_, window) = window.expect("the window is always described");
-                window.push_child(*id);
-                nodes.push((*id, announcement.clone()));
+            let window = nodes.iter_mut().find(|(id, _)| *id == ROOT);
+            let (_, window) = window.expect("the window is always described");
+            let mut others = Vec::new();
+            if let Some(menu) = menu {
+                others = menu.describe();
+                window.push_child(menu.id());
             }
+            if let Some((id, announcement)) = &self.announcement {
+                window.push_child(*id);
+                others.push((*id, announcement.clone()));
+            }
+            nodes.extend(others);
             let mut known = HashMap::with_capacity(nodes.len());
             let mut changed = Vec::new();
             for (id, node) in nodes {
@@ -116,7 +130,10 @@ impl Accessibility {
                 nodes: changed,
                 tree: is_first.then(|| TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
-                focus: tree.described_focus().unwrap_or(ROOT),
+                focus: menu
+                    .map(Menu::described_focus)
+                    .or_else(|| tree.described_focus())
+                    .unwrap_or(ROOT),
             }
         });
     }

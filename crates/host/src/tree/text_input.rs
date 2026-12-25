@@ -3,13 +3,14 @@
 use std::ops::Range;
 
 use kurbo::{Point, Rect};
-use runtime::{MountOperation, TextInputEvent};
+use runtime::{MountOperation, TextContext, TextInputEvent};
 use text::Unit;
 
 use super::{Target, ViewTree};
 use crate::{
     input_method::Field,
     keys::Edit,
+    menu::Offer,
     text_input::{Handled, TextField},
 };
 
@@ -178,6 +179,33 @@ impl ViewTree {
             self.press_field(target, position, Unit::Character, false, true);
             self.paste_into_field(target.tag, text);
         }
+    }
+
+    /// Focuses the `TextInput` at a point in the window, if there's one that has a menu.
+    /// What's selected stays that way if the point is on it. Returns whether there's one.
+    pub fn press_for_menu(&mut self, position: Point) -> bool {
+        let Some(target) = self.hit_test(position) else {
+            return false;
+        };
+        let field = self.field_mut(target.tag);
+        if field.is_none_or(|field| field.menu().is_none()) {
+            return false;
+        }
+        let was_focused = self.focused_field() == Some(target.tag);
+        self.focus_pressed(Some(target.tag));
+        let point = target.from_window * position;
+        let field = self.field_mut(target.tag);
+        if field.is_some_and(|field| !was_focused || !field.is_selected_at(point)) {
+            self.press_field(target, position, Unit::Character, false, was_focused);
+        }
+        self.focused_field() == Some(target.tag)
+    }
+
+    /// The focused `TextInput`, and what its menu can do if the app wants one.
+    pub fn field_menu(&self) -> Option<(i32, Offer, &TextContext)> {
+        let tag = self.focused_field()?;
+        let (offer, context) = self.views.get(&tag)?.input.as_ref()?.menu()?;
+        Some((tag, offer, context))
     }
 
     pub(super) fn show_field_cursor(&mut self, tag: i32) {

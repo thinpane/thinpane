@@ -25,6 +25,7 @@ class TextInputProps final : public facebook::react::BaseTextInputProps {
 
   bool secureTextEntry{false};
   bool caretHidden{false};
+  bool contextMenuHidden{false};
   bool selectTextOnFocus{false};
 };
 

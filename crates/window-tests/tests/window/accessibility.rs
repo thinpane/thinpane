@@ -459,6 +459,8 @@ fn role_name(role: u32) -> &'static str {
         29 => "text",
         31 => "list",
         32 => "list item",
+        33 => "menu",
+        35 => "menu item",
         39 => "group",
         40 => "password",
         42 => "progress",
@@ -592,6 +594,39 @@ fn indicators_say_whether_something_happens() {
     reader.wait_for_line(&mut app, "progress \"Loading\" mixed");
     app.click(30, 30);
     reader.wait_for(&mut app, "window \"Indicator\"\n  group \"\" focused\n");
+}
+
+#[test]
+fn screen_readers_can_use_menus() {
+    let (mut desktop, mut app) = Desktop::open("MenuFields", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "field \"First\" focused");
+    app.press_key(&[], Key::Menu);
+    // Nothing is selected yet.
+    let fields = "  field \"First\"\n  field \"Without\"\n  text \"\"\n";
+    let shown = r#"  menu ""
+    menu item "Cut" disabled
+    menu item "Copy" disabled
+    menu item "Paste" focused
+    menu item "Select All"
+"#;
+    let window = "window \"MenuFields\"\n";
+    reader.wait_for(&mut app, &format!("{window}{fields}{shown}"));
+    app.press_key(&[], Key::Down);
+    reader.wait_for_line(&mut app, "menu item \"Select All\" focused");
+    reader.act("Select All", Act::Press).unwrap();
+    // The field never lost the focus, as far as the app knows.
+    let with_focus = fields.replace("\"First\"", "\"First\" focused");
+    reader.wait_for(&mut app, &format!("{window}{with_focus}"));
+    assert_eq!(reader.cursor("First").unwrap(), 7);
+
+    // The app wants no menu in the other, so the keyboard still types.
+    app.right_click(10, 60);
+    app.press_key(&[], Key::A);
+    app.run_until(
+        || reader.text("First").is_ok_and(|text| text == "a"),
+        || "nothing was typed".to_owned(),
+    );
 }
 
 #[test]

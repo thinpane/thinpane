@@ -67,6 +67,12 @@ impl Pointer {
         }
     }
 
+    /// Makes it look as usual, whatever is under it.
+    pub fn reset_cursor(&mut self, window: &Window) {
+        self.cursor = None;
+        self.update_cursor(window);
+    }
+
     /// The view the main button is held on.
     pub fn pressed(&self) -> Option<Target> {
         self.pressed

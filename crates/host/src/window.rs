@@ -18,7 +18,7 @@ use text::{FontFile, Unit};
 use url::Url;
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalPosition, LogicalSize},
     error::EventLoopError,
     event::{
         ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase,
@@ -44,6 +44,7 @@ use crate::{
     input::Pointer,
     input_method::InputMethod,
     keys::{self, Edit},
+    menu::{Look, Menu, Pressed},
     shortcuts::{self, Press, Shortcuts},
     text_size,
     tree::{KeyScroll, Request, ViewTree},
@@ -123,7 +124,11 @@ struct OpenWindow {
     blink: Blink,
     input_method: InputMethod,
     clipboard: Clipboard,
+    /// While it's open, the mouse and the keyboard are only for it.
+    menu: Option<Menu>,
     proxy: EventLoopProxy<Wake>,
+    /// What the user has chosen in the system.
+    system_color_scheme: ColorScheme,
     /// The app's choice, if it doesn't follow the system.
     color_scheme: Option<ColorScheme>,
     window: Arc<Window>,
@@ -170,7 +175,9 @@ impl Host<'_> {
             blink: Blink::default(),
             input_method: InputMethod::default(),
             clipboard: Clipboard::new(event_loop.owned_display_handle()),
+            menu: None,
             proxy: self.proxy.clone(),
+            system_color_scheme: self.preferences.color_scheme,
             color_scheme: None,
             window,
         }
@@ -218,7 +225,9 @@ impl Host<'_> {
             blink: Blink::default(),
             input_method,
             clipboard,
+            menu: None,
             proxy,
+            system_color_scheme: self.preferences.color_scheme,
             color_scheme: None,
             window,
         };
@@ -280,6 +289,7 @@ impl Host<'_> {
 
 impl OpenWindow {
     fn resize(&mut self, font_scale: f32) {
+        self.close_menu();
         let metrics = metrics(&self.window, font_scale);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
@@ -310,6 +320,15 @@ impl OpenWindow {
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
         let is_moving = self.tree.move_modals(Instant::now());
+        // The app may have taken the focus from its field.
+        let field = self.tree.focused_field();
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| field != Some(menu.field))
+        {
+            self.close_menu();
+        }
         self.tree.measure_composition();
         self.report_editing();
         self.report_focus();
@@ -319,8 +338,10 @@ impl OpenWindow {
         }
         let cursor = self.tree.cursor().filter(|_| self.is_focused);
         self.tree.shows_cursor = self.blink.update(cursor, Instant::now());
-        self.pointer.follow_views(&self.tree, &self.runtime);
-        self.pointer.update_cursor(&self.window);
+        if self.menu.is_none() {
+            self.pointer.follow_views(&self.tree, &self.runtime);
+            self.pointer.update_cursor(&self.window);
+        }
         let scale = self.window.scale_factor();
         for (tag, event) in self.tree.load_images(&mut self.images, scale) {
             self.report_image(tag, &event);
@@ -335,6 +356,9 @@ impl OpenWindow {
                 Size::new(size.width, size.height),
                 Affine::scale(scale),
             );
+            if let Some(menu) = &self.menu {
+                menu.draw(scene, Affine::scale(scale));
+            }
         });
         if is_moving {
             self.window.request_redraw();
@@ -347,6 +371,11 @@ impl OpenWindow {
     }
 
     fn assist(&mut self, request: &ActionRequest) {
+        if let Some(menu) = &mut self.menu {
+            let pressed = menu.perform(request.action, request.target_node);
+            self.use_menu(pressed);
+            return;
+        }
         match self.tree.perform(request) {
             Some(Request::Press(tag)) => self.runtime.activate(tag),
             Some(Request::Action(tag, name)) => self.runtime.accessibility_action(tag, &name),
@@ -360,10 +389,78 @@ impl OpenWindow {
         let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
         let size = Size::new(size.width, size.height);
         self.accessibility
-            .update(&self.tree, &self.title, size, scale);
+            .update(&self.tree, self.menu.as_ref(), &self.title, size, scale);
+    }
+
+    /// Opens the menu of the focused `TextInput` at a point in the window, if it has one.
+    fn open_menu(&mut self, at: Point) {
+        self.tree.interrupt_composing();
+        if let Some((field, offer, context)) = self.tree.field_menu() {
+            let scale = self.window.scale_factor();
+            let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
+            let look = Look {
+                is_dark: self.color_scheme.unwrap_or(self.system_color_scheme) == ColorScheme::Dark,
+                font_scale: self.metrics.font_scale,
+                scale,
+            };
+            let size = Size::new(size.width, size.height);
+            self.menu = Some(Menu::new(field, at, size, offer, context, look));
+            self.pointer.reset_cursor(&self.window);
+        }
+        self.report_text();
+    }
+
+    fn close_menu(&mut self) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        // Nothing else heard of the mouse meanwhile.
+        if let Some(position) = menu.mouse {
+            self.pointer.move_to(position, &self.tree, &self.runtime);
+        }
+        self.update_input_method();
+        self.window.request_redraw();
+    }
+
+    fn use_menu(&mut self, pressed: Pressed) {
+        match pressed {
+            Pressed::Nothing => self.window.request_redraw(),
+            Pressed::Close => self.close_menu(),
+            Pressed::Pick(edit) => {
+                self.close_menu();
+                self.edit_text(&edit, false);
+                self.report_text();
+            }
+        }
+    }
+
+    /// Returns whether a menu is open that keeps the mouse button for itself.
+    fn press_on_menu(&mut self, button: MouseButton) -> bool {
+        let Some(menu) = &self.menu else {
+            return false;
+        };
+        let position = menu.mouse.or(self.pointer.position());
+        if position.is_some_and(|position| menu.contains(position)) {
+            return true;
+        }
+        self.close_menu();
+        // That one can open another right away.
+        button != MouseButton::Right
+    }
+
+    /// Picks what's under the mouse.
+    fn release_on_menu(&mut self) {
+        if let Some(menu) = &self.menu
+            && let Some(edit) = menu.mouse.and_then(|position| menu.pick_at(position))
+        {
+            self.use_menu(Pressed::Pick(edit));
+        }
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
+        if self.menu.is_some() {
+            return;
+        }
         let (delta, is_drag) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
                 (Vec2::new(x.into(), y.into()) * SCROLL_STEP, false)
@@ -402,6 +499,15 @@ impl OpenWindow {
     }
 
     fn press_key(&mut self, event: &KeyEvent) {
+        if let Some(menu) = &mut self.menu {
+            // The app doesn't hear of its release either.
+            self.shortcut_keys.insert(event.physical_key);
+            if let Key::Named(key) = event.logical_key {
+                let pressed = menu.press_key(key);
+                self.use_menu(pressed);
+            }
+            return;
+        }
         self.input_method.forget_kept();
         let press = Press {
             logical: &event.logical_key,
@@ -445,6 +551,8 @@ impl OpenWindow {
                 self.tree.move_focus(shift);
                 self.report_text();
             }
+            (NamedKey::ContextMenu, _) => self.open_menu_at_cursor(),
+            (NamedKey::F10, _) if shift => self.open_menu_at_cursor(),
             (NamedKey::Enter | NamedKey::Space, Some(tag))
                 if self.tree.focused_field().is_none() =>
             {
@@ -458,6 +566,15 @@ impl OpenWindow {
                 {
                     self.window.request_redraw();
                 }
+            }
+        }
+    }
+
+    fn open_menu_at_cursor(&mut self) {
+        if let Some(cursor) = self.tree.cursor_area() {
+            self.open_menu(Point::new(cursor.x0, cursor.y1));
+            if let Some(menu) = &mut self.menu {
+                menu.highlight_first();
             }
         }
     }
@@ -603,7 +720,7 @@ impl OpenWindow {
     /// Has to be called after the focus may have changed.
     fn update_input_method(&mut self) {
         let unfinished = self.tree.take_interrupted();
-        let field = self.tree.typing_field();
+        let field = self.tree.typing_field().filter(|_| self.menu.is_none());
         self.input_method.set_field(&self.window, field, unfinished);
     }
 
@@ -796,6 +913,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             (Wake::Preferences(preferences), Some(open)) => {
                 open.runtime.set_preferences(preferences);
                 open.tree.reduces_motion = preferences.reduced_motion;
+                open.system_color_scheme = preferences.color_scheme;
                 let theme = appearance::theme(preferences.color_scheme, open.color_scheme);
                 open.window.set_theme(theme);
             }
@@ -829,16 +947,27 @@ impl ApplicationHandler<Wake> for Host<'_> {
             }
             WindowEvent::RedrawRequested => open.draw(),
             WindowEvent::CursorMoved { position, .. } => {
-                let position = position.to_logical(open.window.scale_factor());
-                open.pointer.move_to(
-                    Point::new(position.x, position.y),
-                    &open.tree,
-                    &open.runtime,
-                );
+                let position: LogicalPosition<f64> =
+                    position.to_logical(open.window.scale_factor());
+                let position = Point::new(position.x, position.y);
+                if let Some(menu) = &mut open.menu {
+                    if menu.move_mouse(Some(position)) {
+                        open.window.request_redraw();
+                    }
+                    return;
+                }
+                open.pointer.move_to(position, &open.tree, &open.runtime);
                 open.pointer.update_cursor(&open.window);
                 open.drag_text();
             }
-            WindowEvent::CursorLeft { .. } => open.pointer.leave(&open.tree, &open.runtime),
+            WindowEvent::CursorLeft { .. } => {
+                if let Some(menu) = &mut open.menu
+                    && menu.move_mouse(None)
+                {
+                    open.window.request_redraw();
+                }
+                open.pointer.leave(&open.tree, &open.runtime);
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 open.pointer.set_modifiers(Modifiers {
@@ -853,6 +982,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.report_scrolling();
                 match state {
                     ElementState::Pressed => {
+                        if open.press_on_menu(button) {
+                            return;
+                        }
                         open.pointer.press(button, &open.tree, &open.runtime);
                         if button == MouseButton::Left {
                             open.press_text();
@@ -862,6 +994,12 @@ impl ApplicationHandler<Wake> for Host<'_> {
                             && let Some(position) = open.pointer.position()
                         {
                             open.paste(Board::Selection, Place::Point(position));
+                        }
+                        if button == MouseButton::Right
+                            && let Some(position) = open.pointer.position()
+                            && open.tree.press_for_menu(position)
+                        {
+                            open.open_menu(position);
                         }
                     }
                     ElementState::Released => {
@@ -873,6 +1011,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
                             open.share_selection();
                         }
                         open.pointer.release(button, &open.tree, &open.runtime);
+                        if button == MouseButton::Left {
+                            open.release_on_menu();
+                        }
                     }
                 }
             }
@@ -889,6 +1030,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::MouseWheel { delta, phase, .. } => open.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {
+                    open.close_menu();
                     // The release may never come.
                     open.pointer.cancel(&open.tree, &open.runtime);
                     open.shortcut_keys.clear();

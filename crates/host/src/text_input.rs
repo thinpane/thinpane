@@ -14,6 +14,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::{
     colors::{self, or_default},
     keys::Edit,
+    menu::Offer,
     text_styles::TextStyles,
 };
 
@@ -305,6 +306,22 @@ impl TextField {
     pub fn selected_text(&self) -> Option<&str> {
         let text = self.editor.selected_text();
         (!self.input.secret && !text.is_empty()).then_some(text)
+    }
+
+    /// What its menu can do, unless the app doesn't want one.
+    pub fn menu(&self) -> Option<(Offer, &TextContext)> {
+        let offer = Offer {
+            copies: self.selected_text().is_some(),
+            selects: !self.editor.text().is_empty(),
+        };
+        (!self.input.hides_menu).then_some((offer, &self.context))
+    }
+
+    /// Whether a point in the view is on what's selected.
+    pub fn is_selected_at(&self, point: Point) -> bool {
+        let point = self.to_text(point);
+        let areas = self.editor.selection_rects();
+        areas.iter().any(|area| area.contains(point))
     }
 
     /// Deletes what's selected, and returns it.

@@ -402,6 +402,8 @@ mod ffi {
         /// Whether its characters aren't shown.
         secret: bool,
         hides_cursor: bool,
+        /// Whether the right mouse button opens no menu.
+        hides_menu: bool,
         selects_on_focus: bool,
         submit_behavior: SubmitBehavior,
     }
