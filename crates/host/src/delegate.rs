@@ -3,7 +3,7 @@ use std::{
     fmt::Write as _,
     io::{self, IsTerminal},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use accesskit::ActionRequest;
@@ -47,8 +47,14 @@ pub enum Wake {
     },
     /// The app should start again, with what its script is now.
     Reload,
+    /// One of its files changed.
+    Edited,
     /// There's an error to show in the window.
     Errors,
+    /// The app's script failed before the app could start, in development mode.
+    Failed,
+    /// Metro couldn't make the script, and says why.
+    NoScript(String),
     Window(WindowRequest),
     /// Metro made the script.
     Script(Vec<u8>),
@@ -68,10 +74,16 @@ pub struct HostDelegate {
     /// In development mode.
     pub sources: Option<Sources>,
     pub shortcuts: Arc<Mutex<Shortcuts>>,
+    /// Why the script failed, once it has.
+    pub failure: Arc<OnceLock<String>>,
 }
 
 impl Delegate for HostDelegate {
     fn log(&self, level: LogLevel, message: String) {
+        // What comes after that only misleads, like that there's no app.
+        if self.failure.get().is_some() {
+            return;
+        }
         let message = match &self.sources {
             Some(sources) => for_terminal(sources.find_in(message)),
             None => message,
@@ -84,6 +96,9 @@ impl Delegate for HostDelegate {
     }
 
     fn error(&self, error: JsError) {
+        if self.failure.get().is_some() {
+            return;
+        }
         // React Native has logged the message already.
         let mut text = String::new();
         let stack = match &self.sources {
@@ -99,11 +114,9 @@ impl Delegate for HostDelegate {
                 }
                 // Metro doesn't know until that's fixed. Places in the script would say
                 // nothing.
-                let Some(origin) = sources.find(&error.stack) else {
-                    return;
-                };
+                let origin = sources.find(&error.stack).unwrap_or_default();
                 if let Some(code) = origin.code {
-                    let _ = writeln!(text, "{}", for_terminal(code));
+                    let _ = writeln!(text, "{code}");
                 }
                 origin.stack
             }
@@ -112,7 +125,16 @@ impl Delegate for HostDelegate {
         for frame in &stack {
             let _ = writeln!(text, "    at {}", describe(frame));
         }
-        eprint!("{text}");
+        // This is how React Native marks errors from before the app starts.
+        if self.sources.is_some()
+            && error.is_fatal
+            && let Some(message) = error.message.strip_prefix("[runtime not ready]: ")
+        {
+            let failure = without_colors(&format!("{message}\n\n{text}"));
+            let _ = self.failure.set(failure);
+            let _ = self.proxy.send_event(Wake::Failed);
+        }
+        eprint!("{}", for_terminal(text));
     }
 
     fn transaction_ready(&self) {
@@ -187,8 +209,13 @@ pub fn describe(frame: &StackFrame) -> String {
 /// terminal.
 pub fn for_terminal(text: String) -> String {
     if io::stderr().is_terminal() {
-        return text;
+        text
+    } else {
+        without_colors(&text)
     }
+}
+
+pub fn without_colors(text: &str) -> String {
     let mut parts = text.split("\x1b[");
     let mut plain = parts.next().unwrap_or_default().to_owned();
     for part in parts {

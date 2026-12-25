@@ -129,7 +129,7 @@ impl Menu {
                     name,
                     edit,
                     is_enabled,
-                    label: context.layout_line(name, style, look.scale as f32),
+                    label: context.layout_text(name, style, f32::INFINITY, look.scale as f32),
                 }
             })
             .collect();

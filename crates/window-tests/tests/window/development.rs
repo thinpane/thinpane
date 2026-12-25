@@ -221,12 +221,12 @@ impl Copy {
         }
     }
 
-    fn open(&self, printed: &Path) -> App {
+    fn open(&self, printed: &Path, size: (i32, i32)) -> App {
         open_other(
             "crates/window-tests/app/edited/index.js",
             "Refresh",
             printed,
-            (300, 100),
+            size,
         )
     }
 
@@ -263,7 +263,7 @@ fn wait_until_printed(printed: &Path, text: &str) {
 fn follows_edits() {
     let copy = Copy::new();
     let printed = output("edits.log");
-    let mut app = copy.open(&printed);
+    let mut app = copy.open(&printed, (300, 100));
     app.wait_for(|picture| picture.pixel(250, 50) == BLUE);
     app.click(50, 50);
     app.wait_for(|picture| picture.pixel(250, 50) == GREEN);
@@ -314,17 +314,44 @@ fn follows_edits() {
 
 #[test]
 #[cfg(debug_assertions)]
-fn recovers_from_errors_at_the_start() {
+fn says_why_an_app_does_not_start() {
+    const BACKGROUND: [u8; 3] = [51, 51, 51];
     let copy = Copy::new();
-    copy.edit("Colors.js", "function fail", "missing();\nfunction fail");
     let printed = output("start.log");
-    let mut app = copy.open(&printed);
-    app.wait_for(|picture| picture.is_blank());
-    wait_until_printed(&printed, "app/edited/Colors.js:4:");
-    // The last thing that fails. Metro would forget edits from before that.
-    wait_until_printed(&printed, "at runApplication");
+
+    // Metro can't make the script.
+    copy.edit("Colors.js", "return (", "return ((");
+    let mut app = copy.open(&printed, (700, 300));
+    let picture = app.wait_for(|picture| picture.pixel(5, 5) == BACKGROUND);
+    assert_picture("SyntaxProblem", &picture);
+    app.maximize(true);
+    app.wait_for(|picture| {
+        picture.width() != 700 && picture.pixel(picture.width() - 5, 5) == BACKGROUND
+    });
+    app.maximize(false);
+    let picture = app.wait_for(|picture| picture.width() == 700);
+
+    // The script fails.
+    copy.edit("Colors.js", "return ((", "return (");
+    copy.edit("Colors.js", "function fail", "missing();\nfunction fail");
+    let picture = app.wait_for(|new| new.pixel(5, 5) == BACKGROUND && *new != picture);
+    assert_picture("StartProblem", &picture);
+
     copy.edit("Colors.js", "missing();\n", "");
-    app.wait_for(|picture| picture.pixel(250, 50) == BLUE);
+    app.wait_for(|picture| picture.pixel(600, 150) == BLUE);
+    // The app works, and has Fast Refresh.
+    app.click(150, 150);
+    app.wait_for(|picture| picture.pixel(600, 150) == GREEN);
+    copy.edit("Colors.js", "'#ff0000'", "'#ffff00'");
+    let picture = app.wait_for(|picture| picture.pixel(350, 150) == YELLOW);
+    assert_eq!(picture.pixel(600, 150), GREEN);
+
+    assert_eq!(app.opened_windows(), 1);
+    app.close();
+
+    let printed = fs::read_to_string(printed).unwrap();
+    assert!(printed.contains("app/edited/Colors.js:4:"), "{printed}");
+    assert!(!printed.contains("has not been registered"), "{printed}");
 }
 
 #[test]

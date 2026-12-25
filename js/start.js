@@ -13,8 +13,10 @@ const ROOT = path.join(__dirname, '..');
 // Nothing outside of this computer can connect.
 const HOST = '127.0.0.1';
 
-// The app keeps this request open. Each byte of the response tells it to reload.
-const RELOADS = '/reloads';
+// The app keeps this request open. Each byte of the response is a message.
+const MESSAGES = '/messages';
+const RELOAD = 'r';
+const EDITED = 'e';
 
 // React Native asks for this when a file in an error is clicked.
 const FILES = '/open-stack-frame';
@@ -47,7 +49,13 @@ async function openFile(request, response) {
   response.end();
 }
 
-async function startMetro(reloads) {
+function send(apps, message) {
+  for (const response of apps) {
+    response.write(message);
+  }
+}
+
+async function startMetro(apps) {
   const config = await loadConfig({config: path.join(ROOT, 'metro.config.js')});
   const {httpServer} = await runServer(
     {
@@ -65,12 +73,19 @@ async function startMetro(reloads) {
     },
     {
       host: HOST,
+      // Fast Refresh does the rest, but only once the app runs.
+      unstable_onServerCreated: server =>
+        server
+          .getBundler()
+          .getBundler()
+          .getWatcher()
+          .on('change', () => send(apps, EDITED)),
       unstable_priorityMiddleware: [
         (request, response, next) => {
-          if (request.url === RELOADS) {
+          if (request.url === MESSAGES) {
             response.flushHeaders();
-            reloads.add(response);
-            response.on('close', () => reloads.delete(response));
+            apps.add(response);
+            response.on('close', () => apps.delete(response));
           } else if (request.url === FILES) {
             openFile(request, response).catch(next);
           } else {
@@ -93,8 +108,8 @@ async function main([entry, command, ...args]) {
   if (!entry || !command) {
     throw new Error('Usage: node js/start.js <entry> <command that starts the app>...');
   }
-  const reloads = new Set();
-  const port = await startMetro(reloads);
+  const apps = new Set();
+  const port = await startMetro(apps);
   const bundle = entry.replace(/\.[^./]+$/, '.bundle');
   const url = `http://${HOST}:${port}/${bundle}?platform=thinpane&dev=true&minify=false`;
 
@@ -119,9 +134,7 @@ async function main([entry, command, ...args]) {
     console.log('Press r to reload the app, or q to quit.\n');
     listenForKeys(key => {
       if (key === 'r') {
-        for (const response of reloads) {
-          response.write('\n');
-        }
+        send(apps, RELOAD);
       } else if (key === 'q' || key === '\u0003') {
         // Ctrl+C is a key like any other here.
         app.removeAllListeners('exit');

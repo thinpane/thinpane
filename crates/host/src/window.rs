@@ -5,7 +5,7 @@ mod menu;
 
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -50,6 +50,7 @@ use crate::{
     input::Pointer,
     input_method::InputMethod,
     menu::Menu,
+    problem,
     shortcuts::Shortcuts,
     swipe::Swipe,
     text_size,
@@ -110,7 +111,12 @@ struct Host<'a> {
 }
 
 struct OpenWindow {
+    /// Without a script while there's a problem.
     runtime: Runtime,
+    /// Why the script failed, once it has.
+    failure: Arc<OnceLock<String>>,
+    /// Why there's no app, which the window shows then.
+    problem: Option<String>,
     metrics: WindowMetrics,
     tree: ViewTree,
     images: ImageLoader,
@@ -144,8 +150,16 @@ struct OpenWindow {
     window: Arc<Window>,
 }
 
+struct StartedApp {
+    runtime: Runtime,
+    images: ImageLoader,
+    shortcuts: Arc<Mutex<Shortcuts>>,
+    failure: Arc<OnceLock<String>>,
+}
+
 impl Host<'_> {
-    fn open(&self, event_loop: &ActiveEventLoop, script: &[u8]) -> OpenWindow {
+    /// Without a script, there's a window but no app.
+    fn open(&self, event_loop: &ActiveEventLoop, script: Option<&[u8]>) -> OpenWindow {
         let app = self.app;
         let attributes = Window::default_attributes()
             .with_title(app.title)
@@ -166,7 +180,7 @@ impl Host<'_> {
 
         // The app starts on its own thread while the renderer does on this one.
         let metrics = metrics(&window, self.font_scale);
-        let (runtime, images, shortcuts) = self.start_app(script, metrics);
+        let app = self.start_app(script, metrics);
 
         let size = window.inner_size();
         let mut renderer = SkiaWindowRenderer::new();
@@ -175,12 +189,14 @@ impl Host<'_> {
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
         OpenWindow {
-            runtime,
+            runtime: app.runtime,
+            failure: app.failure,
+            problem: None,
             metrics,
             tree: self.tree(),
-            images,
+            images: app.images,
             pointer: Pointer::default(),
-            shortcuts,
+            shortcuts: app.shortcuts,
             shortcut_keys: HashSet::new(),
             swipe: None,
             renderer,
@@ -203,7 +219,7 @@ impl Host<'_> {
     }
 
     /// Starts the app again in its window, with another script.
-    fn reload(&self, open: OpenWindow, script: &[u8]) -> OpenWindow {
+    fn reload(&self, open: OpenWindow, script: Option<&[u8]>) -> OpenWindow {
         let OpenWindow {
             runtime,
             images,
@@ -226,14 +242,16 @@ impl Host<'_> {
         window.set_theme(appearance::theme(self.preferences.color_scheme, None));
 
         let metrics = metrics(&window, self.font_scale);
-        let (runtime, images, shortcuts) = self.start_app(script, metrics);
+        let app = self.start_app(script, metrics);
         let mut open = OpenWindow {
-            runtime,
+            runtime: app.runtime,
+            failure: app.failure,
+            problem: None,
             metrics,
             tree: self.tree(),
-            images,
+            images: app.images,
             pointer: pointer.for_new_app(),
-            shortcuts,
+            shortcuts: app.shortcuts,
             shortcut_keys,
             swipe: None,
             renderer,
@@ -266,17 +284,15 @@ impl Host<'_> {
         tree
     }
 
-    fn start_app(
-        &self,
-        script: &[u8],
-        metrics: WindowMetrics,
-    ) -> (Runtime, ImageLoader, Arc<Mutex<Shortcuts>>) {
+    fn start_app(&self, script: Option<&[u8]>, metrics: WindowMetrics) -> StartedApp {
         let client = Arc::new(Client::default());
         let shortcuts = Arc::default();
+        let failure = Arc::default();
         let delegate = HostDelegate {
             proxy: self.proxy.clone(),
             sources: self.server.as_ref().map(DevServer::sources),
             shortcuts: Arc::clone(&shortcuts),
+            failure: Arc::clone(&failure),
         };
         let runtime = Runtime::new(
             delegate,
@@ -285,11 +301,13 @@ impl Host<'_> {
             metrics,
             self.preferences,
         );
-        runtime.load_script(script, self.url.as_str());
-        if self.server.is_some() {
-            runtime.start_fast_refresh(self.url);
+        if let Some(script) = script {
+            runtime.load_script(script, self.url.as_str());
+            if self.server.is_some() {
+                runtime.start_fast_refresh(self.url);
+            }
+            runtime.start_app(self.app.component);
         }
-        runtime.start_app(self.app.component);
 
         let proxy = self.proxy.clone();
         let blobs = runtime.blobs().clone();
@@ -306,7 +324,29 @@ impl Host<'_> {
             // It fails only once the event loop is gone, when nothing is shown.
             let _ = proxy.send_event(wake);
         });
-        (runtime, images, shortcuts)
+        StartedApp {
+            runtime,
+            images,
+            shortcuts,
+            failure,
+        }
+    }
+
+    /// Shows why there's no app, until there's a script again.
+    fn show_problem(&mut self, event_loop: &ActiveEventLoop, problem: String) {
+        self.show(event_loop, None).problem = Some(problem);
+        if let Some(server) = &mut self.server {
+            server.retry();
+        }
+    }
+
+    /// Shows the app in its window, which may have to open first.
+    fn show(&mut self, event_loop: &ActiveEventLoop, script: Option<&[u8]>) -> &mut OpenWindow {
+        let open = match self.open.take() {
+            Some(open) => self.reload(open, script),
+            None => self.open(event_loop, script),
+        };
+        self.open.insert(open)
     }
 }
 
@@ -396,6 +436,14 @@ impl OpenWindow {
         self.renderer.set_size(physical.width, physical.height);
         let size: LogicalSize<f64> = physical.to_logical(scale);
         let size = Size::new(size.width, size.height);
+        if let Some(problem) = &self.problem {
+            self.window.pre_present_notify();
+            let text = self.runtime.text();
+            let font_scale = self.metrics.font_scale;
+            self.renderer
+                .render(|scene| problem::draw(problem, text, scene, size, scale, font_scale));
+            return;
+        }
         // While the window is hidden, one that waits to be shown stops the next.
         if is_compared && !is_moving && !self.is_occluded {
             let mut scene = Scene::default();
@@ -622,7 +670,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         if self.open.is_none()
             && let Some(script) = &self.script
         {
-            self.open = Some(self.open(event_loop, script));
+            self.open = Some(self.open(event_loop, Some(script)));
         }
     }
 
@@ -640,13 +688,31 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 }
             }
             (Wake::Script(script), _) => {
-                self.open = Some(match self.open.take() {
-                    Some(open) => self.reload(open, &script),
-                    None => self.open(event_loop, &script),
-                });
+                self.show(event_loop, Some(&script));
+            }
+            (Wake::NoScript(problem), _) => self.show_problem(event_loop, problem),
+            (Wake::Edited, open) => {
+                if let Some(server) = &mut self.server {
+                    server.edited();
+                    // Otherwise the app updates itself.
+                    if open.as_ref().is_some_and(|open| open.problem.is_some()) {
+                        server.retry();
+                    }
+                }
             }
             (_, None) => {}
-            (Wake::Errors, Some(open)) => open.runtime.start_errors(),
+            (Wake::Failed, Some(open)) => {
+                // It may have been the last app's.
+                if let Some(problem) = open.failure.get().cloned() {
+                    self.show_problem(event_loop, problem);
+                }
+            }
+            (Wake::Errors, Some(open)) => {
+                // Those are the last app's then.
+                if open.problem.is_none() {
+                    open.runtime.start_errors();
+                }
+            }
             (Wake::Frame, Some(open)) => {
                 if open.frames.request(Instant::now()) {
                     open.window.request_redraw();

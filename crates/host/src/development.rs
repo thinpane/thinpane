@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use winit::event_loop::EventLoopProxy;
 
-use crate::delegate::{Wake, describe, for_terminal};
+use crate::delegate::{Wake, describe, for_terminal, without_colors};
 
 /// How long JavaScript can wait for Metro after an error. It mostly takes
 /// milliseconds.
@@ -30,19 +30,27 @@ pub struct DevServer {
     url: Url,
     proxy: EventLoopProxy<Wake>,
     loading: Option<Sending>,
-    /// It never ends. Whatever comes means that the app should reload.
-    _reloads: Sending,
+    /// Whether a file changed since the script was asked for.
+    is_edited: bool,
+    /// It never ends. Each byte of the response is a message.
+    _messages: Sending,
 }
 
 impl DevServer {
     pub fn new(url: Url, proxy: EventLoopProxy<Wake>) -> Self {
         let client = Arc::new(Client::default());
-        let reloads = url.join("/reloads").expect("it's a valid path");
-        let reloads = client.send(Request::get(reloads), {
+        let messages = url.join("/messages").expect("it's a valid path");
+        let messages = client.send(Request::get(messages), {
             let proxy = proxy.clone();
             move |event| {
-                if let Event::Data(_) = event {
-                    let _ = proxy.send_event(Wake::Reload);
+                let Event::Data(messages) = event else {
+                    return;
+                };
+                for message in messages {
+                    let _ = proxy.send_event(match message {
+                        b'e' => Wake::Edited,
+                        _ => Wake::Reload,
+                    });
                 }
             }
         });
@@ -51,23 +59,29 @@ impl DevServer {
             url,
             proxy,
             loading: None,
-            _reloads: reloads,
+            is_edited: false,
+            _messages: messages,
         }
     }
 
-    /// Asks for the script, which comes as [`Wake::Script`].
+    /// Asks for the script, which comes as [`Wake::Script`] or [`Wake::NoScript`].
     pub fn load(&mut self) {
+        self.is_edited = false;
         let proxy = self.proxy.clone();
-        let on_response = move |response| match response {
-            Ok(Response { status: 200, data }) => {
-                let _ = proxy.send_event(Wake::Script(data));
-            }
-            Ok(Response { data, .. }) => {
-                let problem = serde_json::from_slice(&data).map(|Problem { message }| message);
-                let message = problem.unwrap_or_else(|_| "Metro failed".to_owned());
-                eprintln!("error: {}", for_terminal(message));
-            }
-            Err(error) => eprintln!("error: failed to load the app from Metro: {error}"),
+        let on_response = move |response| {
+            let problem = match response {
+                Ok(Response { status: 200, data }) => {
+                    let _ = proxy.send_event(Wake::Script(data));
+                    return;
+                }
+                Ok(Response { data, .. }) => serde_json::from_slice(&data)
+                    .map_or_else(|_| "Metro failed".to_owned(), |Problem { message }| message),
+                Err(error) => format!("failed to load the app from Metro: {error}"),
+            };
+            let folder = env::current_dir().unwrap_or_default().join("");
+            let problem = problem.replace(&*folder.to_string_lossy(), "");
+            let _ = proxy.send_event(Wake::NoScript(without_colors(&problem)));
+            eprintln!("error: {}", for_terminal(problem));
         };
         // Only the last one matters.
         self.loading = Some(send(
@@ -75,6 +89,18 @@ impl DevServer {
             Request::get(self.url.clone()),
             on_response,
         ));
+    }
+
+    /// Has to be called when a file changed.
+    pub fn edited(&mut self) {
+        self.is_edited = true;
+    }
+
+    /// Loads the script again if what was wrong with it may be fixed.
+    pub fn retry(&mut self) {
+        if self.is_edited {
+            self.load();
+        }
     }
 
     pub fn sources(&self) -> Sources {
@@ -137,6 +163,7 @@ pub struct Sources {
 }
 
 /// Where an error really happened.
+#[derive(Default)]
 pub struct Origin {
     /// The lines around it, with colors for a terminal.
     pub code: Option<String>,
@@ -147,9 +174,17 @@ impl Sources {
     /// Waits for Metro. Returns nothing if it doesn't know.
     pub fn find(&self, stack: &[StackFrame]) -> Option<Origin> {
         let answer = self.ask(stack)?;
+        // What Metro adds to the script isn't in any file.
+        let is_in_file = |frame: &Frame| {
+            let file = frame.file.as_deref().unwrap_or_default();
+            !file.starts_with(self.server.as_str())
+        };
         // Between React Native's own code, the app's would be hard to find.
-        let (hidden, shown): (Vec<_>, Vec<_>) =
-            answer.stack.into_iter().partition(|frame| frame.collapse);
+        let (hidden, shown): (Vec<_>, Vec<_>) = answer
+            .stack
+            .into_iter()
+            .filter(is_in_file)
+            .partition(|frame| frame.collapse);
         if shown.is_empty() {
             // It says little, but the mistake can be there after all.
             let first = hidden.into_iter().next();
