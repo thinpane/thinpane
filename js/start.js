@@ -4,7 +4,11 @@
 
 const {spawn} = require('node:child_process');
 const path = require('node:path');
+const {json} = require('node:stream/consumers');
+const {default: launchEditor} = require('launch-editor');
 const {loadConfig, runServer} = require('metro');
+
+const ROOT = path.join(__dirname, '..');
 
 // Nothing outside of this computer can connect.
 const HOST = '127.0.0.1';
@@ -12,9 +16,39 @@ const HOST = '127.0.0.1';
 // The app keeps this request open. Each byte of the response tells it to reload.
 const RELOADS = '/reloads';
 
+// React Native asks for this when a file in an error is clicked.
+const FILES = '/open-stack-frame';
+
+function isInProject(file) {
+  const fromRoot = path.relative(ROOT, file);
+  return !fromRoot.startsWith('..') && !path.isAbsolute(fromRoot);
+}
+
+function openInEditor(file, line) {
+  // It would use these if no editor runs, but they're mostly for terminals, and this one
+  // is taken.
+  delete process.env.EDITOR;
+  delete process.env.VISUAL;
+  launchEditor(`${file}:${line}`, process.env.REACT_EDITOR, () =>
+    console.log('Set REACT_EDITOR to the command that starts your editor, like `code`.\n'),
+  );
+}
+
+async function openFile(request, response) {
+  // Any website can send requests here too, but not in JSON.
+  if (request.headers['content-type'] !== 'application/json') {
+    response.writeHead(403).end();
+    return;
+  }
+  const {file, lineNumber} = await json(request);
+  if (isInProject(file)) {
+    openInEditor(file, lineNumber);
+  }
+  response.end();
+}
+
 async function startMetro(reloads) {
-  const root = path.join(__dirname, '..');
-  const config = await loadConfig({config: path.join(root, 'metro.config.js')});
+  const config = await loadConfig({config: path.join(ROOT, 'metro.config.js')});
   const {httpServer} = await runServer(
     {
       ...config,
@@ -33,13 +67,15 @@ async function startMetro(reloads) {
       host: HOST,
       unstable_priorityMiddleware: [
         (request, response, next) => {
-          if (request.url !== RELOADS) {
+          if (request.url === RELOADS) {
+            response.flushHeaders();
+            reloads.add(response);
+            response.on('close', () => reloads.delete(response));
+          } else if (request.url === FILES) {
+            openFile(request, response).catch(next);
+          } else {
             next();
-            return;
           }
-          response.flushHeaders();
-          reloads.add(response);
-          response.on('close', () => reloads.delete(response));
         },
       ],
     },

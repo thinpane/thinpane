@@ -9,6 +9,7 @@ use std::{
 };
 #[cfg(debug_assertions)]
 use std::{
+    os::unix::fs::PermissionsExt,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
     thread,
@@ -60,6 +61,7 @@ fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32, i3
         .arg(env!("CARGO_BIN_EXE_window-tests"))
         .args(["no-bundle.js", name])
         .env("FONTCONFIG_FILE", fonts)
+        .env("REACT_EDITOR", output("code"))
         .stdout(printed.try_clone().unwrap())
         .stderr(printed);
     App::launch(command, width, height, 1.0)
@@ -130,6 +132,13 @@ fn says_where_errors_are() {
 fn shows_errors_in_the_window() {
     let _turn = take_turn();
     const BAR: [u8; 3] = [51, 51, 51];
+    // Stands in for the editor, and writes what it's asked to open.
+    let opened = output("code.opened");
+    let _ = fs::remove_file(&opened);
+    let editor = output("code");
+    fs::write(&editor, "#!/bin/sh\necho \"$@\" > \"$0.opened\"\n").unwrap();
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+
     let mut app = open_other(
         "crates/window-tests/app/errors.js",
         "Errors",
@@ -154,6 +163,17 @@ fn shows_errors_in_the_window() {
             && is_light(picture, 777, 24)
     });
     assert_picture("ErrorScreen", &picture);
+    // The name of the file, below its code.
+    app.click(400, 351);
+    app.run_until(
+        || fs::read_to_string(&opened).is_ok_and(|opened| opened.ends_with('\n')),
+        || "the editor never opened".to_owned(),
+    );
+    let opened = fs::read_to_string(&opened).unwrap();
+    assert!(
+        opened.ends_with("crates/window-tests/app/errors.js:18:1\n"),
+        "{opened}"
+    );
     // What's behind it can't be clicked.
     app.click(700, 50);
     app.press_key(&[], Key::Escape);
