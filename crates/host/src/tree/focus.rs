@@ -41,6 +41,10 @@ impl ViewTree {
     pub(super) fn focus(&mut self, tag: i32) {
         if self.can_focus(tag) {
             self.set_focus(Some(tag));
+            // Pressing it with the mouse leaves it as it is instead.
+            if let Some(field) = self.field_mut(tag) {
+                field.show_cursor();
+            }
             self.show_view(tag);
         }
     }

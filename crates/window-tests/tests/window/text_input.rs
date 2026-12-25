@@ -163,6 +163,31 @@ fn shows_the_cursor_and_the_selection() {
 }
 
 #[test]
+fn stays_scrolled_when_clicked() {
+    let mut app = open("Scrollbars", 460, 240);
+    // The cursor is at the end, which isn't shown.
+    app.wait_for(|picture| picture.pixel(50, 40) == RED);
+    app.move_mouse(425, 100);
+    app.turn_wheel(4);
+    let mut look = |act: &dyn Fn(&mut App)| {
+        act(&mut app);
+        let mut lines = Vec::new();
+        let duration = Duration::from_millis(400);
+        app.watch(
+            duration,
+            60,
+            |_| {},
+            |picture| {
+                lines = (20..220).map(|y| picture.pixel(355, y)).collect();
+            },
+        );
+        lines
+    };
+    let before = look(&|_| {});
+    assert_eq!(look(&|app| app.click(425, 100)), before);
+}
+
+#[test]
 fn grows_and_scrolls() {
     let mut app = open("GrowingField", 200, 150);
     app.wait_for(|picture| picture.pixel(5, 30) == BLUE);

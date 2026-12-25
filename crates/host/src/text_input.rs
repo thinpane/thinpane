@@ -227,7 +227,6 @@ impl TextField {
             if self.input.selects_on_focus {
                 self.editor.select_all();
             }
-            self.show_cursor();
             self.report_selection();
         } else {
             self.interrupt();
@@ -517,7 +516,7 @@ impl TextField {
     }
 
     /// Scrolls as little as needed to have the cursor in view.
-    fn show_cursor(&mut self) {
+    pub fn show_cursor(&mut self) {
         self.awaits_layout = false;
         let cursor = self.cursor();
         let area = self.area();
