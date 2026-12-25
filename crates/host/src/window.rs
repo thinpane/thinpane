@@ -320,12 +320,12 @@ impl OpenWindow {
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
         let is_moving = self.tree.move_modals(Instant::now());
-        // The app may have taken the focus from its field.
-        let field = self.tree.focused_field();
+        // The app may have taken the focus from its field, or removed the text.
+        let text = self.tree.menu().map(|(text, _)| text);
         if self
             .menu
             .as_ref()
-            .is_some_and(|menu| field != Some(menu.field))
+            .is_some_and(|menu| text != Some(menu.text))
         {
             self.close_menu();
         }
@@ -392,10 +392,11 @@ impl OpenWindow {
             .update(&self.tree, self.menu.as_ref(), &self.title, size, scale);
     }
 
-    /// Opens the menu of the focused `TextInput` at a point in the window, if it has one.
+    /// Opens the menu of the text that was pressed or has the focus, at a point in the
+    /// window.
     fn open_menu(&mut self, at: Point) {
         self.tree.interrupt_composing();
-        if let Some((field, offer, context)) = self.tree.field_menu() {
+        if let Some((text, offer)) = self.tree.menu() {
             let scale = self.window.scale_factor();
             let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
             let look = Look {
@@ -404,7 +405,7 @@ impl OpenWindow {
                 scale,
             };
             let size = Size::new(size.width, size.height);
-            self.menu = Some(Menu::new(field, at, size, offer, context, look));
+            self.menu = Some(Menu::new(text, at, size, offer, self.runtime.text(), look));
             self.pointer.reset_cursor(&self.window);
         }
         self.report_text();

@@ -1,6 +1,8 @@
 //! Checks how text that isn't in a field is selected and copied. The text has 9 lines that
 //! are 25 tall, of which the first ones show, and the second is a link.
 
+use std::time::Duration;
+
 use test_compositor::{App, Board, Key, Picture};
 
 use crate::{assert_picture, open};
@@ -121,4 +123,40 @@ fn leaves_the_keyboard_to_fields() {
     app.click(15, 65);
     app.press_key(&[Key::Ctrl], Key::A);
     assert_eq!(copied(&mut app), TEXT);
+}
+
+#[test]
+fn has_a_menu() {
+    let mut app = start();
+    let pick = |app: &mut App, index| {
+        app.right_click(20, 15);
+        app.click(50, 35 + index * 28);
+    };
+    const COPY: u32 = 0;
+    const SELECT_ALL: u32 = 1;
+    app.click(15, 65);
+    app.click(15, 65);
+    assert_eq!(app.wait_for_offer(Board::Selection), "four");
+    app.right_click(15, 65);
+    app.move_mouse(60, 85);
+    let mut last = None;
+    app.watch(
+        Duration::from_millis(300),
+        60,
+        |_| {},
+        |picture| last = Some(picture.clone()),
+    );
+    assert_picture("TextMenu", &last.unwrap());
+    app.click(60, 85);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), "four");
+
+    // Next to it, nothing is selected any more.
+    pick(&mut app, SELECT_ALL);
+    pick(&mut app, COPY);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), TEXT);
+
+    // Other text has none, so this closes nothing and the link is pressed.
+    app.right_click(20, 160);
+    app.click(40, 40);
+    app.wait_for(|picture| bar(picture) == GREEN);
 }

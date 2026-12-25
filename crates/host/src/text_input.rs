@@ -309,12 +309,13 @@ impl TextField {
     }
 
     /// What its menu can do, unless the app doesn't want one.
-    pub fn menu(&self) -> Option<(Offer, &TextContext)> {
+    pub fn menu(&self) -> Option<Offer> {
         let offer = Offer {
+            edits: true,
             copies: self.selected_text().is_some(),
             selects: !self.editor.text().is_empty(),
         };
-        (!self.input.hides_menu).then_some((offer, &self.context))
+        (!self.input.hides_menu).then_some(offer)
     }
 
     /// Whether a point in the view is on what's selected.

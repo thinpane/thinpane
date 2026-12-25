@@ -1,5 +1,5 @@
-//! The menu that the right mouse button opens in a `TextInput`. The field keeps the focus
-//! meanwhile, so the app hears nothing of it.
+//! The menu that the right mouse button opens in a `TextInput`, or a `Text` that can be
+//! selected. A field keeps the focus meanwhile, so the app hears nothing of it.
 
 use accesskit::{Action, Node, NodeId, Role};
 use anyrender::{
@@ -49,9 +49,11 @@ const DARK: Colors = Colors {
 /// How much of the text's color items have that do nothing now.
 const DISABLED_OPACITY: f32 = 0.4;
 
-/// What can be done with a field.
+/// What can be done with a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offer {
+    /// Whether it can be changed.
+    pub edits: bool,
     pub copies: bool,
     pub selects: bool,
 }
@@ -67,8 +69,8 @@ pub struct Look {
 }
 
 pub struct Menu {
-    /// The `TextInput` it's for.
-    pub field: i32,
+    /// The view with the text it's for.
+    pub text: i32,
     items: Vec<Item>,
     /// By its index. It's always one that does something.
     highlighted: Option<usize>,
@@ -97,7 +99,7 @@ pub enum Pressed {
 impl Menu {
     /// Opens next to a point in the window, wherever there's space for it.
     pub fn new(
-        field: i32,
+        text: i32,
         at: Point,
         window: Size,
         offer: Offer,
@@ -105,29 +107,32 @@ impl Menu {
         look: Look,
     ) -> Self {
         let colors = if look.is_dark { &DARK } else { &LIGHT };
-        let items: Vec<_> = [
+        let items = [
             ("Cut", Edit::Cut, offer.copies),
             ("Copy", Edit::Copy, offer.copies),
             // Only other apps know whether there's something to paste.
             ("Paste", Edit::Paste, true),
             ("Select All", Edit::SelectAll, offer.selects),
-        ]
-        .into_iter()
-        .map(|(name, edit, is_enabled)| {
-            let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };
-            let style = Style {
-                font_size: FONT_SIZE * look.font_scale,
-                color: colors.text.multiply_alpha(opacity),
-                ..Style::default()
-            };
-            Item {
-                name,
-                edit,
-                is_enabled,
-                label: context.layout_line(name, style, look.scale as f32),
-            }
-        })
-        .collect();
+        ];
+        let items = items
+            .into_iter()
+            .filter(|(_, edit, _)| offer.edits || !matches!(edit, Edit::Cut | Edit::Paste));
+        let items: Vec<_> = items
+            .map(|(name, edit, is_enabled)| {
+                let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };
+                let style = Style {
+                    font_size: FONT_SIZE * look.font_scale,
+                    color: colors.text.multiply_alpha(opacity),
+                    ..Style::default()
+                };
+                Item {
+                    name,
+                    edit,
+                    is_enabled,
+                    label: context.layout_line(name, style, look.scale as f32),
+                }
+            })
+            .collect();
 
         let largest = |length: fn(&TextLayout) -> f32| {
             let lengths = items.iter().map(|item| f64::from(length(&item.label)));
@@ -143,7 +148,7 @@ impl Menu {
         // On whole pixels, so that it's sharp.
         let origin = (origin.to_vec2() * look.scale).round() / look.scale;
         Self {
-            field,
+            text,
             items,
             highlighted: None,
             area: Rect::from_origin_size(origin.to_point(), size),

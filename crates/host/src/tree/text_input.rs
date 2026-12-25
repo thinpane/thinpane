@@ -3,10 +3,10 @@
 use std::ops::Range;
 
 use kurbo::{Point, Rect};
-use runtime::{MountOperation, TextContext, TextInputEvent};
+use runtime::{MountOperation, TextInputEvent};
 use text::Unit;
 
-use super::{Target, ViewTree};
+use super::{Target, Text, ViewTree};
 use crate::{
     input_method::Field,
     keys::Edit,
@@ -181,31 +181,42 @@ impl ViewTree {
         }
     }
 
-    /// Focuses the `TextInput` at a point in the window, if there's one that has a menu.
-    /// What's selected stays that way if the point is on it. Returns whether there's one.
+    /// Gets the text at a point in the window ready for its menu, if there's one that has
+    /// it. What's selected stays that way if the point is on it. Returns whether there's one.
     pub fn press_for_menu(&mut self, position: Point) -> bool {
         let Some(target) = self.hit_test(position) else {
             return false;
         };
-        let field = self.field_mut(target.tag);
-        if field.is_none_or(|field| field.menu().is_none()) {
+        let view = &self.views[&target.tag];
+        let point = target.from_window * position;
+        if let Some(field) = &view.input {
+            if field.menu().is_none() {
+                return false;
+            }
+            let was_focused = self.focused_field() == Some(target.tag);
+            if !was_focused || !field.is_selected_at(point) {
+                self.focus_pressed(Some(target.tag));
+                self.press_field(target, position, Unit::Character, false, was_focused);
+            }
+            return self.focused_field() == Some(target.tag);
+        }
+        if !view.text.as_ref().is_some_and(Text::can_select) {
             return false;
         }
-        let was_focused = self.focused_field() == Some(target.tag);
-        self.focus_pressed(Some(target.tag));
-        let point = target.from_window * position;
-        let field = self.field_mut(target.tag);
-        if field.is_some_and(|field| !was_focused || !field.is_selected_at(point)) {
-            self.press_field(target, position, Unit::Character, false, was_focused);
+        if !self.is_text_selected_at(target.tag, point) {
+            self.focus_pressed(Some(target.tag));
+            self.press_selection(Some(target), position, Unit::Character, false);
         }
-        self.focused_field() == Some(target.tag)
+        true
     }
 
-    /// The focused `TextInput`, and what its menu can do if the app wants one.
-    pub fn field_menu(&self) -> Option<(i32, Offer, &TextContext)> {
-        let tag = self.focused_field()?;
-        let (offer, context) = self.views.get(&tag)?.input.as_ref()?.menu()?;
-        Some((tag, offer, context))
+    /// The text that a menu is for, and what that can do: the focused `TextInput`, unless the
+    /// app wants none for it, or else the `Text` that was pressed last.
+    pub fn menu(&self) -> Option<(i32, Offer)> {
+        let Some(tag) = self.focused_field() else {
+            return self.selection_menu();
+        };
+        Some((tag, self.views.get(&tag)?.input.as_ref()?.menu()?))
     }
 
     pub(super) fn show_field_cursor(&mut self, tag: i32) {

@@ -4,7 +4,7 @@ use kurbo::{Point, Rect};
 use text::{Editor, Highlight, Unit};
 
 use super::{Target, Text, ViewTree};
-use crate::{colors, keys::Edit};
+use crate::{colors, keys::Edit, menu::Offer};
 
 /// What views in text are, which can't be copied as text.
 const VIEW: char = '\u{fffc}';
@@ -83,6 +83,26 @@ impl ViewTree {
         self.selection
             .as_ref()
             .is_some_and(|selection| selection.tag == pressed)
+    }
+
+    /// Whether a point in a view is on what's selected in it.
+    pub(super) fn is_text_selected_at(&self, tag: i32, point: Point) -> bool {
+        let text = self.views.get(&tag).and_then(|view| view.text.as_ref());
+        let selection = self.selection.as_ref();
+        let Some((text, selection)) = text.zip(selection.filter(|last| last.tag == tag)) else {
+            return false;
+        };
+        let areas = selection.editor.selection_rects();
+        areas.iter().any(|area| area.contains(point - text.origin))
+    }
+
+    pub(super) fn selection_menu(&self) -> Option<(i32, Offer)> {
+        let offer = Offer {
+            edits: false,
+            copies: self.text_selected().is_some(),
+            selects: true,
+        };
+        Some((self.selection.as_ref()?.tag, offer))
     }
 
     /// Selects while the mouse is held on a text.
