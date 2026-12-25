@@ -14,6 +14,7 @@
 namespace host {
 
 class Environment;
+struct AppModules;
 struct Events;
 struct Requests;
 struct WebSockets;
@@ -33,8 +34,8 @@ class Dimensions {
   folly::dynamic value_;
 };
 
-// Makes the native modules available to JavaScript. `scriptUrl` is where the app's
-// script is from, and only used on JavaScript's thread.
+// Makes the native modules available to JavaScript, first those of the app. `scriptUrl`
+// is where the app's script is from, and only used on JavaScript's thread.
 void installNativeModules(
     facebook::jsi::Runtime& runtime,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
@@ -44,6 +45,7 @@ void installNativeModules(
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
-    std::shared_ptr<const std::string> scriptUrl);
+    std::shared_ptr<const std::string> scriptUrl,
+    std::shared_ptr<const rust::Box<AppModules>> appModules);
 
 } // namespace host

@@ -9,6 +9,7 @@ import {
   Pressable,
   Text,
   TextInput,
+  TurboModuleRegistry,
   useColorScheme,
   View,
 } from 'react-native';
@@ -158,6 +159,18 @@ function Stuck({asks}) {
   return <Pressable onPress={loop} style={{flex: 1, backgroundColor: '#ff0000'}} />;
 }
 
+// Turns green if the app's own native module answers a press.
+function CallsModule() {
+  const [color, setColor] = useState('#0000ff');
+  const call = async () => {
+    const Greetings = TurboModuleRegistry.getEnforcing('Greetings');
+    const said = [Greetings.hello('you'), await Greetings.goodbye('you')];
+    setColor(said.join() === 'Hello, you,Goodbye, you' ? '#00ff00' : '#ff0000');
+  };
+  return <Pressable onPress={call} style={{flex: 1, backgroundColor: color}} />;
+}
+
+AppRegistry.registerComponent('CallsModule', () => CallsModule);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Focus', () => Focus);

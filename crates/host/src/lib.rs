@@ -40,6 +40,8 @@ use std::{
 use text::FontFile;
 use url::Url;
 
+pub use modules::{Error as ModuleError, Module};
+
 /// An app from a bundle made by Metro.
 pub struct App<'a> {
     /// A domain that belongs to its author, backwards, and its name, like
@@ -60,6 +62,9 @@ pub struct App<'a> {
     /// Files of fonts that come with the app, in TrueType or OpenType. `fontFamily`
     /// takes the name of a font's family, or of its file without the extension.
     pub fonts: &'a [&'a Path],
+    /// What makes the native modules it has of its own. They're made again whenever it
+    /// reloads.
+    pub modules: &'a [fn() -> Module],
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -127,6 +132,7 @@ mod tests {
             component: "",
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],
+            modules: &[],
         };
         let error = run(&app).unwrap_err().to_string();
         assert!(

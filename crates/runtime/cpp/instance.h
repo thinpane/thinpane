@@ -9,6 +9,7 @@ namespace host {
 
 class Debugger;
 enum class ScrollPhase : uint8_t;
+struct AppModules;
 struct Blobs;
 struct Events;
 struct KeyPress;
@@ -36,6 +37,7 @@ class Instance {
       rust::Box<TextContext> textContext,
       const WindowMetrics& metrics,
       const Preferences& preferences,
+      rust::Box<AppModules> modules,
       std::shared_ptr<Debugger> debugger);
   ~Instance();
 
@@ -86,6 +88,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
     const Preferences& preferences,
+    rust::Box<AppModules> modules,
     std::shared_ptr<Debugger> debugger);
 
 } // namespace host

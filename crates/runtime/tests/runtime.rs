@@ -81,6 +81,7 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
             reduced_motion: false,
             high_contrast: false,
         },
+        Vec::new(),
         None,
     );
     runtime.load_script(source.as_bytes(), "test.js");

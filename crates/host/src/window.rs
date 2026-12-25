@@ -313,6 +313,7 @@ impl Host<'_> {
             self.fonts,
             metrics,
             self.preferences,
+            self.app.modules.iter().map(|make| make()).collect(),
             self.debugger.as_ref(),
         );
         if let Some(script) = script {

@@ -29,6 +29,7 @@ mundy = { version = "0.2.3", default-features = false, features = [
     "reduced-motion",
     "tokio",
 ] }
+modules = { path = "../modules" }
 network = { path = "../network" }
 open = "5.4.5"
 peniko = "0.6"

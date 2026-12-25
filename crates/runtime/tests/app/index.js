@@ -532,11 +532,63 @@ function Changes({isAnimated}) {
   return groups.map(show);
 }
 
+function CallsModule() {
+  useEffect(() => {
+    const Test = ReactNative.TurboModuleRegistry.getEnforcing('Test');
+    const person = {
+      firstName: 'Zoé 👋',
+      age: 30,
+      friends: [{firstName: '', friends: [], notes: {}}],
+      notes: {a: 0.5, b: -2},
+      unknown: true,
+    };
+    const loop = {};
+    loop.loop = loop;
+    const attempt = call => {
+      try {
+        console.log(JSON.stringify(call()));
+      } catch (error) {
+        console.log(String(error));
+      }
+    };
+    const run = async () => {
+      const names = [];
+      for (const name in Test) {
+        names.push(name);
+      }
+      console.log(names.join());
+      attempt(() => Test.birthday(person));
+      attempt(() => Test.fail());
+      attempt(() => Test.birthday({}));
+      attempt(() => Test.birthday(() => {}));
+      attempt(() => Test.birthday(loop));
+      const show = promise => promise.then(console.log, error => console.log(String(error)));
+      await Promise.all([show(Test.wait(300, 'slow')), show(Test.wait(0, 'fast'))]);
+      await show(Test.wait());
+      await show(Test.panic('oh no'));
+      console.log('done');
+    };
+    run().catch(console.error);
+  }, []);
+  return null;
+}
+
+function KeepsModuleBusy() {
+  useEffect(() => {
+    const Test = ReactNative.TurboModuleRegistry.getEnforcing('Test');
+    Test.wait(200, '').then(console.log);
+    Test.panic('').catch(console.log);
+    Test.wait(300, '').catch(console.log);
+    console.log('started');
+  }, []);
+  return null;
+}
+
 // Functions of modules don't keep them, so something else has to.
 function FindsModulesAgain() {
   useEffect(() => {
     const {get} = ReactNative.TurboModuleRegistry;
-    for (const name of ['Appearance', 'PlatformConstants']) {
+    for (const name of ['Appearance', 'PlatformConstants', 'Test']) {
       console.log(`${name} ${get(name) === get(name)}`);
     }
     console.log(`Missing ${get('Missing')}`);
@@ -545,6 +597,8 @@ function FindsModulesAgain() {
 }
 
 AppRegistry.registerComponent('FindsModulesAgain', () => FindsModulesAgain);
+AppRegistry.registerComponent('KeepsModuleBusy', () => KeepsModuleBusy);
+AppRegistry.registerComponent('CallsModule', () => CallsModule);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('Changes', () => Changes);
 AppRegistry.registerComponent('AnimatedChanges', () => () => <Changes isAnimated />);

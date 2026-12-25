@@ -10,6 +10,7 @@
 #include <react/bridging/Bridging.h>
 #include <react/nativemodule/defaults/DefaultTurboModules.h>
 
+#include "app_modules.h"
 #include "environment.h"
 #include "js_strings.h"
 #include "networking.h"
@@ -303,7 +304,8 @@ void installNativeModules(
     SharedBlobs blobs,
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
-    std::shared_ptr<const std::string> scriptUrl) {
+    std::shared_ptr<const std::string> scriptUrl,
+    std::shared_ptr<const rust::Box<AppModules>> appModules) {
   auto make = [jsInvoker = std::move(jsInvoker),
                events = std::move(events),
                requests = std::move(requests),
@@ -311,9 +313,13 @@ void installNativeModules(
                blobs = std::move(blobs),
                dimensions = std::move(dimensions),
                environment = std::move(environment),
-               scriptUrl = std::move(scriptUrl)](
+               scriptUrl = std::move(scriptUrl),
+               appModules = std::move(appModules)](
                   jsi::Runtime& runtime,
                   const std::string& name) -> std::shared_ptr<react::TurboModule> {
+    if ((*appModules)->has(name)) {
+      return makeAppModule(name, jsInvoker, appModules);
+    }
     if (name == Clipboard::kModuleName) {
       return std::make_shared<Clipboard>(jsInvoker, events);
     }

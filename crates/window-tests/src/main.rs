@@ -2,7 +2,7 @@
 
 use std::{env, error::Error, path::Path};
 
-use host::App;
+use host::{App, Module};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -22,5 +22,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
+        modules: &[greetings],
     })
+}
+
+/// A native module of its own.
+fn greetings() -> Module {
+    Module::new("Greetings")
+        .function("hello", |name: String| Ok(format!("Hello, {name}")))
+        .task("goodbye", |name: String| Ok(format!("Goodbye, {name}")))
 }

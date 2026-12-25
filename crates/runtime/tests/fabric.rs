@@ -1,17 +1,19 @@
 //! Runs a React app without a window, and checks the operations it produces.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::Path,
     sync::{
         Arc, LazyLock,
         mpsc::{Receiver, Sender, channel},
     },
+    thread,
     time::Duration,
 };
 
 use anyrender::{Paint, Scene, recording::RenderCommand};
+use modules::Module;
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
@@ -21,6 +23,7 @@ use runtime::{
     TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
     WindowRequest,
 };
+use serde::{Deserialize, Serialize};
 use text::TextLayout;
 
 const WINDOW: WindowMetrics = WindowMetrics {
@@ -235,6 +238,32 @@ impl Tree {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Person {
+    first_name: String,
+    age: Option<u8>,
+    friends: Vec<Person>,
+    notes: BTreeMap<String, f64>,
+}
+
+/// One an app could have.
+fn test_module() -> Module {
+    Module::new("Test")
+        .function("birthday", |mut person: Person| {
+            person.age = person.age.map(|age| age + 1);
+            Ok(person)
+        })
+        .function("fail", || -> Result<(), _> { Err("no 👋".into()) })
+        .task("wait", |wait: u64, text: String| {
+            thread::sleep(Duration::from_millis(wait));
+            Ok(text)
+        })
+        .task("panic", |reason: String| -> Result<(), _> {
+            panic!("{reason}")
+        })
+}
+
 struct App {
     runtime: Runtime,
     events: Receiver<Event>,
@@ -254,6 +283,7 @@ impl App {
             &[],
             window,
             PREFERENCES,
+            vec![test_module()],
             None,
         );
         runtime.load_script(&BUNDLE, "file:///app/index.js");
@@ -1170,13 +1200,50 @@ fn ends_layout_animations_where_views_should_be() {
 }
 
 #[test]
+fn calls_the_modules_of_apps() {
+    let mut log = App::start("CallsModule").log_until("done");
+    log.retain(|message| message != "Running \"CallsModule\"");
+    assert_eq!(
+        log,
+        [
+            "birthday,fail,panic,wait",
+            r#"{"firstName":"Zoé 👋","age":31,"friends":[{"firstName":"","age":null,"friends":[],"notes":{}}],"notes":{"a":0.5,"b":-2}}"#,
+            "Error: no 👋",
+            "Error: Test.birthday can't use argument 1: missing field `firstName`",
+            "Error: Native modules can't take functions, symbols or `BigInt`s",
+            "Error: Native modules can't take values with that many levels",
+            // Slow ones don't hold up others.
+            "fast",
+            "slow",
+            "Error: Test.wait can't use argument 1: it's null, not u64",
+            "Error: Test.panic panicked: oh no",
+            "done",
+        ]
+    );
+}
+
+#[test]
 fn finds_the_same_modules_again() {
     let mut log = App::start("FindsModulesAgain").log_until("Missing null");
     log.retain(|message| !message.starts_with("Running"));
     assert_eq!(
         log,
-        ["Appearance true", "PlatformConstants true", "Missing null"]
+        [
+            "Appearance true",
+            "PlatformConstants true",
+            "Test true",
+            "Missing null"
+        ]
     );
+}
+
+#[test]
+fn ends_while_a_module_is_busy() {
+    let mut app = App::start("KeepsModuleBusy");
+    app.log_until("started");
+    drop(app);
+    // Until it's done, which nobody waits for anymore.
+    thread::sleep(Duration::from_millis(400));
 }
 
 #[test]
@@ -1360,6 +1427,7 @@ fn starts_in_dark_mode() {
             color_scheme: ColorScheme::Dark,
             ..PREFERENCES
         },
+        Vec::new(),
         None,
     );
     runtime.load_script(&BUNDLE, "file:///app/index.js");

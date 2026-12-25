@@ -7,6 +7,7 @@
 namespace host {
 
 struct CachedImage;
+struct Token;
 
 // What JavaScript waits for. Each is told once, from any thread.
 
@@ -39,6 +40,14 @@ class ImageQueryPromise {
   virtual ~ImageQueryPromise() = default;
 
   virtual void resolve(rust::Vec<CachedImage> images) = 0;
+};
+
+class ValuePromise {
+ public:
+  virtual ~ValuePromise() = default;
+
+  virtual void resolve(rust::Vec<Token> value) = 0;
+  virtual void reject(rust::Str reason) = 0;
 };
 
 } // namespace host

@@ -3,6 +3,7 @@
 #![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
 
 use crate::{
+    app_modules::AppModules,
     blobs::Blobs,
     debugger::DebuggerEvents,
     delegate::Events,
@@ -936,7 +937,51 @@ pub mod ffi {
         is_full_screen: bool,
     }
 
+    /// A value that JavaScript and an app's own modules pass to each other. What's in an
+    /// array or an object comes right after it, and each property after its name.
+    struct Token {
+        kind: TokenKind,
+        /// Or 1 if it's `true`.
+        number: f64,
+        text: String,
+        /// How many items or properties there are.
+        length: usize,
+    }
+
+    enum TokenKind {
+        Null,
+        Boolean,
+        Number,
+        Text,
+        Array,
+        Object,
+    }
+
+    /// One that JavaScript can call.
+    struct ModuleFunction {
+        name: String,
+        /// Whether JavaScript gets a promise.
+        is_task: bool,
+    }
+
     extern "Rust" {
+        type AppModules;
+        fn has(self: &AppModules, module: &str) -> bool;
+        fn functions(self: &AppModules, module: &str) -> Vec<ModuleFunction>;
+        fn call(
+            self: &AppModules,
+            module: &str,
+            function: &str,
+            arguments: Vec<Token>,
+        ) -> Result<Vec<Token>>;
+        fn start(
+            self: &AppModules,
+            module: &str,
+            function: &str,
+            arguments: Vec<Token>,
+            promise: UniquePtr<ValuePromise>,
+        );
+
         type Events;
         fn log(self: &Events, level: u32, message: String);
         fn error(self: &Events, error: JsError);
@@ -1097,6 +1142,7 @@ pub mod ffi {
             text_context: Box<TextContext>,
             metrics: &WindowMetrics,
             preferences: &Preferences,
+            modules: Box<AppModules>,
             debugger: SharedPtr<Debugger>,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
@@ -1147,6 +1193,10 @@ pub mod ffi {
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
+
+        type ValuePromise;
+        fn resolve(self: Pin<&mut ValuePromise>, value: Vec<Token>);
+        fn reject(self: Pin<&mut ValuePromise>, reason: &str);
     }
 
     unsafe extern "C++" {

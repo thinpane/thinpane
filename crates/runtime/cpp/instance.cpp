@@ -142,6 +142,7 @@ Instance::Instance(
     rust::Box<TextContext> textContext,
     const WindowMetrics& metrics,
     const Preferences& preferences,
+    rust::Box<AppModules> modules,
     std::shared_ptr<Debugger> debugger)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
@@ -188,7 +189,9 @@ Instance::Instance(
                                         dimensions = state_->dimensions,
                                         environment = state_->environment,
                                         scriptUrl = state_->scriptUrl,
-                                        frames = state_->frames](
+                                        frames = state_->frames,
+                                        modules = std::make_shared<const rust::Box<AppModules>>(
+                                            std::move(modules))](
                                            jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
@@ -203,7 +206,8 @@ Instance::Instance(
         blobs,
         dimensions,
         environment,
-        scriptUrl);
+        scriptUrl,
+        modules);
     react::bindHasComponentProvider(runtime, Fabric::hasComponent);
     frames->install(runtime);
   });
@@ -382,6 +386,7 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<TextContext> text_context,
     const WindowMetrics& metrics,
     const Preferences& preferences,
+    rust::Box<AppModules> modules,
     std::shared_ptr<Debugger> debugger) {
   return std::make_unique<Instance>(
       std::move(events),
@@ -391,6 +396,7 @@ std::unique_ptr<Instance> new_instance(
       std::move(text_context),
       metrics,
       preferences,
+      std::move(modules),
       std::move(debugger));
 }
 

@@ -1,0 +1,181 @@
+//! Rust functions that apps can call from JavaScript.
+
+mod deserialize;
+mod serialize;
+mod value;
+
+use std::{
+    any::Any,
+    collections::BTreeMap,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
+};
+
+use serde::{Serialize, de::DeserializeOwned};
+
+pub use value::Value;
+
+/// Why a function failed. Most errors turn into it with `?`, and so do texts.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// Functions that JavaScript finds under a name, with
+/// `TurboModuleRegistry.getEnforcing('Name')`:
+///
+/// ```
+/// use std::fs;
+/// use modules::Module;
+///
+/// fn files() -> Module {
+///     Module::new("Files")
+///         .function("isAbsolute", |path: String| Ok(path.starts_with('/')))
+///         .task("read", |path: String| Ok(fs::read_to_string(path)?))
+/// }
+/// ```
+///
+/// They can take up to six arguments of any type that `serde` can deserialize, and return
+/// any it can serialize. Arguments that JavaScript leaves out are like `null`, which is
+/// `None` in Rust. When one fails, JavaScript gets an `Error` with its message.
+pub struct Module {
+    name: &'static str,
+    functions: BTreeMap<&'static str, Function>,
+}
+
+impl Module {
+    /// If React Native has a module with this name, this one takes its place.
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            functions: BTreeMap::new(),
+        }
+    }
+
+    /// Adds a function that JavaScript waits for, so it has to be quick.
+    pub fn function<Arguments>(
+        self,
+        name: &'static str,
+        function: impl Callable<Arguments>,
+    ) -> Self {
+        self.add(name, function, false)
+    }
+
+    /// Adds a function that runs on another thread, while JavaScript has a promise.
+    /// Several can run at the same time.
+    pub fn task<Arguments>(self, name: &'static str, function: impl Callable<Arguments>) -> Self {
+        self.add(name, function, true)
+    }
+
+    fn add<Arguments>(
+        mut self,
+        name: &'static str,
+        function: impl Callable<Arguments>,
+        is_task: bool,
+    ) -> Self {
+        let function = Function {
+            name: format!("{}.{name}", self.name),
+            run: Arc::new(move |arguments| function.call(arguments)),
+            is_task,
+        };
+        let old = self.functions.insert(name, function);
+        assert!(
+            old.is_none(),
+            "there are two functions {}.{name}",
+            self.name
+        );
+        self
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// By name.
+    pub fn functions(&self) -> &BTreeMap<&'static str, Function> {
+        &self.functions
+    }
+}
+
+/// One of a module's.
+#[derive(Clone)]
+pub struct Function {
+    /// With the module's.
+    name: String,
+    run: Arc<dyn Fn(Vec<Value>) -> Result<Value, Failure> + Send + Sync>,
+    is_task: bool,
+}
+
+impl Function {
+    /// Whether it has to be called on another thread than JavaScript's.
+    pub fn is_task(&self) -> bool {
+        self.is_task
+    }
+
+    /// Returns what it did, or why it failed.
+    pub fn call(&self, arguments: Vec<Value>) -> Result<Value, String> {
+        let name = &self.name;
+        // Nothing of the call is used after it panicked.
+        match catch_unwind(AssertUnwindSafe(|| (self.run)(arguments))) {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(Failure::Argument(index, reason))) => {
+                Err(format!("{name} can't use argument {}: {reason}", index + 1))
+            }
+            Ok(Err(Failure::Result(reason))) => Err(format!(
+                "{name} returned what JavaScript can't have: {reason}"
+            )),
+            Ok(Err(Failure::Function(error))) => Err(error.to_string()),
+            Err(panic) => Err(format!("{name} panicked: {}", message(&*panic))),
+        }
+    }
+}
+
+fn message(panic: &(dyn Any + Send)) -> &str {
+    if let Some(message) = panic.downcast_ref::<String>() {
+        message
+    } else {
+        panic
+            .downcast_ref::<&str>()
+            .unwrap_or(&"for no known reason")
+    }
+}
+
+/// Why a call failed.
+pub enum Failure {
+    /// The function can't take the argument with this index.
+    Argument(usize, value::Error),
+    Function(Error),
+    Result(value::Error),
+}
+
+/// Functions that JavaScript can call.
+pub trait Callable<Arguments>: Send + Sync + 'static {
+    fn call(&self, arguments: Vec<Value>) -> Result<Value, Failure>;
+}
+
+macro_rules! callable {
+    ($($index:literal $argument:ident $Argument:ident),*) => {
+        impl<Run, Output, $($Argument),*> Callable<($($Argument,)*)> for Run
+        where
+            Run: Fn($($Argument),*) -> Result<Output, Error> + Send + Sync + 'static,
+            Output: Serialize,
+            $($Argument: DeserializeOwned,)*
+        {
+            #[allow(unused, reason = "it can have no arguments")]
+            fn call(&self, arguments: Vec<Value>) -> Result<Value, Failure> {
+                let mut arguments = arguments.into_iter();
+                $(
+                    let $argument = $Argument::deserialize(arguments.next().unwrap_or(Value::Null))
+                        .map_err(|error| Failure::Argument($index, error))?;
+                )*
+                let output = self($($argument),*).map_err(Failure::Function)?;
+                output.serialize(serialize::Serializer).map_err(Failure::Result)
+            }
+        }
+    };
+}
+
+callable!();
+callable!(0 a A);
+callable!(0 a A, 1 b B);
+callable!(0 a A, 1 b B, 2 c C);
+callable!(0 a A, 1 b B, 2 c C, 3 d D);
+callable!(0 a A, 1 b B, 2 c C, 3 d D, 4 e E);
+callable!(0 a A, 1 b B, 2 c C, 3 d D, 4 e E, 5 f F);

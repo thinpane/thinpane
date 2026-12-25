@@ -1,5 +1,6 @@
 //! React Native's C++ runtime, driven from Rust.
 
+mod app_modules;
 mod blobs;
 mod bridge;
 mod debugger;
@@ -15,9 +16,11 @@ use std::sync::Arc;
 
 use ::text::FontFile;
 use cxx::{SharedPtr, UniquePtr};
+use modules::Module;
 use network::Client;
 use url::Url;
 
+use app_modules::AppModules;
 use bridge::ffi;
 use delegate::Events;
 use requests::Requests;
@@ -52,13 +55,14 @@ pub struct Runtime {
 
 impl Runtime {
     /// Its requests share the client's connections and cookies. Text can use the
-    /// fonts, besides the system's.
+    /// fonts, besides the system's. JavaScript can call the modules.
     pub fn new(
         delegate: impl Delegate + 'static,
         client: Arc<Client>,
         fonts: &[FontFile],
         metrics: WindowMetrics,
         preferences: Preferences,
+        modules: Vec<Module>,
         debugger: Option<&Debugger>,
     ) -> Self {
         let blobs = Blobs::default();
@@ -71,6 +75,7 @@ impl Runtime {
             Box::new(text.clone()),
             &metrics,
             &preferences,
+            Box::new(AppModules::new(modules)),
             debugger.map_or_else(SharedPtr::null, |debugger| debugger.0.clone()),
         );
         Self {

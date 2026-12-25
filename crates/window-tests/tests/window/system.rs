@@ -373,6 +373,14 @@ fn closes_when_the_app_is_stuck() {
     assert!(app.close().success());
 }
 
+#[test]
+fn calls_the_modules_of_apps() {
+    let mut app = open("CallsModule", 50, 50);
+    app.wait_for(|picture| picture.pixel(25, 25) == BLUE);
+    app.click(25, 25);
+    app.wait_for(|picture| picture.pixel(25, 25) == GREEN);
+}
+
 /// Gives the app time, in milliseconds, in which it has to go on running.
 #[track_caller]
 fn pause(app: &mut App, duration: u64) {
