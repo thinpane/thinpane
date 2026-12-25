@@ -1,0 +1,155 @@
+//! Selecting and changing text, with the mouse, keys and input methods.
+
+use text::Unit;
+use winit::event::Ime;
+
+use super::OpenWindow;
+use crate::{
+    clipboard::Board,
+    delegate::{Place, Wake},
+    keys::Edit,
+};
+
+impl OpenWindow {
+    /// Puts the focus and the text cursor where the main button was pressed.
+    pub(super) fn press_text(&mut self) {
+        let pressed = self.pointer.pressed();
+        let before = self.tree.focused_field();
+        self.tree.focus_pressed(pressed.map(|target| target.tag));
+        if let Some(position) = self.pointer.position() {
+            let unit = match self.pointer.clicks() % 3 {
+                1 => Unit::Character,
+                2 => Unit::Word,
+                _ => Unit::Paragraph,
+            };
+            let extend = self.pointer.modifiers().shift;
+            self.tree.press_selection(pressed, position, unit, extend);
+            if let Some(target) = pressed {
+                let was_focused = before == Some(target.tag);
+                self.tree
+                    .press_field(target, position, unit, extend, was_focused);
+            }
+        }
+        self.report_text();
+    }
+
+    pub(super) fn drag_text(&mut self) {
+        let (Some(target), Some(position)) = (self.pointer.pressed(), self.pointer.position())
+        else {
+            return;
+        };
+        if self.tree.is_selecting(target.tag) {
+            if self.pointer.select_text(&self.runtime) {
+                self.tree.drag_selection(position);
+                self.window.request_redraw();
+            }
+        } else if self.tree.drag_field(target.tag, position) {
+            self.report_editing();
+            self.window.request_redraw();
+        }
+    }
+
+    /// Returns whether the key means something in the focused `TextInput`, or else for the
+    /// text that's selected.
+    pub(super) fn edit_text(&mut self, edit: &Edit, is_repeated: bool) -> bool {
+        let copied = match edit {
+            Edit::Cut => self.tree.cut_from_field(),
+            Edit::Copy => self.tree.selected_text(),
+            Edit::Paste => {
+                if let Some(tag) = self.tree.focused_field() {
+                    self.paste(Board::Clipboard, Place::Field(tag));
+                }
+                None
+            }
+            _ => {
+                let is_handled =
+                    self.tree.edit_field(edit, is_repeated) || self.tree.select_with_key(edit);
+                if edit.selects() {
+                    self.share_selection();
+                }
+                return is_handled;
+            }
+        };
+        if let Some(text) = copied {
+            self.clipboard.write(Board::Clipboard, text);
+        }
+        true
+    }
+
+    /// Asks for the text, which comes with [`Wake::Paste`].
+    pub(super) fn paste(&self, board: Board, place: Place) {
+        let proxy = self.proxy.clone();
+        self.clipboard.read(board, move |text| {
+            if !text.is_empty() {
+                let _ = proxy.send_event(Wake::Paste(place, text));
+            }
+        });
+    }
+
+    /// Lets the middle mouse button paste what's selected.
+    pub(super) fn share_selection(&self) {
+        if cfg!(target_os = "linux")
+            && let Some(text) = self.tree.selected_text()
+        {
+            self.clipboard.write(Board::Selection, text);
+        }
+    }
+
+    pub(super) fn handle_input_method(&mut self, event: Ime) {
+        match event {
+            Ime::Enabled => {
+                self.input_method.forget_area();
+                self.window.request_redraw();
+                return;
+            }
+            Ime::Preedit(text, cursor) => {
+                if !text.is_empty() {
+                    self.input_method.forget_kept();
+                }
+                let cursor = cursor.map(|(start, end)| start.min(end)..start.max(end));
+                self.tree.compose(text, cursor);
+            }
+            Ime::Commit(text) => {
+                if !self.input_method.is_kept(&text) {
+                    self.tree.commit(&text);
+                }
+            }
+            // The window may have lost the keyboard.
+            Ime::Disabled => self.tree.interrupt_composing(),
+        }
+        self.report_text();
+    }
+
+    /// Has to be called after the focus may have changed.
+    pub(super) fn update_input_method(&mut self) {
+        let unfinished = self.tree.take_interrupted();
+        let field = self.tree.typing_field().filter(|_| self.menu.is_none());
+        self.input_method.set_field(&self.window, field, unfinished);
+    }
+
+    /// Has to be called after a `TextInput` or the focus may have changed.
+    pub(super) fn report_text(&mut self) {
+        self.report_editing();
+        self.report_focus();
+        self.update_input_method();
+        self.window.request_redraw();
+    }
+
+    /// Has to come before the focus is reported, as a field ends with that.
+    pub(super) fn report_editing(&mut self) {
+        for (tag, event) in self.tree.take_field_events() {
+            self.runtime.text_input(tag, &event);
+        }
+    }
+
+    pub(super) fn report_focus(&mut self) {
+        if let Some((lost, got)) = self.tree.take_focus_change() {
+            if let Some(tag) = lost {
+                self.runtime.focus_changed(tag, false);
+            }
+            if let Some(tag) = got {
+                self.runtime.focus_changed(tag, true);
+            }
+        }
+    }
+}

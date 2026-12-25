@@ -1,3 +1,7 @@
+mod editing;
+mod keyboard;
+mod menu;
+
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -11,22 +15,18 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, KeyPress, Modifiers, Offset,
-    Preferences, Runtime, WindowMetrics,
+    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, Modifiers, Offset, Preferences,
+    Runtime, WindowMetrics,
 };
-use text::{FontFile, Unit};
+use text::FontFile;
 use url::Url;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
     error::EventLoopError,
-    event::{
-        ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, StartCause, TouchPhase,
-        WindowEvent,
-    },
+    event::{ElementState, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    keyboard::{Key, NamedKey, PhysicalKey},
-    platform::modifier_supplement::KeyEventExtModifierSupplement,
+    keyboard::PhysicalKey,
     window::{Window, WindowId},
 };
 
@@ -44,11 +44,10 @@ use crate::{
     image_loader::{Change, Failure, ImageLoader},
     input::Pointer,
     input_method::InputMethod,
-    keys::{self, Edit},
-    menu::{Look, Menu, Pressed},
-    shortcuts::{self, Press, Shortcuts},
+    menu::Menu,
+    shortcuts::Shortcuts,
     text_size,
-    tree::{KeyScroll, Request, ViewTree},
+    tree::{Request, ViewTree},
 };
 
 /// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
@@ -410,72 +409,6 @@ impl OpenWindow {
             .update(&self.tree, self.menu.as_ref(), &self.title, size, scale);
     }
 
-    /// Opens the menu of the text that was pressed or has the focus, at a point in the
-    /// window.
-    fn open_menu(&mut self, at: Point) {
-        self.tree.interrupt_composing();
-        if let Some((text, offer)) = self.tree.menu() {
-            let scale = self.window.scale_factor();
-            let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
-            let look = Look {
-                is_dark: self.color_scheme.unwrap_or(self.system_color_scheme) == ColorScheme::Dark,
-                font_scale: self.metrics.font_scale,
-                scale,
-            };
-            let size = Size::new(size.width, size.height);
-            self.menu = Some(Menu::new(text, at, size, offer, self.runtime.text(), look));
-            self.pointer.reset_cursor(&self.window);
-        }
-        self.report_text();
-    }
-
-    fn close_menu(&mut self) {
-        let Some(menu) = self.menu.take() else {
-            return;
-        };
-        // Nothing else heard of the mouse meanwhile.
-        if let Some(position) = menu.mouse {
-            self.pointer.move_to(position, &self.tree, &self.runtime);
-        }
-        self.update_input_method();
-        self.window.request_redraw();
-    }
-
-    fn use_menu(&mut self, pressed: Pressed) {
-        match pressed {
-            Pressed::Nothing => self.window.request_redraw(),
-            Pressed::Close => self.close_menu(),
-            Pressed::Pick(edit) => {
-                self.close_menu();
-                self.edit_text(&edit, false);
-                self.report_text();
-            }
-        }
-    }
-
-    /// Returns whether a menu is open that keeps the mouse button for itself.
-    fn press_on_menu(&mut self, button: MouseButton) -> bool {
-        let Some(menu) = &self.menu else {
-            return false;
-        };
-        let position = menu.mouse.or(self.pointer.position());
-        if position.is_some_and(|position| menu.contains(position)) {
-            return true;
-        }
-        self.close_menu();
-        // That one can open another right away.
-        button != MouseButton::Right
-    }
-
-    /// Picks what's under the mouse.
-    fn release_on_menu(&mut self) {
-        if let Some(menu) = &self.menu
-            && let Some(edit) = menu.mouse.and_then(|position| menu.pick_at(position))
-        {
-            self.use_menu(Pressed::Pick(edit));
-        }
-    }
-
     fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
         if self.menu.is_some() {
             return;
@@ -517,284 +450,6 @@ impl OpenWindow {
         }
     }
 
-    fn press_key(&mut self, event: &KeyEvent) {
-        if let Some(menu) = &mut self.menu {
-            // The app doesn't hear of its release either.
-            self.shortcut_keys.insert(event.physical_key);
-            if let Key::Named(key) = event.logical_key {
-                let pressed = menu.press_key(key);
-                self.use_menu(pressed);
-            }
-            return;
-        }
-        self.input_method.forget_kept();
-        let press = Press {
-            logical: &event.logical_key,
-            unmodified: &event.key_without_modifiers(),
-            physical: event.physical_key,
-            modifiers: self.pointer.modifiers(),
-        };
-        let has_field = self.tree.focused_field().is_some();
-        let edit = (has_field || self.tree.has_selection())
-            .then(|| Edit::from_key(&press, event.text.as_deref()))
-            .flatten();
-        if self.close_modal(event) {
-            return;
-        }
-        if self.press_shortcut(event, &press, has_field && edit.is_some()) {
-            return;
-        }
-        self.report_key(event);
-        if let Some(edit) = edit
-            && self.edit_text(&edit, event.repeat)
-        {
-            self.report_text();
-            return;
-        }
-        let Modifiers {
-            ctrl,
-            shift,
-            alt,
-            meta,
-        } = self.pointer.modifiers();
-        // With those, a key means something else.
-        if ctrl || alt || meta {
-            return;
-        }
-        let Key::Named(key) = event.logical_key else {
-            return;
-        };
-        let focused = self.tree.focused();
-        match (key, focused) {
-            (NamedKey::Tab, _) => {
-                self.tree.move_focus(shift);
-                self.report_text();
-            }
-            (NamedKey::ContextMenu, _) => self.open_menu_at_cursor(),
-            (NamedKey::F10, _) if shift => self.open_menu_at_cursor(),
-            (NamedKey::Enter | NamedKey::Space, Some(tag))
-                if self.tree.focused_field().is_none() =>
-            {
-                if !event.repeat {
-                    self.runtime.press(tag);
-                }
-            }
-            _ => {
-                if let Some(scroll) = key_scroll(key, shift)
-                    && self.tree.scroll_with_key(scroll)
-                {
-                    self.window.request_redraw();
-                }
-            }
-        }
-    }
-
-    fn open_menu_at_cursor(&mut self) {
-        if let Some(cursor) = self.tree.cursor_area() {
-            self.open_menu(Point::new(cursor.x0, cursor.y1));
-            if let Some(menu) = &mut self.menu {
-                menu.highlight_first();
-            }
-        }
-    }
-
-    /// Asks the app to close the modal in front if the key does that. Returns whether it
-    /// does.
-    fn close_modal(&self, event: &KeyEvent) -> bool {
-        let is_escape = event.logical_key == Key::Named(NamedKey::Escape)
-            && self.pointer.modifiers() == Modifiers::default();
-        let Some(modal) = self.tree.front_modal().filter(|_| is_escape) else {
-            return false;
-        };
-        self.report_key(event);
-        if !event.repeat {
-            self.runtime.request_close(modal);
-        }
-        true
-    }
-
-    /// Returns whether the key means something in the focused `TextInput`, or else for the
-    /// text that's selected.
-    fn edit_text(&mut self, edit: &Edit, is_repeated: bool) -> bool {
-        let copied = match edit {
-            Edit::Cut => self.tree.cut_from_field(),
-            Edit::Copy => self.tree.selected_text(),
-            Edit::Paste => {
-                if let Some(tag) = self.tree.focused_field() {
-                    self.paste(Board::Clipboard, Place::Field(tag));
-                }
-                None
-            }
-            _ => {
-                let is_handled =
-                    self.tree.edit_field(edit, is_repeated) || self.tree.select_with_key(edit);
-                if edit.selects() {
-                    self.share_selection();
-                }
-                return is_handled;
-            }
-        };
-        if let Some(text) = copied {
-            self.clipboard.write(Board::Clipboard, text);
-        }
-        true
-    }
-
-    /// Asks for the text, which comes with [`Wake::Paste`].
-    fn paste(&self, board: Board, place: Place) {
-        let proxy = self.proxy.clone();
-        self.clipboard.read(board, move |text| {
-            if !text.is_empty() {
-                let _ = proxy.send_event(Wake::Paste(place, text));
-            }
-        });
-    }
-
-    /// Lets the middle mouse button paste what's selected.
-    fn share_selection(&self) {
-        if cfg!(target_os = "linux")
-            && let Some(text) = self.tree.selected_text()
-        {
-            self.clipboard.write(Board::Selection, text);
-        }
-    }
-
-    fn release_key(&mut self, event: &KeyEvent) {
-        if !self.shortcut_keys.remove(&event.physical_key) {
-            self.report_key(event);
-        }
-    }
-
-    /// Returns whether the key belongs to a shortcut, which then ran if it wasn't held
-    /// already. While typing, keys without Ctrl and the like belong to the text.
-    fn press_shortcut(&mut self, event: &KeyEvent, press: &Press, is_typing: bool) -> bool {
-        if event.repeat {
-            return self.shortcut_keys.contains(&event.physical_key);
-        }
-        let Modifiers {
-            ctrl, alt, meta, ..
-        } = press.modifiers;
-        if is_typing && !ctrl && !alt && !meta {
-            return false;
-        }
-        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), press);
-        if let Some(id) = shortcut {
-            self.shortcut_keys.insert(event.physical_key);
-            self.runtime.shortcut(id);
-        }
-        shortcut.is_some()
-    }
-
-    /// Tells the view that has the focus.
-    fn report_key(&self, event: &KeyEvent) {
-        if let Some(tag) = self.tree.focused() {
-            let key = KeyPress {
-                is_down: event.state == ElementState::Pressed,
-                key: keys::key(&event.logical_key),
-                code: keys::code(event.physical_key),
-                modifiers: self.pointer.modifiers(),
-                is_repeated: event.repeat,
-            };
-            self.runtime.key(tag, &key);
-        }
-    }
-
-    /// Has to come before the focus is reported, as a field ends with that.
-    fn report_editing(&mut self) {
-        for (tag, event) in self.tree.take_field_events() {
-            self.runtime.text_input(tag, &event);
-        }
-    }
-
-    /// Puts the focus and the text cursor where the main button was pressed.
-    fn press_text(&mut self) {
-        let pressed = self.pointer.pressed();
-        let before = self.tree.focused_field();
-        self.tree.focus_pressed(pressed.map(|target| target.tag));
-        if let Some(position) = self.pointer.position() {
-            let unit = match self.pointer.clicks() % 3 {
-                1 => Unit::Character,
-                2 => Unit::Word,
-                _ => Unit::Paragraph,
-            };
-            let extend = self.pointer.modifiers().shift;
-            self.tree.press_selection(pressed, position, unit, extend);
-            if let Some(target) = pressed {
-                let was_focused = before == Some(target.tag);
-                self.tree
-                    .press_field(target, position, unit, extend, was_focused);
-            }
-        }
-        self.report_text();
-    }
-
-    /// Has to be called after a `TextInput` or the focus may have changed.
-    fn report_text(&mut self) {
-        self.report_editing();
-        self.report_focus();
-        self.update_input_method();
-        self.window.request_redraw();
-    }
-
-    /// Has to be called after the focus may have changed.
-    fn update_input_method(&mut self) {
-        let unfinished = self.tree.take_interrupted();
-        let field = self.tree.typing_field().filter(|_| self.menu.is_none());
-        self.input_method.set_field(&self.window, field, unfinished);
-    }
-
-    fn handle_input_method(&mut self, event: Ime) {
-        match event {
-            Ime::Enabled => {
-                self.input_method.forget_area();
-                self.window.request_redraw();
-                return;
-            }
-            Ime::Preedit(text, cursor) => {
-                if !text.is_empty() {
-                    self.input_method.forget_kept();
-                }
-                let cursor = cursor.map(|(start, end)| start.min(end)..start.max(end));
-                self.tree.compose(text, cursor);
-            }
-            Ime::Commit(text) => {
-                if !self.input_method.is_kept(&text) {
-                    self.tree.commit(&text);
-                }
-            }
-            // The window may have lost the keyboard.
-            Ime::Disabled => self.tree.interrupt_composing(),
-        }
-        self.report_text();
-    }
-
-    fn drag_text(&mut self) {
-        let (Some(target), Some(position)) = (self.pointer.pressed(), self.pointer.position())
-        else {
-            return;
-        };
-        if self.tree.is_selecting(target.tag) {
-            if self.pointer.select_text(&self.runtime) {
-                self.tree.drag_selection(position);
-                self.window.request_redraw();
-            }
-        } else if self.tree.drag_field(target.tag, position) {
-            self.report_editing();
-            self.window.request_redraw();
-        }
-    }
-
-    fn report_focus(&mut self) {
-        if let Some((lost, got)) = self.tree.take_focus_change() {
-            if let Some(tag) = lost {
-                self.runtime.focus_changed(tag, false);
-            }
-            if let Some(tag) = got {
-                self.runtime.focus_changed(tag, true);
-            }
-        }
-    }
-
     fn report_scrolling(&mut self) {
         for (tag, scroll) in self.tree.take_scrolled() {
             self.runtime.scrolled(tag, offset(scroll));
@@ -828,29 +483,6 @@ fn draw_window(
     if let Some(menu) = menu {
         menu.draw(scene, transform);
     }
-}
-
-/// How a key scrolls, if it does.
-fn key_scroll(key: NamedKey, shift: bool) -> Option<KeyScroll> {
-    let by = |x, y| KeyScroll::By(Vec2::new(x, y) * SCROLL_STEP);
-    Some(match key {
-        NamedKey::ArrowUp => by(0.0, -1.0),
-        NamedKey::ArrowDown => by(0.0, 1.0),
-        NamedKey::ArrowLeft => by(-1.0, 0.0),
-        NamedKey::ArrowRight => by(1.0, 0.0),
-        NamedKey::PageUp => KeyScroll::Page { is_backwards: true },
-        NamedKey::PageDown => KeyScroll::Page {
-            is_backwards: false,
-        },
-        NamedKey::Space => KeyScroll::Page {
-            is_backwards: shift,
-        },
-        NamedKey::Home => KeyScroll::All { is_backwards: true },
-        NamedKey::End => KeyScroll::All {
-            is_backwards: false,
-        },
-        _ => return None,
-    })
 }
 
 fn offset(scroll: Vec2) -> Offset {
