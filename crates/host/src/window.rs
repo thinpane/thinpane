@@ -15,8 +15,8 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, DragPhase, ImageRequest, Modifiers, Offset, Preferences,
-    Runtime, WindowMetrics,
+    ClipboardRequest, ColorScheme, ImageRequest, Modifiers, Offset, Preferences, Runtime,
+    ScrollPhase, WindowMetrics,
 };
 use text::FontFile;
 use url::Url;
@@ -321,11 +321,16 @@ impl OpenWindow {
         // Changes wait for the next frame, so that several can share it.
         self.tree.apply(self.runtime.take_transaction());
         self.runtime.run_animations();
+        let now = Instant::now();
+        let is_gliding = self.tree.move_glides(now);
+        if is_gliding {
+            // What's under a mouse that selects is another text now.
+            self.drag_text();
+        }
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
-        let now = Instant::now();
-        let is_moving = self.tree.move_modals(now);
+        let is_moving = self.tree.move_modals(now) || is_gliding;
         // The app may have taken the focus from its field, or removed the text.
         let text = self.tree.menu().map(|(text, _)| text);
         if self
@@ -426,15 +431,17 @@ impl OpenWindow {
                 (Vec2::new(delta.x, delta.y), true)
             }
         };
+        // A finger moves it directly, but a wheel jumps.
+        let start = (!is_drag).then(Instant::now);
         // It says how the content moves, which is the other way.
         if let Some(tag) = self
             .pointer
             .position()
-            .and_then(|position| self.tree.scroll(position, -delta))
+            .and_then(|position| self.tree.scroll(position, -delta, start))
         {
             if is_drag && self.dragged.is_none() {
                 self.dragged = Some(tag);
-                self.report_drag(tag, DragPhase::Start);
+                self.report_scroll_phase(tag, ScrollPhase::DragStart);
             }
             // What's under a mouse that selects is another text now.
             self.drag_text();
@@ -444,7 +451,7 @@ impl OpenWindow {
             && let Some(tag) = self.dragged.take()
         {
             self.report_scrolling();
-            self.report_drag(tag, DragPhase::End);
+            self.report_scroll_phase(tag, ScrollPhase::DragEnd);
         }
     }
 
@@ -480,15 +487,18 @@ impl OpenWindow {
         is_pressed
     }
 
-    fn report_drag(&self, tag: i32, phase: DragPhase) {
+    fn report_scroll_phase(&self, tag: i32, phase: ScrollPhase) {
         if let Some(scroll) = self.tree.scroll_offset(tag) {
-            self.runtime.dragged(tag, phase, offset(scroll));
+            self.runtime.scroll_phase(tag, phase, offset(scroll));
         }
     }
 
     fn report_scrolling(&mut self) {
         for (tag, scroll) in self.tree.take_scrolled() {
             self.runtime.scrolled(tag, offset(scroll));
+        }
+        for tag in self.tree.take_arrived() {
+            self.report_scroll_phase(tag, ScrollPhase::MomentumEnd);
         }
     }
 

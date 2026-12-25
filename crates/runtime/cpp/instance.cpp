@@ -309,8 +309,8 @@ void Instance::scrolled(int32_t tag, Offset offset) const {
   state_->fabric->scrolled(tag, offset);
 }
 
-void Instance::dragged(int32_t tag, DragPhase phase, Offset offset) const {
-  state_->fabric->dragged(tag, phase, offset);
+void Instance::scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const {
+  state_->fabric->scrollPhaseChanged(tag, phase, offset);
 }
 
 void Instance::image_loading(int32_t tag) const {

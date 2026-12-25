@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use test_compositor::{Key, Picture};
+use test_compositor::{App, Key, Picture};
 
 use crate::{assert_picture, open};
 
@@ -21,7 +21,15 @@ fn scrolls_with_a_wheel() {
     // The inner one has 110 to go, and the outer one takes the rest.
     app.move_mouse(120, 100);
     app.turn_wheel(3);
-    let picture = app.wait_for(|picture| picture.pixel(120, 50) != RED);
+    let mut last = None;
+    // It takes much less, and the bars stay for longer.
+    app.watch(
+        Duration::from_millis(400),
+        60,
+        |_| {},
+        |picture| last = Some(picture.clone()),
+    );
+    let picture = last.unwrap();
     assert_picture("ScrolledWithWheel", &picture);
 
     // The inner one isn't under the mouse any more, until the outer one is back.
@@ -116,6 +124,40 @@ fn shows_scrollbars_while_they_are_used() {
     app.move_mouse(420, 100);
     let picture = app.wait_for(|picture| picture.pixel(435, 40) != picture.pixel(435, 200));
     assert_picture("Scrollbars", &picture);
+}
+
+/// A `scrollTo` and a click of the wheel, which both take a few frames and then stop.
+#[test]
+fn moves_smoothly() {
+    let mut app = open("Glides", 100, 200);
+    app.wait_for(|picture| picture.pixel(50, 10) == [253; 3]);
+    app.move_mouse(50, 10);
+    // The rows get darker, so this is how far it scrolled.
+    let mut follow = |act: &dyn Fn(&mut App)| {
+        let mut act = Some(act);
+        let mut places = Vec::new();
+        let duration = Duration::from_millis(600);
+        let look = |picture: &Picture| places.push(255 - picture.pixel(50, 10)[0]);
+        app.watch(
+            duration,
+            60,
+            |app| act.take().into_iter().for_each(|act| act(app)),
+            look,
+        );
+        places.dedup();
+        assert!(places.is_sorted(), "{places:?}");
+        (places.len(), places[places.len() - 1])
+    };
+    let (steps, end) = follow(&|app| app.click(50, 10));
+    // Rows are 4 high, and two are above the mouse.
+    assert_eq!(end, 102);
+    assert!(steps > 8, "{steps}");
+    let (steps, end) = follow(&|app| app.turn_wheel(1));
+    assert_eq!(end, 115);
+    assert!((3..12).contains(&steps), "{steps}");
+
+    // The app hears when each ends.
+    app.wait_for(|picture| picture.pixel(95, 199) == GREEN);
 }
 
 #[test]

@@ -14,10 +14,10 @@ use std::{
 use anyrender::{Paint, Scene, recording::RenderCommand};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
-    BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate,
-    DragPhase, Edges, Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress,
-    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, MouseAction, MouseEvent,
-    Offset, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput,
+    BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
+    Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LinkRequest, LogLevel,
+    ModalAnimation, Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents,
+    Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase, SubmitBehavior, TextInput,
     TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
@@ -1043,7 +1043,7 @@ fn scrolls() {
     assert!(scrolling.keeps_bars && scrolling.has_white_bars);
     let start = Offset { x: 0.0, y: 20.0 };
     assert!(
-        matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset }]
+        matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset, animated: false }]
             if t == tag && offset == start)
     );
 
@@ -1052,8 +1052,9 @@ fn scrolls() {
     let log = app.log_until("at -45");
     assert!(log.contains(&"scrolled 50, 100/305".to_owned()), "{log:?}");
 
-    app.runtime.dragged(tag, DragPhase::Start, offset);
-    app.runtime.dragged(tag, DragPhase::End, offset);
+    app.runtime
+        .scroll_phase(tag, ScrollPhase::DragStart, offset);
+    app.runtime.scroll_phase(tag, ScrollPhase::DragEnd, offset);
     app.log_until("let go at 50");
     app.update_until(|tree| tree.commands.len() == 4);
     assert!(matches!(
@@ -1061,12 +1062,17 @@ fn scrolls() {
         [
             MountOperation::ScrollTo {
                 offset: Offset { x: 0.0, y: 30.0 },
+                animated: false,
                 ..
             },
-            MountOperation::ScrollToEnd { .. },
+            MountOperation::ScrollToEnd { animated: true, .. },
             MountOperation::FlashScrollbars { .. }
         ]
     ));
+
+    app.runtime
+        .scroll_phase(tag, ScrollPhase::MomentumEnd, offset);
+    app.log_until("stopped at 50");
 }
 
 #[test]

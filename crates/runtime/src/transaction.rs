@@ -86,10 +86,13 @@ pub enum MountOperation {
     ScrollTo {
         tag: i32,
         offset: Offset,
+        /// Whether it takes a moment.
+        animated: bool,
     },
     /// Scrolls to the right end if it's horizontal, and otherwise to the bottom.
     ScrollToEnd {
         tag: i32,
+        animated: bool,
     },
     /// Shows a view's scrollbars for a moment.
     FlashScrollbars {
@@ -158,13 +161,17 @@ impl Transaction {
         self.operations.push(MountOperation::Update { tag, view });
     }
 
-    pub fn scroll_to(&mut self, tag: i32, offset: Offset) {
-        self.operations
-            .push(MountOperation::ScrollTo { tag, offset });
+    pub fn scroll_to(&mut self, tag: i32, offset: Offset, animated: bool) {
+        self.operations.push(MountOperation::ScrollTo {
+            tag,
+            offset,
+            animated,
+        });
     }
 
-    pub fn scroll_to_end(&mut self, tag: i32) {
-        self.operations.push(MountOperation::ScrollToEnd { tag });
+    pub fn scroll_to_end(&mut self, tag: i32, animated: bool) {
+        self.operations
+            .push(MountOperation::ScrollToEnd { tag, animated });
     }
 
     pub fn flash_scrollbars(&mut self, tag: i32) {

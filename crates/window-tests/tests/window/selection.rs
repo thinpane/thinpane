@@ -89,6 +89,11 @@ fn presses_links_only_without_selecting() {
     app.wait_for(|picture| bar(picture) == GREEN);
 }
 
+/// It takes much less.
+fn wait_for_scrolling(app: &mut App) {
+    app.measure(Duration::from_millis(400), 60, |_| {});
+}
+
 #[test]
 fn scrolls_while_selecting() {
     let mut app = start();
@@ -96,6 +101,7 @@ fn scrolls_while_selecting() {
     app.press();
     app.move_mouse(1, 65);
     app.turn_wheel(5);
+    wait_for_scrolling(&mut app);
     // The text ends above the mouse then.
     app.move_mouse(199, 90);
     app.release();
@@ -103,6 +109,7 @@ fn scrolls_while_selecting() {
 
     // Moving out of the view scrolls too.
     app.turn_wheel(-5);
+    wait_for_scrolling(&mut app);
     app.move_mouse(1, 15);
     app.press();
     for y in 110..130 {

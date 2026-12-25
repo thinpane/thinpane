@@ -207,7 +207,10 @@ impl ViewTree {
                     nearest(scroll.x, shown.width, area.x0, area.x1),
                     nearest(scroll.y, shown.height, area.y0, area.y1),
                 );
-                self.scroll_to(parent, to);
+                // Otherwise it can go on moving.
+                if to != scroll {
+                    self.scroll_to(parent, to);
+                }
             }
             area = Affine::translate(-self.views[&parent].scroll).transform_rect_bbox(area);
             tag = parent;

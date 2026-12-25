@@ -26,7 +26,7 @@
 
 namespace host {
 
-enum class DragPhase : uint8_t;
+enum class ScrollPhase : uint8_t;
 struct Events;
 struct KeyPress;
 struct MouseEvent;
@@ -69,7 +69,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void imageProgressed(facebook::react::Tag tag, uint64_t loaded, uint64_t total);
   void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
   void imageFailed(facebook::react::Tag tag, const std::string& reason, uint16_t status);
-  void dragged(facebook::react::Tag tag, DragPhase phase, const Offset& offset);
+  void scrollPhaseChanged(facebook::react::Tag tag, ScrollPhase phase, const Offset& offset);
 
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();

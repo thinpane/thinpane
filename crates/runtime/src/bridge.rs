@@ -587,11 +587,13 @@ pub mod ffi {
         number: i32,
     }
 
-    /// When the user moves the content of a `ScrollView` directly.
+    /// When the user moves the content of a `ScrollView` directly, or it stops moving by
+    /// itself.
     #[derive(Debug, Clone, Copy)]
-    enum DragPhase {
-        Start,
-        End,
+    enum ScrollPhase {
+        DragStart,
+        DragEnd,
+        MomentumEnd,
     }
 
     /// Which of a view and its children can be touched.
@@ -978,8 +980,8 @@ pub mod ffi {
         fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
         fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
         fn update(self: &mut Transaction, tag: i32, view: ViewData);
-        fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset);
-        fn scroll_to_end(self: &mut Transaction, tag: i32);
+        fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset, animated: bool);
+        fn scroll_to_end(self: &mut Transaction, tag: i32, animated: bool);
         fn flash_scrollbars(self: &mut Transaction, tag: i32);
         fn focus(self: &mut Transaction, tag: i32);
         fn blur(self: &mut Transaction, tag: i32);
@@ -1062,7 +1064,7 @@ pub mod ffi {
         fn shortcut(&self, id: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
-        fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset);
+        fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);
         fn image_loading(&self, tag: i32);
         fn image_progressed(&self, tag: i32, loaded: u64, total: u64);
         fn image_loaded(&self, tag: i32, width: u32, height: u32);

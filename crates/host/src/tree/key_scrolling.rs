@@ -1,8 +1,10 @@
 //! Scrolling with the keyboard.
 
+use std::time::Instant;
+
 use kurbo::{Affine, Vec2};
 
-use super::{ViewTree, linear, placement, size};
+use super::{QUICK, ViewTree, linear, placement, scrolling::clamp, size};
 use crate::scrollbars::PAGE_OVERLAP;
 
 /// What a key does, in the window's directions even if a view is turned around, like
@@ -24,14 +26,14 @@ impl ViewTree {
     /// Scrolls what's around the focused view, or around the one that was pressed last.
     /// What a view can't scroll, the one around it does. Without any, it's the first in
     /// the window. Returns whether something moved.
-    pub fn scroll_with_key(&mut self, scroll: KeyScroll) -> bool {
+    pub fn scroll_with_key(&mut self, scroll: KeyScroll, now: Instant) -> bool {
         let start = self.focus.view.or(self.focus.pressed);
         let mut next = start.filter(|tag| self.is_shown(*tag));
         let mut is_inside = false;
         while let Some(tag) = next {
             if let Some(delta) = self.key_delta(tag, scroll) {
                 is_inside = true;
-                if self.scroll_to(tag, self.views[&tag].scroll + delta) {
+                if self.glide_by(tag, delta, now) {
                     self.bars.show(tag);
                     return true;
                 }
@@ -44,8 +46,20 @@ impl ViewTree {
         self.first_scrolling(self.front(), scroll)
             .is_some_and(|(tag, delta)| {
                 self.bars.show(tag);
-                self.scroll_to(tag, self.views[&tag].scroll + delta)
+                self.glide_by(tag, delta, now)
             })
+    }
+
+    /// Scrolls further than what's on its way already. Returns whether it can.
+    fn glide_by(&mut self, tag: i32, delta: Vec2, start: Instant) -> bool {
+        let Some((before, range)) = self.destination(tag).zip(self.scroll_range(tag)) else {
+            return false;
+        };
+        let to = clamp(before + delta, range);
+        if to != before {
+            self.glide_to(tag, to, QUICK, start);
+        }
+        to != before
     }
 
     /// How far a view should scroll in its own coordinates, or none if it doesn't in

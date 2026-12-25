@@ -1,5 +1,7 @@
 //! What happens when a key is pressed.
 
+use std::time::Instant;
+
 use kurbo::Vec2;
 use runtime::{KeyPress, Modifiers};
 use winit::{
@@ -80,7 +82,7 @@ impl OpenWindow {
             }
             _ => {
                 if let Some(scroll) = key_scroll(key, shift)
-                    && self.tree.scroll_with_key(scroll)
+                    && self.tree.scroll_with_key(scroll, Instant::now())
                 {
                     self.window.request_redraw();
                 }

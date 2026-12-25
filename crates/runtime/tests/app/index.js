@@ -371,7 +371,10 @@ function Scrolling() {
       onScroll={({nativeEvent: {contentOffset, contentSize, layoutMeasurement}}) =>
         console.log(`scrolled ${contentOffset.y}, ${layoutMeasurement.height}/${contentSize.height}`)
       }
-      onScrollBeginDrag={() => scrollView.current.scrollTo({y: 30})}
+      onScrollBeginDrag={() => scrollView.current.scrollTo({y: 30, animated: false})}
+      onMomentumScrollEnd={event =>
+        console.log(`stopped at ${event.nativeEvent.contentOffset.y}`)
+      }
       onScrollEndDrag={event => {
         console.log(`let go at ${event.nativeEvent.contentOffset.y}`);
         scrollView.current.scrollToEnd();

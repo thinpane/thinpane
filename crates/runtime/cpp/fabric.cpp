@@ -356,7 +356,7 @@ void Fabric::takeMutations(Transaction& transaction) {
     });
   }
   for (const auto& [tag, offset] : offsets) {
-    transaction.scroll_to(tag, toOffset(offset));
+    transaction.scroll_to(tag, toOffset(offset), false);
   }
   for (auto tag : focused) {
     transaction.focus(tag);
@@ -434,11 +434,14 @@ void Fabric::schedulerDidDispatchCommand(
   } else if (name == "scrollTo") {
     auto x = static_cast<float>(arguments[0].asDouble());
     auto y = static_cast<float>(arguments[1].asDouble());
-    command = [tag = view.tag, x, y](Transaction& transaction) {
-      transaction.scroll_to(tag, {.x = x, .y = y});
+    auto animated = arguments[2].asBool();
+    command = [tag = view.tag, x, y, animated](Transaction& transaction) {
+      transaction.scroll_to(tag, {.x = x, .y = y}, animated);
     };
   } else if (name == "scrollToEnd") {
-    command = [tag = view.tag](Transaction& transaction) { transaction.scroll_to_end(tag); };
+    command = [tag = view.tag, animated = arguments[0].asBool()](Transaction& transaction) {
+      transaction.scroll_to_end(tag, animated);
+    };
   } else if (name == "flashScrollIndicators") {
     command = [tag = view.tag](Transaction& transaction) { transaction.flash_scrollbars(tag); };
   } else {
@@ -479,15 +482,17 @@ void Fabric::scrolled(react::Tag tag, const Offset& offset) {
   scrollViewEmitter(view).onScroll(toScrollEvent(view, offset));
 }
 
-void Fabric::dragged(react::Tag tag, DragPhase phase, const Offset& offset) {
+void Fabric::scrollPhaseChanged(react::Tag tag, ScrollPhase phase, const Offset& offset) {
   auto entry = views_.find(tag);
   if (entry == views_.end() || !isScrollView(entry->second)) {
     return;
   }
   const auto& view = entry->second;
   const auto event = toScrollEvent(view, offset);
-  if (phase == DragPhase::Start) {
+  if (phase == ScrollPhase::DragStart) {
     scrollViewEmitter(view).onScrollBeginDrag(event);
+  } else if (phase == ScrollPhase::MomentumEnd) {
+    scrollViewEmitter(view).onMomentumScrollEnd(event);
   } else {
     react::ScrollEndDragEvent end(event);
     end.targetContentOffset = event.contentOffset;

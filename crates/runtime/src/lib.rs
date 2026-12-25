@@ -27,12 +27,13 @@ pub use blobs::Blobs;
 pub use delegate::{ClipboardRequest, Delegate, ImageRequest, LinkRequest, LogLevel};
 pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
-    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors,
-    Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
+    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges,
+    Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
     JsError, KeyPress, Length, LiveRegion, ModalAnimation, Modifiers, MouseAction, MouseEvent,
     Offset, OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode,
-    Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
-    TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    ScrollPhase, Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
+    TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
+    ViewData, WindowMetrics,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
@@ -197,8 +198,8 @@ impl Runtime {
 
     /// Tells the app that the user starts or stops dragging the content of a
     /// `ScrollView`.
-    pub fn dragged(&self, tag: i32, phase: DragPhase, offset: Offset) {
-        self.instance.dragged(tag, phase, offset);
+    pub fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset) {
+        self.instance.scroll_phase(tag, phase, offset);
     }
 
     /// Tells the app that an `Image` starts to load.

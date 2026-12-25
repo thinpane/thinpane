@@ -98,6 +98,32 @@ function Scrollbars() {
   );
 }
 
+// Rows that get darker by one step each. A press scrolls to number 100. The square is green
+// once two animations have ended.
+function Glides() {
+  const scrollView = useRef(null);
+  const [ended, setEnded] = useState(0);
+  return (
+    <View style={styles.window}>
+      <ScrollView
+        ref={scrollView}
+        onMomentumScrollEnd={() => setEnded(count => count + 1)}
+        showsVerticalScrollIndicator={false}>
+        <Pressable onPress={() => scrollView.current.scrollTo({y: 400})}>
+          {Array.from({length: 256}, (_, row) => (
+            <View
+              key={row}
+              style={{height: 4, backgroundColor: `rgb(${255 - row}, ${255 - row}, ${255 - row})`}}
+            />
+          ))}
+        </Pressable>
+      </ScrollView>
+      <View style={[styles.corner, {alignSelf: 'flex-end'}, ended === 2 && {backgroundColor: '#00ff00'}]} />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Glides', () => Glides);
 AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
