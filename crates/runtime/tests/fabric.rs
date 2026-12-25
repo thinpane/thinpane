@@ -1170,6 +1170,16 @@ fn ends_layout_animations_where_views_should_be() {
 }
 
 #[test]
+fn finds_the_same_modules_again() {
+    let mut log = App::start("FindsModulesAgain").log_until("Missing null");
+    log.retain(|message| !message.starts_with("Running"));
+    assert_eq!(
+        log,
+        ["Appearance true", "PlatformConstants true", "Missing null"]
+    );
+}
+
+#[test]
 fn reports_unsupported_components() {
     let log = App::start("Unsupported").log_until("shown");
     let reports: Vec<_> = log

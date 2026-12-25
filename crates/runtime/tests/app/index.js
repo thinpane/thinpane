@@ -532,6 +532,19 @@ function Changes({isAnimated}) {
   return groups.map(show);
 }
 
+// Functions of modules don't keep them, so something else has to.
+function FindsModulesAgain() {
+  useEffect(() => {
+    const {get} = ReactNative.TurboModuleRegistry;
+    for (const name of ['Appearance', 'PlatformConstants']) {
+      console.log(`${name} ${get(name) === get(name)}`);
+    }
+    console.log(`Missing ${get('Missing')}`);
+  }, []);
+  return null;
+}
+
+AppRegistry.registerComponent('FindsModulesAgain', () => FindsModulesAgain);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('Changes', () => Changes);
 AppRegistry.registerComponent('AnimatedChanges', () => () => <Changes isAnimated />);

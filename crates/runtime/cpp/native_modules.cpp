@@ -2,6 +2,7 @@
 
 #include <map>
 #include <type_traits>
+#include <unordered_map>
 
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <ReactCommon/TurboModuleBinding.h>
@@ -303,69 +304,80 @@ void installNativeModules(
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
     std::shared_ptr<const std::string> scriptUrl) {
+  auto make = [jsInvoker = std::move(jsInvoker),
+               events = std::move(events),
+               requests = std::move(requests),
+               webSockets = std::move(webSockets),
+               blobs = std::move(blobs),
+               dimensions = std::move(dimensions),
+               environment = std::move(environment),
+               scriptUrl = std::move(scriptUrl)](
+                  jsi::Runtime& runtime,
+                  const std::string& name) -> std::shared_ptr<react::TurboModule> {
+    if (name == Clipboard::kModuleName) {
+      return std::make_shared<Clipboard>(jsInvoker, events);
+    }
+    if (name == DeviceInfo::kModuleName) {
+      return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
+    }
+    if (name == DevSettings::kModuleName) {
+      return std::make_shared<DevSettings>(jsInvoker, events);
+    }
+    if (name == ImageLoader::kModuleName) {
+      return std::make_shared<ImageLoader>(jsInvoker, events);
+    }
+    if (name == LogBox::kModuleName) {
+      return std::make_shared<LogBox>(jsInvoker, events);
+    }
+    if (name == "AccessibilityManager") {
+      return makeAccessibilityManager(jsInvoker, events, environment);
+    }
+    if (name == "Appearance") {
+      return makeAppearance(jsInvoker, events, environment);
+    }
+    if (name == "AppState") {
+      return makeAppState(jsInvoker, environment);
+    }
+    if (name == "BlobModule") {
+      return makeBlobModule(runtime, jsInvoker, blobs, webSockets);
+    }
+    if (name == "DeviceEventManager") {
+      return makeDeviceEventManager(jsInvoker, events);
+    }
+    if (name == "FileReaderModule") {
+      return makeFileReader(jsInvoker, blobs);
+    }
+    if (name == "LinkingManager") {
+      return makeLinking(jsInvoker, events);
+    }
+    if (name == "Networking") {
+      return makeNetworking(jsInvoker, requests, blobs);
+    }
+    if (name == "Shortcuts") {
+      return makeShortcuts(jsInvoker, events);
+    }
+    if (name == SourceCode::kModuleName) {
+      return std::make_shared<SourceCode>(jsInvoker, scriptUrl);
+    }
+    if (name == "WebSocketModule") {
+      return makeWebSocketModule(jsInvoker, webSockets, blobs);
+    }
+    if (name == "Window") {
+      return makeWindow(jsInvoker, events, environment);
+    }
+    return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
+  };
+  // JavaScript can use a module's functions for as long as it runs.
   react::TurboModuleBinding::install(
       runtime,
-      [jsInvoker = std::move(jsInvoker),
-       events = std::move(events),
-       requests = std::move(requests),
-       webSockets = std::move(webSockets),
-       blobs = std::move(blobs),
-       dimensions = std::move(dimensions),
-       environment = std::move(environment),
-       scriptUrl = std::move(scriptUrl)](
-          jsi::Runtime& runtime, const std::string& name) -> std::shared_ptr<react::TurboModule> {
-        if (name == Clipboard::kModuleName) {
-          return std::make_shared<Clipboard>(jsInvoker, events);
+      [make = std::move(make),
+       modules = std::unordered_map<std::string, std::shared_ptr<react::TurboModule>>()](
+          jsi::Runtime& runtime, const std::string& name) mutable {
+        auto& module = modules[name];
+        if (!module) {
+          module = make(runtime, name);
         }
-        if (name == DeviceInfo::kModuleName) {
-          return std::make_shared<DeviceInfo>(jsInvoker, dimensions);
-        }
-        if (name == DevSettings::kModuleName) {
-          return std::make_shared<DevSettings>(jsInvoker, events);
-        }
-        if (name == ImageLoader::kModuleName) {
-          return std::make_shared<ImageLoader>(jsInvoker, events);
-        }
-        if (name == LogBox::kModuleName) {
-          return std::make_shared<LogBox>(jsInvoker, events);
-        }
-        if (name == "AccessibilityManager") {
-          return makeAccessibilityManager(jsInvoker, events, environment);
-        }
-        if (name == "Appearance") {
-          return makeAppearance(jsInvoker, events, environment);
-        }
-        if (name == "AppState") {
-          return makeAppState(jsInvoker, environment);
-        }
-        if (name == "BlobModule") {
-          return makeBlobModule(runtime, jsInvoker, blobs, webSockets);
-        }
-        if (name == "DeviceEventManager") {
-          return makeDeviceEventManager(jsInvoker, events);
-        }
-        if (name == "FileReaderModule") {
-          return makeFileReader(jsInvoker, blobs);
-        }
-        if (name == "LinkingManager") {
-          return makeLinking(jsInvoker, events);
-        }
-        if (name == "Networking") {
-          return makeNetworking(jsInvoker, requests, blobs);
-        }
-        if (name == "Shortcuts") {
-          return makeShortcuts(jsInvoker, events);
-        }
-        if (name == SourceCode::kModuleName) {
-          return std::make_shared<SourceCode>(jsInvoker, scriptUrl);
-        }
-        if (name == "WebSocketModule") {
-          return makeWebSocketModule(jsInvoker, webSockets, blobs);
-        }
-        if (name == "Window") {
-          return makeWindow(jsInvoker, events, environment);
-        }
-        return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
+        return module;
       });
 }
 
