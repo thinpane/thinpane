@@ -106,10 +106,10 @@ fn animates_changes_of_the_layout() {
     // React Native can say that it's over just before the last frame.
     let picture = app.wait_for(|picture| {
         assert_ne!(picture.pixel(100, 90), RED);
-        picture.pixel(100, 90) == GREEN && picture.pixel(198, 10) == RED
+        picture.pixel(100, 90) == GREEN && picture.pixel(25, 30) == WHITE
     });
     assert_eq!(picture.pixel(2, 10), WHITE);
-    assert_eq!(picture.pixel(25, 30), WHITE);
+    assert_eq!(picture.pixel(198, 10), RED);
     assert_eq!(picture.pixel(175, 30), BLACK);
     assert_eq!(picture.pixel(198, 70), YELLOW);
 
