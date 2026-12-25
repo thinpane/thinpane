@@ -623,6 +623,15 @@ fn indicators_say_whether_something_happens() {
 }
 
 #[test]
+fn lists_say_that_they_refresh() {
+    let (mut desktop, mut app) = Desktop::open("Refreshing", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "group \"\"");
+    app.click(40, 80);
+    reader.wait_for_line(&mut app, "progress \"Refreshing\" busy mixed");
+}
+
+#[test]
 fn screen_readers_can_use_menus() {
     let (mut desktop, mut app) = Desktop::open("MenuFields", true);
     let reader = desktop.wait(&mut app);

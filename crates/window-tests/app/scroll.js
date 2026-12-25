@@ -1,5 +1,15 @@
 import {useRef, useState} from 'react';
-import {AppRegistry, FlatList, Pressable, ScrollView, TextInput, View} from 'react-native';
+import {
+  Animated,
+  AppRegistry,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  useAnimatedValue,
+  View,
+} from 'react-native';
 
 import {RAINBOW, styles} from './styles';
 
@@ -154,8 +164,44 @@ function Pages() {
   );
 }
 
+// Lists that refresh in different ways. Pressing a row starts or stops it. The second has
+// only iOS's color, and the last an animated style.
+function Refreshing() {
+  const [refreshing, setRefreshing] = useState(false);
+  const left = useAnimatedValue(20);
+  const rows = RAINBOW.map(color => (
+    <Pressable
+      key={color}
+      onPress={() => setRefreshing(!refreshing)}
+      style={{height: 60, backgroundColor: color}}
+    />
+  ));
+  const control = props => <RefreshControl refreshing={refreshing} title="Refreshing" {...props} />;
+  const large = {size: 'large', progressBackgroundColor: '#202020', colors: ['#00ff00']};
+  return (
+    <View style={styles.window}>
+      <FlatList
+        data={rows}
+        onRefresh={() => {}}
+        refreshing={refreshing}
+        renderItem={({item}) => item}
+        style={{width: 80, flexGrow: 0}}
+      />
+      <ScrollView refreshControl={control({tintColor: '#ffffff'})} style={{marginLeft: 20}}>
+        {rows}
+      </ScrollView>
+      <Animated.ScrollView
+        refreshControl={control({...large, progressViewOffset: 30})}
+        style={{marginLeft: left}}>
+        {rows}
+      </Animated.ScrollView>
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('Pages', () => Pages);
 AppRegistry.registerComponent('Glides', () => Glides);
 AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('Refreshing', () => Refreshing);

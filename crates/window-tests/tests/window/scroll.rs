@@ -314,3 +314,34 @@ fn drags_scrollbars() {
     };
     app.wait_for(has_moved);
 }
+
+#[test]
+fn shows_that_it_refreshes() {
+    const DARK: [u8; 3] = [32, 32, 32];
+    let mut app = open("Refreshing", 300, 200);
+    app.wait_for(|picture| picture.pixel(40, 28) == RED && picture.pixel(255, 66) != WHITE);
+
+    // Between each circle's edge and its ring, and in the ring's middle.
+    app.click(40, 80);
+    let has_circles = |picture: &Picture| {
+        [(40, 14, WHITE), (40, 28, WHITE), (255, 44, DARK)]
+            .iter()
+            .all(|(x, y, color)| picture.pixel(*x, *y) == *color)
+    };
+    let picture = app.wait_for(has_circles);
+    // The second has none, and its ring is in the app's color. It turns.
+    assert_eq!(picture.pixel(145, 14), RED);
+    app.wait_for(|picture| picture.pixel(136, 28) == WHITE);
+    app.wait_for(|picture| picture.pixel(136, 28) == RED);
+
+    // They stay while the content scrolls, and presses go through them.
+    app.move_mouse(40, 100);
+    app.turn_wheel(10);
+    let picture = app.wait_for(|picture| picture.pixel(5, 190) == PURPLE);
+    assert!(has_circles(&picture));
+    app.click(40, 28);
+    app.wait_for(|picture| picture.pixel(40, 28) != WHITE && picture.pixel(255, 66) != DARK);
+    app.measure(Duration::from_millis(2000), 60, |_| {});
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert_eq!(measured.frames, 0);
+}

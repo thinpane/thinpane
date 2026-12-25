@@ -1,5 +1,25 @@
+diff --git a/Libraries/Animated/components/AnimatedScrollView.js b/Libraries/Animated/components/AnimatedScrollView.js
+index 1607ebf96b34a2ced9038e958a152f392e9baebd..e330f81826d52fcd0136f57f5b58bc917cfe0e40 100644
+--- a/Libraries/Animated/components/AnimatedScrollView.js
++++ b/Libraries/Animated/components/AnimatedScrollView.js
+@@ -42,13 +42,13 @@ const AnimatedScrollView: AnimatedComponentType<
+   ref?: React.RefSetter<AnimatedScrollViewInstance>,
+   ...AnimatedProps<ScrollViewProps>,
+ }) {
+-  // (Android only) When a ScrollView has a RefreshControl and
++  // (Not on iOS) When a ScrollView has a RefreshControl and
+   // any `style` property set with an Animated.Value, the CSS
+   // gets incorrectly applied twice. This is because ScrollView
+   // swaps the parent/child relationship of itself and the
+   // RefreshControl component (see ScrollView.js for more details).
+   if (
+-    Platform.OS === 'android' &&
++    Platform.OS !== 'ios' &&
+     props.refreshControl != null &&
+     props.style != null
+   ) {
 diff --git a/Libraries/Components/ScrollView/ScrollView.js b/Libraries/Components/ScrollView/ScrollView.js
-index a806d58ffb960f0143419576d132beabd78c2973..8e5124f6ae627cdb6605ba67b4c2a2b4267fbf13 100644
+index a806d58ffb960f0143419576d132beabd78c2973..66524396280682dfc754d1e833be5454334df304 100644
 --- a/Libraries/Components/ScrollView/ScrollView.js
 +++ b/Libraries/Components/ScrollView/ScrollView.js
 @@ -1957,6 +1957,7 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
@@ -10,6 +30,17 @@ index a806d58ffb960f0143419576d132beabd78c2973..8e5124f6ae627cdb6605ba67b4c2a2b4
        }),
      };
  
+@@ -1980,8 +1981,8 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+             {contentContainer}
+           </NativeScrollView>
+         );
+-      } else if (Platform.OS === 'android') {
+-        // On Android wrap the ScrollView with a AndroidSwipeRefreshLayout.
++      } else {
++        // On Android and others wrap the ScrollView with a AndroidSwipeRefreshLayout.
+         // Since the ScrollView is wrapped add the style props to the
+         // AndroidSwipeRefreshLayout and use flex: 1 for the ScrollView.
+         // Note: we should split props.style on the inner and outer props
 diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
 index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b69de7ce1b 100644
 --- a/Libraries/Components/TextInput/TextInput.js

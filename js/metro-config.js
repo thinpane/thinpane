@@ -25,6 +25,10 @@ const overrides = {
     'ActivityIndicator.js',
   ),
   'Libraries/Components/Button.js': path.join(OVERRIDES, 'Button.js'),
+  'Libraries/Components/RefreshControl/RefreshControl.js': path.join(
+    OVERRIDES,
+    'RefreshControl.js',
+  ),
   'Libraries/Components/ScrollView/ScrollViewNativeComponent.js': path.join(
     OVERRIDES,
     'ScrollViewNativeComponent.js',
