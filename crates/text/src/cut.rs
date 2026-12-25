@@ -57,28 +57,16 @@ impl TextContext {
             return make(cuts.len() - 1);
         }
 
-        // Start from a guess, and correct it with what the line really measures.
-        let fits = |line: &LastLine| line.layout.width() <= max_width;
-        let ellipsis = make(0);
-        let room = max_width - ellipsis.layout.width();
-        let mut kept = cuts.partition_point(|cut| cut.width <= room).max(1) - 1;
-        let mut line = make(kept);
-        if fits(&line) {
-            while kept + 1 < cuts.len() {
-                let longer = make(kept + 1);
-                if !fits(&longer) {
-                    break;
-                }
-                kept += 1;
-                line = longer;
+        // From the longest: one more letter can make a line narrower, as letters
+        // change next to others in scripts like Arabic.
+        let mut kept = cuts.len() - 1;
+        loop {
+            let line = make(kept);
+            if kept == 0 || line.layout.width() <= max_width {
+                return line;
             }
-        } else {
-            while kept > 0 && !fits(&line) {
-                kept -= 1;
-                line = make(kept);
-            }
+            kept -= 1;
         }
-        line
     }
 }
 

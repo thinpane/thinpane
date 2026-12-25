@@ -20,6 +20,20 @@ fn plain(text: &str) -> Run<'_> {
     Run::text(text, Style::default())
 }
 
+/// With a font for `arabic`, as systems may have none. It only has the letters used here.
+fn with_arabic() -> TextContext {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/NotoSansArabic.ttf");
+    TextContext::new(&[FontFile::load(&path).unwrap()])
+}
+
+fn arabic(text: &str) -> Run<'_> {
+    let style = Style {
+        font_family: Some("NotoSansArabic"),
+        ..Style::default()
+    };
+    Run::text(text, style)
+}
+
 fn at_most(max_width: f32) -> Bounds {
     Bounds {
         max_width,
@@ -318,7 +332,7 @@ fn keeps_characters_whole_when_cutting() {
 
 #[test]
 fn cuts_the_same_in_its_own_width() {
-    let mut context = TextContext::default();
+    let mut context = with_arabic();
     let texts = [
         "Wave AVATAR to difficult offices, one two three",
         "مرحبا بالعالم مرحبا بالعالم مرحبا بالعالم",
@@ -342,14 +356,14 @@ fn cuts_the_same_in_its_own_width() {
                         scale,
                         ..at_most(max_width as f32)
                     };
-                    let layout = context.layout(&[plain(text)], paragraph, bounds);
+                    let layout = context.layout(&[arabic(text)], paragraph, bounds);
                     let exact = Bounds {
                         min_width: layout.width(),
                         max_width: layout.width(),
                         scale,
                         ..UNBOUNDED
                     };
-                    let again = context.layout(&[plain(text)], paragraph, exact);
+                    let again = context.layout(&[arabic(text)], paragraph, exact);
                     let case = format!("{text} {ellipsize:?} {lines} {max_width}");
                     assert_eq!(again.text(), layout.text(), "{case}");
                     assert_eq!(again.width(), layout.width(), "{case}");
@@ -358,6 +372,23 @@ fn cuts_the_same_in_its_own_width() {
             }
         }
     }
+}
+
+#[test]
+fn keeps_letters_that_make_a_line_narrower() {
+    let mut context = with_arabic();
+    let mut width = |text| {
+        context
+            .layout(&[arabic(text)], Paragraph::default(), UNBOUNDED)
+            .width()
+    };
+    // A letter is wider at the end of a word than joined to the next one.
+    let longer = width("مرحبا با…بالعالم");
+    assert!(longer < width("مرحبا ب…بالعالم"));
+
+    let text = "مرحبا بالعالم مرحبا بالعالم مرحبا بالعالم";
+    let layout = context.layout(&[arabic(text)], cut(1, Ellipsize::Middle), at_most(longer));
+    assert_eq!(layout.text(), "مرحبا با…بالعالم");
 }
 
 #[test]
