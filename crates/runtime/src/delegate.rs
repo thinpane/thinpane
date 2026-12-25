@@ -27,6 +27,9 @@ pub trait Delegate: Send + Sync {
     fn announcement_requested(&self, text: String, is_urgent: bool);
     /// The app wants to start again. It only does in development mode.
     fn reload_requested(&self);
+    /// There's an error to show in the window, with [`Runtime::start_errors`]. It only
+    /// happens in development mode.
+    fn errors_requested(&self);
     /// The app wants to hear of some keys, like `Mod+K`, with [`Runtime::shortcut`].
     /// Fails if they don't make sense. A greater `id` is newer.
     fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String>;
@@ -146,6 +149,10 @@ impl Events {
 
     pub fn reload_requested(&self) {
         self.0.reload_requested();
+    }
+
+    pub fn errors_requested(&self) {
+        self.0.errors_requested();
     }
 
     pub fn add_shortcut(&self, id: i32, keys: String) -> Result<(), String> {

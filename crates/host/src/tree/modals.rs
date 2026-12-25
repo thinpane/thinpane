@@ -8,7 +8,7 @@ use std::{
 };
 
 use kurbo::{Affine, Size};
-use runtime::{Frame, ModalAnimation, MountOperation, ROOT_TAG, ViewData};
+use runtime::{ERRORS_ROOT_TAG, Frame, ModalAnimation, MountOperation, ROOT_TAG, ViewData};
 
 use super::{View, ViewTree};
 
@@ -173,6 +173,7 @@ impl ViewTree {
         // Those inside of others are in front of them.
         let mut order = Vec::new();
         self.find_modals(ROOT_TAG, &mut order);
+        self.find_modals(ERRORS_ROOT_TAG, &mut order);
         self.modals[before..].sort_by_key(|modal| order.iter().position(|tag| *tag == modal.tag));
         self.modals[before].focus = focused.last().copied().or(self.focus.view);
     }
@@ -286,6 +287,7 @@ mod tests {
         let outer = [remove(6, 2), remove(2, ROOT_TAG)].concat();
         tree.apply([inner, outer].concat());
         assert!(!tree.move_modals(Instant::now()));
-        assert_eq!(tree.views.len(), 1);
+        // The two roots.
+        assert_eq!(tree.views.len(), 2);
     }
 }

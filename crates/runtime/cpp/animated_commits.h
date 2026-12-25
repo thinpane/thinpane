@@ -2,6 +2,7 @@
 
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include <react/renderer/mounting/ShadowTree.h>
@@ -17,18 +18,19 @@ class AnimatedCommits final : public facebook::react::UIManagerCommitHook {
  public:
   using TimePoint = facebook::react::TelemetryTimePoint;
 
-  // When the last of them that ended by `end` started, if there's any. `end` can't
-  // go back.
-  std::optional<TimePoint> startOfLast(TimePoint end) {
+  // When the last of a surface's that ended by `end` started, if there's any. `end`
+  // can't go back.
+  std::optional<TimePoint> startOfLast(facebook::react::SurfaceId surface, TimePoint end) {
     std::lock_guard lock(mutex_);
-    std::erase_if(commits_, [&](const Commit& commit) {
+    auto& [commits, last] = surfaces_[surface];
+    std::erase_if(commits, [&](const Commit& commit) {
       if (commit.end > end) {
         return false;
       }
-      last_ = commit.start;
+      last = commit.start;
       return true;
     });
-    return last_;
+    return last;
   }
 
   void commitHookWasRegistered(const facebook::react::UIManager&) noexcept override {}
@@ -58,7 +60,7 @@ class AnimatedCommits final : public facebook::react::UIManagerCommitHook {
     // next, which does no harm.
     if (revision.rootShadowNode == root) {
       std::lock_guard lock(mutex_);
-      commits_.push_back(
+      surfaces_[tree.getSurfaceId()].commits.push_back(
           {.start = revision.telemetry.getCommitStartTime(),
            .end = revision.telemetry.getCommitEndTime()});
     }
@@ -70,12 +72,16 @@ class AnimatedCommits final : public facebook::react::UIManagerCommitHook {
     TimePoint end;
   };
 
+  struct Surface {
+    // Those not asked about yet, in order.
+    std::vector<Commit> commits;
+    std::optional<TimePoint> last;
+  };
+
   static inline thread_local bool containsValues_ = false;
 
   std::mutex mutex_;
-  // Those not asked about yet, in order.
-  std::vector<Commit> commits_;
-  std::optional<TimePoint> last_;
+  std::unordered_map<facebook::react::SurfaceId, Surface> surfaces_;
 };
 
 } // namespace host

@@ -101,6 +101,76 @@ index 7df793453ffe1b9281dca72e0ed290fbf1211780..c661e14af4a49b77d59255fa96865a16
        AndroidTextInputCommands.blur(textField);
      }
    }
+diff --git a/Libraries/LogBox/UI/LogBoxInspectorCodeFrame.js b/Libraries/LogBox/UI/LogBoxInspectorCodeFrame.js
+index 07f7ae1f89ea0b1cc4994b3c76bb0a9e701e55af..7006599ea8d08d4b9e15a4a1b1324a80bf6574d9 100644
+--- a/Libraries/LogBox/UI/LogBoxInspectorCodeFrame.js
++++ b/Libraries/LogBox/UI/LogBoxInspectorCodeFrame.js
+@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
+     fontSize: 12,
+     includeFontPadding: false,
+     lineHeight: 20,
+-    fontFamily: Platform.select({android: 'monospace', ios: 'Menlo'}),
++    fontFamily: Platform.select({default: 'monospace', ios: 'Menlo'}),
+   },
+   fileText: {
+     color: LogBoxStyle.getTextColor(0.5),
+@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
+     fontSize: 12,
+     includeFontPadding: false,
+     lineHeight: 16,
+-    fontFamily: Platform.select({android: 'monospace', ios: 'Menlo'}),
++    fontFamily: Platform.select({default: 'monospace', ios: 'Menlo'}),
+   },
+ });
+ 
+diff --git a/Libraries/LogBox/UI/LogBoxInspectorHeader.js b/Libraries/LogBox/UI/LogBoxInspectorHeader.js
+index 06569cab0d4c429c789a6cc666fc05b8347d7aa7..cbb5b14fb3199f1107ff0da146de76c1e900bab9 100644
+--- a/Libraries/LogBox/UI/LogBoxInspectorHeader.js
++++ b/Libraries/LogBox/UI/LogBoxInspectorHeader.js
+@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
+   header: {
+     flexDirection: 'row',
+     height: Platform.select({
+-      android: 48,
++      default: 48,
+       ios: 44,
+     }),
+   },
+diff --git a/Libraries/LogBox/UI/LogBoxInspectorReactFrames.js b/Libraries/LogBox/UI/LogBoxInspectorReactFrames.js
+index 953dc2b2c6c87dce1ef4cc933e1e1fc6cd38aed2..f8e173434e1ed6aa28d7870a2c6308445438e4e4 100644
+--- a/Libraries/LogBox/UI/LogBoxInspectorReactFrames.js
++++ b/Libraries/LogBox/UI/LogBoxInspectorReactFrames.js
+@@ -175,7 +175,7 @@ const componentStyles = StyleSheet.create({
+   },
+   frameName: {
+     fontFamily: Platform.select({
+-      android: 'monospace',
++      default: 'monospace',
+       ios: 'Menlo',
+       macos: 'Menlo',
+       windows: 'Consolas',
+@@ -187,7 +187,7 @@ const componentStyles = StyleSheet.create({
+   },
+   bracket: {
+     fontFamily: Platform.select({
+-      android: 'monospace',
++      default: 'monospace',
+       ios: 'Menlo',
+       macos: 'Menlo',
+       windows: 'Consolas',
+diff --git a/Libraries/LogBox/UI/LogBoxInspectorStackFrame.js b/Libraries/LogBox/UI/LogBoxInspectorStackFrame.js
+index e7b75d9b4f1e057f8424764712178a3d1836f943..b495e716d571161422664041e6bf3fe738371175 100644
+--- a/Libraries/LogBox/UI/LogBoxInspectorStackFrame.js
++++ b/Libraries/LogBox/UI/LogBoxInspectorStackFrame.js
+@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
+     lineHeight: 18,
+     fontWeight: '400',
+     fontFamily: Platform.select({
+-      android: 'monospace',
++      default: 'monospace',
+       ios: 'Menlo',
+       macos: 'Menlo',
+       windows: 'Consolas',
 diff --git a/ReactCommon/jsinspector-modern/network/HttpUtils.h b/ReactCommon/jsinspector-modern/network/HttpUtils.h
 index 0b4d4bc32db5495645d204e1916d07388ed105fe..ce2427e6feed7c6d8de65948c8c44d06c0a74e7b 100644
 --- a/ReactCommon/jsinspector-modern/network/HttpUtils.h

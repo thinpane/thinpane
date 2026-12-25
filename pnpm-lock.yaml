@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@react-native/virtualized-lists@0.89.1': 723081faa56c2b5a30e63a0167e8446960ec20d24cf4ef5cb04ed1ff12d38988
-  react-native@0.89.1: 873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284
+  react-native@0.89.1: 246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9
 
 importers:
 
@@ -17,7 +17,7 @@ importers:
         version: 19.3.1
       react-native:
         specifier: 0.89.1
-        version: 0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+        version: 0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
       thinpane:
         specifier: workspace:*
         version: link:js
@@ -42,7 +42,7 @@ importers:
         version: 19.3.1
       react-native:
         specifier: '*'
-        version: 0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+        version: 0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
 packages:
 
@@ -1732,12 +1732,12 @@ snapshots:
 
   '@react-native/normalize-colors@0.89.1': {}
 
-  '@react-native/virtualized-lists@0.89.1(patch_hash=723081faa56c2b5a30e63a0167e8446960ec20d24cf4ef5cb04ed1ff12d38988)(react-native@0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)':
+  '@react-native/virtualized-lists@0.89.1(patch_hash=723081faa56c2b5a30e63a0167e8446960ec20d24cf4ef5cb04ed1ff12d38988)(react-native@0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)':
     dependencies:
       invariant: 2.2.4
       nullthrows: 1.1.1
       react: 19.3.1
-      react-native: 0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
+      react-native: 0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   '@sinclair/typebox@0.27.12': {}
 
@@ -2343,14 +2343,14 @@ snapshots:
 
   react-is@18.3.1: {}
 
-  react-native@0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1):
+  react-native@0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1):
     dependencies:
       '@react-native/asset-utils': 0.89.1
       '@react-native/codegen': 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))
       '@react-native/community-cli-plugin': 0.89.1(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(supports-color@8.1.1)
       '@react-native/gradle-plugin': 0.89.1
       '@react-native/normalize-colors': 0.89.1
-      '@react-native/virtualized-lists': 0.89.1(patch_hash=723081faa56c2b5a30e63a0167e8446960ec20d24cf4ef5cb04ed1ff12d38988)(react-native@0.89.1(patch_hash=873341d9f6e176eb3a3d0e6bda23b4acbb07a550c978079a632a11ee76535284)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+      '@react-native/virtualized-lists': 0.89.1(patch_hash=723081faa56c2b5a30e63a0167e8446960ec20d24cf4ef5cb04ed1ff12d38988)(react-native@0.89.1(patch_hash=246a90d6003401dc096f871e49b08f77a1f3d17b0773da27d8d7ac64208c5ce9)(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       anser: 1.4.10
       ansi-regex: 5.0.1
       base64-js: 1.5.1

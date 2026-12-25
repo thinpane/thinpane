@@ -20,5 +20,7 @@ function withAlerts(App) {
 }
 
 export default function renderApplication({RootComponent, ...options}) {
-  render({...options, RootComponent: withAlerts(RootComponent)});
+  // There's a second root in development mode, for errors.
+  const Root = options.isLogBox ? RootComponent : withAlerts(RootComponent);
+  render({...options, RootComponent: Root});
 }

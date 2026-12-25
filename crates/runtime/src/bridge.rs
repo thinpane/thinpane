@@ -957,6 +957,7 @@ pub mod ffi {
         fn color_scheme_chosen(self: &Events, is_chosen: bool, color_scheme: ColorScheme);
         fn announcement_requested(self: &Events, text: String, is_urgent: bool);
         fn reload_requested(self: &Events);
+        fn errors_requested(self: &Events);
         fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
         fn remove_shortcut(self: &Events, id: i32);
         fn window_title_chosen(self: &Events, is_chosen: bool, title: String);
@@ -1079,6 +1080,7 @@ pub mod ffi {
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);
         fn start_app(&self, name: &str);
+        fn start_errors(&self);
         fn start_fast_refresh(&self, path: &str, host: &str, port: u16);
         fn resize(&self, metrics: &WindowMetrics);
         fn set_visible(&self, is_visible: bool);

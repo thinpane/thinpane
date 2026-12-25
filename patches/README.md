@@ -14,4 +14,5 @@ Fixes to upstream code, carried here until they land.
 | `react-native@0.89.1` | Outside of Android and iOS, `TextInput` shows nothing and can't be focused, instead of using the same native component as Android | Not proposed yet |
 | `react-native@0.89.1` | Outside of Android and iOS, `ScrollView` ignores `pagingEnabled` | Not proposed yet |
 | `react-native@0.89.1` | Outside of Android and iOS, `ScrollView` ignores `refreshControl` | Not proposed yet |
+| `react-native@0.89.1` | Outside of Android and iOS, `LogBox` has a header that's too low, and no fixed-width font for code | Not proposed yet |
 | `@react-native/virtualized-lists@0.89.1` | Lists place sticky headers at 0 when measuring them, since 0.70, so a `SectionList` can go blank for a moment while scrolling | [Open, #59199](https://github.com/react/react-native/pull/59199) |

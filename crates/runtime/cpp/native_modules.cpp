@@ -243,6 +243,25 @@ class DevSettings final : public react::NativeDevSettingsCxxSpec<DevSettings> {
   std::shared_ptr<const rust::Box<Events>> events_;
 };
 
+// Shows errors in the window. It's asked for once there's one to show.
+class LogBox final : public react::NativeLogBoxCxxSpec<LogBox> {
+ public:
+  LogBox(
+      std::shared_ptr<react::CallInvoker> jsInvoker,
+      std::shared_ptr<const rust::Box<Events>> events)
+      : NativeLogBoxCxxSpec(std::move(jsInvoker)), events_(std::move(events)) {}
+
+  void show(jsi::Runtime&) {
+    (*events_)->errors_requested();
+  }
+
+  // It hides by itself, in `LogBoxInspectorContainer.js`.
+  void hide(jsi::Runtime&) {}
+
+ private:
+  std::shared_ptr<const rust::Box<Events>> events_;
+};
+
 // Images that came with the script are found next to it.
 class SourceCode final : public react::NativeSourceCodeCxxSpec<SourceCode> {
  public:
@@ -306,6 +325,9 @@ void installNativeModules(
         }
         if (name == ImageLoader::kModuleName) {
           return std::make_shared<ImageLoader>(jsInvoker, events);
+        }
+        if (name == LogBox::kModuleName) {
+          return std::make_shared<LogBox>(jsInvoker, events);
         }
         if (name == "AccessibilityManager") {
           return makeAccessibilityManager(jsInvoker, events, environment);

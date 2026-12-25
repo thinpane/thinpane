@@ -43,7 +43,10 @@ const overrides = {
     'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',
   // Android's sets properties that native images only have on Android.
   'Libraries/Image/Image.android.js': 'Libraries/Image/Image.ios.js',
-  'Libraries/LogBox/LogBox.js': path.join(OVERRIDES, 'LogBox.js'),
+  'Libraries/LogBox/LogBoxInspectorContainer.js': path.join(
+    OVERRIDES,
+    'LogBoxInspectorContainer.js',
+  ),
   'Libraries/NativeComponent/PlatformBaseViewConfig.js': path.join(
     OVERRIDES,
     'PlatformBaseViewConfig.js',

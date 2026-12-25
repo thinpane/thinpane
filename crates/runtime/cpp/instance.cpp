@@ -99,7 +99,10 @@ int32_t getInt(jsi::Runtime& runtime, const jsi::Object& object, const char* nam
 
 // The same, from what React Native passes to JavaScript.
 JsError toJsError(jsi::Runtime& runtime, const jsi::Object& error) {
-  JsError result{.message = getString(runtime, error, "message"), .stack = {}, .is_fatal = true};
+  JsError result{
+      .message = getString(runtime, error, "message"),
+      .stack = {},
+      .is_fatal = error.getProperty(runtime, "isFatal").getBool()};
   auto stack = error.getPropertyAsObject(runtime, "stack").asArray(runtime);
   for (size_t index = 0; index < stack.size(runtime); index++) {
     auto frame = stack.getValueAtIndex(runtime, index).asObject(runtime);
@@ -113,22 +116,18 @@ JsError toJsError(jsi::Runtime& runtime, const jsi::Object& error) {
   return result;
 }
 
-// React Native only reports the first fatal error, because phones close the app then.
-// Here it keeps running, so the others matter too.
-void reportLaterErrors(jsi::Runtime& runtime, std::shared_ptr<rust::Box<Events>> events) {
+// Reports every error. React Native itself leaves out those that LogBox shows, and the
+// fatal ones after the first, because phones close the app then. Here it keeps running.
+void reportErrors(jsi::Runtime& runtime, std::shared_ptr<rust::Box<Events>> events) {
   auto listener = jsi::Function::createFromHostFunction(
       runtime,
-      jsi::PropNameID::forAscii(runtime, "reportLaterErrors"),
+      jsi::PropNameID::forAscii(runtime, "reportErrors"),
       1,
       [events = std::move(events)](
           jsi::Runtime& runtime, const jsi::Value&, const jsi::Value* args, size_t) {
-        auto hadFatal = runtime.global()
-                            .getPropertyAsFunction(runtime, "RN$hasHandledFatalException")
-                            .call(runtime);
         auto error = args[0].asObject(runtime);
-        if (hadFatal.getBool() && error.getProperty(runtime, "isFatal").getBool()) {
-          (*events)->error(toJsError(runtime, error));
-        }
+        (*events)->error(toJsError(runtime, error));
+        error.getPropertyAsFunction(runtime, "preventDefault").call(runtime);
         return jsi::Value::undefined();
       });
   runtime.global()
@@ -194,7 +193,7 @@ Instance::Instance(
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
-    reportLaterErrors(runtime, events);
+    reportErrors(runtime, events);
     installNativeModules(
         runtime,
         jsInvoker,
@@ -241,6 +240,10 @@ void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) con
 
 void Instance::start_app(rust::Str name) const {
   state_->fabric->start(std::string(name), state_->metrics);
+}
+
+void Instance::start_errors() const {
+  state_->fabric->startErrors(state_->metrics);
 }
 
 void Instance::start_fast_refresh(rust::Str path, rust::Str host, uint16_t port) const {

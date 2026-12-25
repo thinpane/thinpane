@@ -30,7 +30,8 @@ namespace react = facebook::react;
 namespace {
 
 // React Native gives root views tags that end in 1.
-constexpr react::SurfaceId kSurfaceId = 1;
+constexpr react::SurfaceId kAppSurface = 1;
+constexpr react::SurfaceId kErrorsSurface = 11;
 
 // Sends events to JavaScript as soon as there are any. Those that arrive before
 // JavaScript gets to them are handled together.
@@ -206,31 +207,44 @@ bool Fabric::hasComponent(const std::string& name) {
 }
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
-  surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);
-  scheduler_.registerSurface(*surface_);
   windowSize_->store(toSize(metrics));
-  surface_->constraintLayout(toConstraints(metrics), toContext(metrics));
-  surface_->start();
+  startSurface(app, kAppSurface, metrics);
+}
+
+void Fabric::startErrors(const WindowMetrics& metrics) {
+  const auto isStarted = std::ranges::any_of(
+      surfaces_, [](const auto& surface) { return surface->getSurfaceId() == kErrorsSurface; });
+  if (!isStarted) {
+    startSurface("LogBox", kErrorsSurface, metrics);
+  }
+}
+
+void Fabric::startSurface(
+    const std::string& name, react::SurfaceId id, const WindowMetrics& metrics) {
+  auto& surface = *surfaces_.emplace_back(std::make_unique<react::SurfaceHandler>(name, id));
+  scheduler_.registerSurface(surface);
+  surface.constraintLayout(toConstraints(metrics), toContext(metrics));
+  surface.start();
 }
 
 void Fabric::resize(const WindowMetrics& metrics) {
-  if (surface_) {
-    windowSize_->store(toSize(metrics));
-    surface_->constraintLayout(toConstraints(metrics), toContext(metrics));
-    for (const auto& [tag, view] : views_) {
-      if (isModal(view)) {
-        resizeModal(view, *windowSize_);
-      }
+  windowSize_->store(toSize(metrics));
+  for (const auto& surface : surfaces_) {
+    surface->constraintLayout(toConstraints(metrics), toContext(metrics));
+  }
+  for (const auto& [tag, view] : views_) {
+    if (isModal(view)) {
+      resizeModal(view, *windowSize_);
     }
   }
 }
 
 void Fabric::stop() {
-  if (surface_) {
-    surface_->stop();
-    scheduler_.unregisterSurface(*surface_);
-    surface_ = nullptr;
+  for (const auto& surface : surfaces_) {
+    surface->stop();
+    scheduler_.unregisterSurface(*surface);
   }
+  surfaces_.clear();
 }
 
 void Fabric::schedulerShouldRenderTransactions(
@@ -239,7 +253,7 @@ void Fabric::schedulerShouldRenderTransactions(
 }
 
 void Fabric::takeTransaction(Transaction& transaction) {
-  if (!surface_) {
+  if (surfaces_.empty()) {
     return;
   }
   // Taken first, so that the views they're for are in this transaction or an
@@ -249,7 +263,9 @@ void Fabric::takeTransaction(Transaction& transaction) {
     std::lock_guard lock(commandsMutex_);
     commands.swap(commands_);
   }
-  takeMutations(transaction);
+  for (const auto& surface : surfaces_) {
+    takeMutations(transaction, *surface);
+  }
   for (auto tag : changed_) {
     if (auto view = views_.find(tag); view != views_.end()) {
       transaction.update(tag, toViewData(view->second));
@@ -266,14 +282,18 @@ void Fabric::takeTransaction(Transaction& transaction) {
   }
 }
 
-void Fabric::takeMutations(Transaction& transaction) {
-  auto pulled = surface_->getMountingCoordinator()->pullTransaction();
+void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler& surface) {
+  const auto surfaceId = surface.getSurfaceId();
+  auto pulled = surface.getMountingCoordinator()->pullTransaction();
   if (!pulled) {
     return;
   }
-  if (auto start = animatedCommits_->startOfLast(pulled->getTelemetry().getCommitEndTime())) {
+  if (auto start = animatedCommits_->startOfLast(
+          surfaceId, pulled->getTelemetry().getCommitEndTime())) {
     for (auto& [tag, values] : animated_) {
-      std::erase_if(values, [&](const auto& value) { return value.second.time < *start; });
+      if (views_.at(tag).surfaceId == surfaceId) {
+        std::erase_if(values, [&](const auto& value) { return value.second.time < *start; });
+      }
     }
     std::erase_if(animated_, [](const auto& entry) { return entry.second.empty(); });
   }
@@ -350,7 +370,7 @@ void Fabric::takeMutations(Transaction& transaction) {
     }
   }
   if (!withLinks.empty()) {
-    const auto revision = surface_->getMountingCoordinator()->getBaseRevision();
+    const auto revision = surface.getMountingCoordinator()->getBaseRevision();
     findNodes(*revision.rootShadowNode, std::move(withLinks), [&](const auto& text) {
       transaction.set_links(text.getTag(), toLinks(text, views_.at(text.getTag())));
     });
@@ -361,7 +381,7 @@ void Fabric::takeMutations(Transaction& transaction) {
   for (auto tag : focused) {
     transaction.focus(tag);
   }
-  scheduler_.reportMount(kSurfaceId);
+  scheduler_.reportMount(surfaceId);
 }
 
 void Fabric::mount(const react::ShadowView& view) {
@@ -388,7 +408,7 @@ void Fabric::setProps(react::Tag tag, const folly::dynamic& props) {
   const auto* component =
       scheduler_.findComponentDescriptorByHandle_DO_NOT_USE_THIS_IS_BROKEN(view.componentHandle);
   view.props = component->cloneProps(
-      react::PropsParserContext{kSurfaceId, *scheduler_.getContextContainer()},
+      react::PropsParserContext{view.surfaceId, *scheduler_.getContextContainer()},
       view.props,
       react::RawProps(props));
   changed_.insert(tag);
@@ -612,7 +632,7 @@ void Fabric::touch(const Touch& touch) {
 
 react::SharedTouchEventEmitter Fabric::outermostEmitter() const {
   react::SharedTouchEventEmitter emitter;
-  scheduler_.getUIManager()->getShadowTreeRegistry().visit(kSurfaceId, [&](const auto& tree) {
+  scheduler_.getUIManager()->getShadowTreeRegistry().visit(kAppSurface, [&](const auto& tree) {
     const auto& views = tree.getCurrentRevision().rootShadowNode->getChildren();
     if (!views.empty()) {
       emitter = std::static_pointer_cast<const react::TouchEventEmitter>(
@@ -713,8 +733,10 @@ void Fabric::requestClose(react::Tag tag) {
 void Fabric::activate(react::Tag tag) {
   if (auto view = views_.find(tag); view != views_.end()) {
     host::activate(view->second);
-  } else if (surface_) {
-    const auto revision = surface_->getMountingCoordinator()->getBaseRevision();
+    return;
+  }
+  for (const auto& surface : surfaces_) {
+    const auto revision = surface->getMountingCoordinator()->getBaseRevision();
     findNodes(*revision.rootShadowNode, {tag}, [](const auto& link) {
       host::press(*link.getEventEmitter());
     });

@@ -16,7 +16,11 @@ use std::{
 };
 
 use test_compositor::App;
+#[cfg(debug_assertions)]
+use test_compositor::{Key, Picture};
 
+#[cfg(debug_assertions)]
+use crate::assert_picture;
 use crate::output;
 
 #[cfg(debug_assertions)]
@@ -28,26 +32,37 @@ const RED: [u8; 3] = [255, 0, 0];
 #[cfg(debug_assertions)]
 const YELLOW: [u8; 3] = [255, 255, 0];
 
+/// Whether an error covers the window, which has a bar of this color at the top.
+#[cfg(debug_assertions)]
+fn shows_error(picture: &Picture) -> bool {
+    picture.pixel(150, 3) == FATAL
+}
+#[cfg(debug_assertions)]
+const FATAL: [u8; 3] = [243, 83, 105];
+
 /// Opens it with a file for what it prints.
 fn open(printed: &Path) -> App {
     open_other(
         "crates/window-tests/app/development.js",
         "Development",
         printed,
+        (300, 100),
     )
 }
 
-fn open_other(entry: &str, name: &str, printed: &Path) -> App {
+fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32, i32)) -> App {
     let printed = File::create(printed).unwrap();
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/fonts.conf");
     let mut command = Command::new("node");
     command
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args(["js/start.js", entry])
         .arg(env!("CARGO_BIN_EXE_window-tests"))
         .args(["no-bundle.js", name])
+        .env("FONTCONFIG_FILE", fonts)
         .stdout(printed.try_clone().unwrap())
         .stderr(printed);
-    App::launch(command, 300, 100, 1.0)
+    App::launch(command, width, height, 1.0)
 }
 
 #[test]
@@ -69,13 +84,16 @@ fn reloads_in_the_same_window() {
 #[test]
 #[cfg(debug_assertions)]
 fn says_where_errors_are() {
+    let _turn = take_turn();
     let printed = output("error.log");
     let mut app = open(&printed);
     app.wait_for(|picture| picture.pixel(150, 50) == BLUE);
     app.click(150, 50);
-    app.wait_for(|picture| picture.pixel(150, 50) == GREEN);
-    app.click(150, 50);
-    app.wait_for(|picture| picture.is_blank());
+    app.wait_for(shows_error);
+    app.press_key(&[], Key::Escape);
+    app.wait_for(|picture| picture.pixel(150, 3) == GREEN);
+    app.click(150, 3);
+    app.wait_for(shows_error);
     app.close();
 
     let printed = fs::read_to_string(printed).unwrap();
@@ -107,9 +125,60 @@ fn says_where_errors_are() {
     assert_eq!(count("warning: "), 0, "{printed}");
 }
 
+#[test]
+#[cfg(debug_assertions)]
+fn shows_errors_in_the_window() {
+    let _turn = take_turn();
+    const BAR: [u8; 3] = [51, 51, 51];
+    let mut app = open_other(
+        "crates/window-tests/app/errors.js",
+        "Errors",
+        &output("window-errors.log"),
+        (800, 600),
+    );
+    app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    // Its images come from Metro, a moment later.
+    let is_light = |picture: &Picture, x, y| picture.pixel(x, y)[1] > 200;
+    app.click(50, 50);
+    app.wait_for(|picture| is_light(picture, 678, 552));
+    app.click(300, 50);
+    let picture =
+        app.wait_for(|picture| is_light(picture, 678, 498) && is_light(picture, 678, 552));
+    assert_picture("ErrorBars", &picture);
+
+    app.click(500, 50);
+    let picture = app.wait_for(|picture| {
+        shows_error(picture)
+            && picture.pixel(15, 300) == BAR
+            && is_light(picture, 23, 24)
+            && is_light(picture, 777, 24)
+    });
+    assert_picture("ErrorScreen", &picture);
+    // What's behind it can't be clicked.
+    app.click(700, 50);
+    app.press_key(&[], Key::Escape);
+    let picture = app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    assert_eq!(picture.pixel(400, 552), BAR);
+
+    // It also shows when there's no app left. "Dismiss" is on the left.
+    app.click(700, 50);
+    app.wait_for(shows_error);
+    app.click(130, 575);
+    app.wait_for(shows_error);
+    app.press_key(&[], Key::Escape);
+    app.wait_for(Picture::is_blank);
+}
+
+/// Waits for the tests that edit files or show errors. Every running Metro sees the
+/// edits, which clear the errors in its app.
+#[cfg(debug_assertions)]
+fn take_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A copy of an app, for as long as a test edits it. It has to be where Metro looks
-/// for files, which `target` isn't. There's one at a time, because every running Metro
-/// sees the edits.
+/// for files, which `target` isn't.
 #[cfg(debug_assertions)]
 struct Copy {
     folder: PathBuf,
@@ -119,8 +188,7 @@ struct Copy {
 #[cfg(debug_assertions)]
 impl Copy {
     fn new() -> Self {
-        static TURN: Mutex<()> = Mutex::new(());
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = take_turn();
         let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("app");
         let folder = app.join("edited");
         fs::create_dir_all(&folder).unwrap();
@@ -138,6 +206,7 @@ impl Copy {
             "crates/window-tests/app/edited/index.js",
             "Refresh",
             printed,
+            (300, 100),
         )
     }
 
@@ -145,7 +214,10 @@ impl Copy {
         let path = self.folder.join(file);
         let source = fs::read_to_string(&path).unwrap();
         assert_eq!(source.matches(old).count(), 1);
-        fs::write(path, source.replace(old, new)).unwrap();
+        // In one go, or Metro may see two changes.
+        let edited = output("edited.js");
+        fs::write(&edited, source.replace(old, new)).unwrap();
+        fs::rename(edited, path).unwrap();
     }
 }
 
@@ -184,6 +256,7 @@ fn follows_edits() {
     // It also does while a file has a mistake.
     copy.edit("Colors.js", "return (", "return ((");
     wait_until_printed(&printed, "SyntaxError");
+    app.wait_for(shows_error);
     copy.edit("Colors.js", "return ((", "// A new line.\n  return (");
     copy.edit("Colors.js", "'#ffff00'", "'#0000ff'");
     let picture = app.wait_for(|picture| picture.pixel(150, 50) == BLUE);
@@ -194,11 +267,19 @@ fn follows_edits() {
     copy.edit("Colors.js", "'#0000ff', last", "'#ffff00', last");
     app.wait_for(|picture| picture.pixel(150, 50) == YELLOW);
     app.click(50, 50);
-    app.wait_for(|picture| picture.pixel(250, 50) == RED);
+    app.wait_for(shows_error);
+    app.press_key(&[], Key::Escape);
+    app.wait_for(|picture| picture.pixel(250, 3) == RED);
     wait_until_printed(
         &printed,
         "at fail (crates/window-tests/app/edited/Colors.js:7:",
     );
+
+    // An app that broke is back once it's fixed.
+    copy.edit("Colors.js", "return (", "missing();\n  return (");
+    app.wait_for(shows_error);
+    copy.edit("Colors.js", "missing();\n", "");
+    app.wait_for(|picture| picture.pixel(150, 50) == YELLOW);
 
     // React can't update this file, so the app starts again.
     copy.edit("index.js", "#ff0000", "#00ff00");

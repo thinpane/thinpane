@@ -49,6 +49,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   static bool hasComponent(const std::string& name);
 
   void start(const std::string& app, const WindowMetrics& metrics);
+  // Starts what shows errors, in front of the app. It outlives an app that breaks.
+  void startErrors(const WindowMetrics& metrics);
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
@@ -83,7 +85,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // Null before the app has any views.
   facebook::react::SharedTouchEventEmitter outermostEmitter() const;
 
-  void takeMutations(Transaction& transaction);
+  void startSurface(
+      const std::string& name, facebook::react::SurfaceId id, const WindowMetrics& metrics);
+  void takeMutations(
+      Transaction& transaction, const facebook::react::SurfaceHandler& surface);
   // Tells the main thread to do something with the next transaction.
   void addCommand(std::function<void(Transaction&)> command);
   void mount(const facebook::react::ShadowView& view);
@@ -137,7 +142,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   std::shared_ptr<Choreographer> choreographer_;
   std::shared_ptr<AnimatedCommits> animatedCommits_;
   facebook::react::Scheduler scheduler_;
-  std::unique_ptr<facebook::react::SurfaceHandler> surface_;
+  // The app's, and the one for errors once there were any.
+  std::vector<std::unique_ptr<facebook::react::SurfaceHandler>> surfaces_;
 
   // The mounted views, as last drawn.
   std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> views_;

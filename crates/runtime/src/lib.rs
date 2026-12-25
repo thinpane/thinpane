@@ -39,7 +39,7 @@ pub use ffi::{
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
-pub use transaction::{MountOperation, ROOT_TAG};
+pub use transaction::{ERRORS_ROOT_TAG, MountOperation, ROOT_TAG};
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread.
 pub struct Runtime {
@@ -96,6 +96,11 @@ impl Runtime {
     /// script has run.
     pub fn start_app(&self, name: &str) {
         self.instance.start_app(name);
+    }
+
+    /// Starts what shows errors in front of the app, unless it has already.
+    pub fn start_errors(&self) {
+        self.instance.start_errors();
     }
 
     /// Updates the app when its files change, as long as it runs. The script has to be

@@ -20,7 +20,8 @@ use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{
-    Accessibility, Cursor, MountOperation, Offset, PointerEvents, ROOT_TAG, TextLink, ViewData,
+    Accessibility, Cursor, ERRORS_ROOT_TAG, MountOperation, Offset, PointerEvents, ROOT_TAG,
+    TextLink, ViewData,
 };
 use text::TextLayout;
 
@@ -127,7 +128,7 @@ pub struct Target {
 impl ViewTree {
     pub fn new() -> Self {
         Self {
-            views: HashMap::from([(ROOT_TAG, View::default())]),
+            views: HashMap::from([ROOT_TAG, ERRORS_ROOT_TAG].map(|tag| (tag, View::default()))),
             scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
             glides: BTreeMap::new(),

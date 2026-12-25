@@ -47,6 +47,8 @@ pub enum Wake {
     },
     /// The app should start again, with what its script is now.
     Reload,
+    /// There's an error to show in the window.
+    Errors,
     Window(WindowRequest),
     /// Metro made the script.
     Script(Vec<u8>),
@@ -146,6 +148,10 @@ impl Delegate for HostDelegate {
 
     fn reload_requested(&self) {
         let _ = self.proxy.send_event(Wake::Reload);
+    }
+
+    fn errors_requested(&self) {
+        let _ = self.proxy.send_event(Wake::Errors);
     }
 
     fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String> {

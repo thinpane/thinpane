@@ -77,6 +77,8 @@ impl Delegate for Recorder {
 
     fn reload_requested(&self) {}
 
+    fn errors_requested(&self) {}
+
     fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
         unreachable!("no app here asks for one");
     }

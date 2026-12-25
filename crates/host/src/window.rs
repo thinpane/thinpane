@@ -646,6 +646,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 });
             }
             (_, None) => {}
+            (Wake::Errors, Some(open)) => open.runtime.start_errors(),
             (Wake::Frame, Some(open)) => {
                 if open.frames.request(Instant::now()) {
                     open.window.request_redraw();
