@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react';
-import {AppRegistry, Pressable, ScrollView, View} from 'react-native';
+import {AppRegistry, FlatList, Pressable, ScrollView, TextInput, View} from 'react-native';
 
 import {RAINBOW, styles} from './styles';
 
@@ -57,5 +57,47 @@ function History() {
   );
 }
 
+// Rows that go white when they're pressed, and next to them views whose scrollbars stay: a
+// list that's upside down, and one that scrolls both ways and is dark. Pressing that shows
+// the scrollbar of the first for a moment. The last is a field.
+function Scrollbars() {
+  const scrollView = useRef(null);
+  const [pressed, setPressed] = useState(null);
+  const row = (color, onPress) => (
+    <Pressable key={color} onPress={onPress} style={{height: 60, backgroundColor: color}} />
+  );
+  return (
+    <View style={[styles.window, {gap: 20, padding: 20}]}>
+      <ScrollView ref={scrollView} style={{width: 90}}>
+        {RAINBOW.map(color => row(color === pressed ? '#ffffff' : color, () => setPressed(color)))}
+      </ScrollView>
+      <FlatList
+        data={RAINBOW}
+        inverted
+        keyExtractor={String}
+        persistentScrollbar
+        renderItem={({item}) => row(item)}
+        style={{width: 90}}
+      />
+      <ScrollView
+        contentContainerStyle={{width: 300, height: 400}}
+        indicatorStyle="white"
+        persistentScrollbar
+        style={{width: 90, backgroundColor: '#303030'}}>
+        <Pressable
+          onPress={() => scrollView.current.flashScrollIndicators()}
+          style={{width: 300, height: 400}}
+        />
+      </ScrollView>
+      <TextInput
+        defaultValue={Array.from({length: 30}, (_, line) => `Line ${line}`).join('\n')}
+        multiline
+        style={{width: 90, height: 200, color: '#000000', backgroundColor: '#eeeeee'}}
+      />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);

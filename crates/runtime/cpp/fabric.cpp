@@ -439,6 +439,8 @@ void Fabric::schedulerDidDispatchCommand(
     };
   } else if (name == "scrollToEnd") {
     command = [tag = view.tag](Transaction& transaction) { transaction.scroll_to_end(tag); };
+  } else if (name == "flashScrollIndicators") {
+    command = [tag = view.tag](Transaction& transaction) { transaction.flash_scrollbars(tag); };
   } else {
     return;
   }

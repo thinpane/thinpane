@@ -3,9 +3,7 @@
 use kurbo::{Affine, Vec2};
 
 use super::{ViewTree, linear, placement, size};
-
-/// How much of what was shown still is after scrolling by a page.
-const PAGE_OVERLAP: f64 = 0.1;
+use crate::scrollbars::PAGE_OVERLAP;
 
 /// What a key does, in the window's directions even if a view is turned around, like
 /// inverted lists are.
@@ -34,6 +32,7 @@ impl ViewTree {
             if let Some(delta) = self.key_delta(tag, scroll) {
                 is_inside = true;
                 if self.scroll_to(tag, self.views[&tag].scroll + delta) {
+                    self.bars.show(tag);
                     return true;
                 }
             }
@@ -43,7 +42,10 @@ impl ViewTree {
             return false;
         }
         self.first_scrolling(self.front(), scroll)
-            .is_some_and(|(tag, delta)| self.scroll_to(tag, self.views[&tag].scroll + delta))
+            .is_some_and(|(tag, delta)| {
+                self.bars.show(tag);
+                self.scroll_to(tag, self.views[&tag].scroll + delta)
+            })
     }
 
     /// How far a view should scroll in its own coordinates, or none if it doesn't in

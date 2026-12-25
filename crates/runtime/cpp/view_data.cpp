@@ -328,6 +328,10 @@ Scrolling toScrolling(const react::ShadowView& view) {
   const auto& props = scrollViewProps(view);
   scrolling.horizontal = props.horizontal;
   scrolling.enabled = props.scrollEnabled;
+  scrolling.has_horizontal_bar = props.showsHorizontalScrollIndicator;
+  scrolling.has_vertical_bar = props.showsVerticalScrollIndicator;
+  scrolling.keeps_bars = props.persistentScrollbar;
+  scrolling.has_white_bars = props.indicatorStyle == react::ScrollViewIndicatorStyle::White;
   if (const auto& position = props.maintainVisibleContentPosition) {
     scrolling.keeps_from = position->minIndexForVisible;
     scrolling.follows_within = position->autoscrollToTopThreshold.value_or(-1);

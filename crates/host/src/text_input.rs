@@ -485,14 +485,21 @@ impl TextField {
         }
     }
 
+    /// How far its text moved up and to the left.
+    pub fn scroll(&self) -> Vec2 {
+        self.scroll
+    }
+
+    /// How far that can be.
+    pub fn scroll_range(&self) -> Vec2 {
+        (self.content() - self.area()).max(Size::ZERO).to_vec2()
+    }
+
     /// Returns what's left of the distance.
     pub fn scroll_by(&mut self, delta: Vec2) -> Vec2 {
         let wanted = self.scroll + delta;
-        let range = (self.content() - self.area()).max(Size::ZERO);
-        let to = Vec2::new(
-            wanted.x.clamp(0.0, range.width),
-            wanted.y.clamp(0.0, range.height),
-        );
+        let range = self.scroll_range();
+        let to = Vec2::new(wanted.x.clamp(0.0, range.x), wanted.y.clamp(0.0, range.y));
         if mem::replace(&mut self.scroll, to) != to {
             self.report(TextInputEventKind::Scroll);
         }

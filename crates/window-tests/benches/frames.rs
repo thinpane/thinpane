@@ -47,7 +47,8 @@ mod linux {
 
         let mut window = open("Chat", (1000, 800));
         window.move_mouse(100, 100);
-        window.measure_cpu(Duration::from_secs(1), 60, |_| {});
+        // Until the scrollbar is gone.
+        window.measure_cpu(Duration::from_secs(2), 60, |_| {});
         let idle = window.measure_cpu(Duration::from_secs(2), 60, |_| {});
         let mut steps = 0;
         // As often as fast mice do.

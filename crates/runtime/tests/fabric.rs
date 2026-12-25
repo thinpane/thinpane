@@ -179,6 +179,7 @@ impl Tree {
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
             MountOperation::ScrollTo { .. }
             | MountOperation::ScrollToEnd { .. }
+            | MountOperation::FlashScrollbars { .. }
             | MountOperation::Focus { .. }
             | MountOperation::Blur { .. }
             | MountOperation::PointTo { .. }
@@ -1038,6 +1039,8 @@ fn scrolls() {
     // Between borders of 5.
     assert_eq!(scrolling.range, Offset { x: 0.0, y: 210.0 });
     assert!(scrolling.enabled);
+    assert!(scrolling.has_vertical_bar && !scrolling.has_horizontal_bar);
+    assert!(scrolling.keeps_bars && scrolling.has_white_bars);
     let start = Offset { x: 0.0, y: 20.0 };
     assert!(
         matches!(app.tree.commands[..], [MountOperation::ScrollTo { tag: t, offset }]
@@ -1052,7 +1055,7 @@ fn scrolls() {
     app.runtime.dragged(tag, DragPhase::Start, offset);
     app.runtime.dragged(tag, DragPhase::End, offset);
     app.log_until("let go at 50");
-    app.update_until(|tree| tree.commands.len() == 3);
+    app.update_until(|tree| tree.commands.len() == 4);
     assert!(matches!(
         app.tree.commands[1..],
         [
@@ -1060,7 +1063,8 @@ fn scrolls() {
                 offset: Offset { x: 0.0, y: 30.0 },
                 ..
             },
-            MountOperation::ScrollToEnd { .. }
+            MountOperation::ScrollToEnd { .. },
+            MountOperation::FlashScrollbars { .. }
         ]
     ));
 }

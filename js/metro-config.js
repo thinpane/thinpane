@@ -24,6 +24,10 @@ const overrides = {
     OVERRIDES,
     'ActivityIndicator.js',
   ),
+  'Libraries/Components/ScrollView/ScrollViewNativeComponent.js': path.join(
+    OVERRIDES,
+    'ScrollViewNativeComponent.js',
+  ),
   'Libraries/Components/Switch/Switch.js': path.join(OVERRIDES, 'Switch.js'),
   // The one that says it only works on Android.
   'Libraries/Components/ToastAndroid/ToastAndroid.android.js':

@@ -1,6 +1,8 @@
 //! Checks how views scroll.
 
-use test_compositor::Key;
+use std::time::Duration;
+
+use test_compositor::{Key, Picture};
 
 use crate::{assert_picture, open};
 
@@ -88,4 +90,79 @@ fn scrolls_with_keys() {
     app.press_key(&[], Key::PageDown);
     app.press_key(&[], Key::PageDown);
     app.wait_for(|picture| picture.pixel(400, 100) == GRAY);
+}
+
+/// Whether there's a scrollbar in the rows of `Scrollbars` at a height.
+fn has_bar(picture: &Picture, y: u32) -> bool {
+    picture.pixel(105, y) != picture.pixel(50, y)
+}
+
+#[test]
+fn shows_scrollbars_while_they_are_used() {
+    let mut app = open("Scrollbars", 460, 240);
+    let before = app.wait_for(|picture| picture.pixel(50, 40) == RED);
+    assert!(!has_bar(&before, 40));
+    app.move_mouse(50, 100);
+    app.wait_for(|picture| has_bar(picture, 40));
+    // They look like nothing was there once they're gone.
+    app.wait_for(|picture| picture.difference(&before, 0).is_none());
+
+    app.turn_wheel(1);
+    app.wait_for(|picture| has_bar(picture, 70));
+    app.wait_for(|picture| !has_bar(picture, 70));
+    app.click(280, 100);
+    app.wait_for(|picture| has_bar(picture, 70));
+
+    app.move_mouse(420, 100);
+    let picture = app.wait_for(|picture| picture.pixel(435, 40) != picture.pixel(435, 200));
+    assert_picture("Scrollbars", &picture);
+}
+
+#[test]
+fn drags_scrollbars() {
+    let mut app = open("Scrollbars", 460, 240);
+    app.wait_for(|picture| picture.pixel(50, 40) == RED);
+    app.move_mouse(50, 100);
+    app.wait_for(|picture| has_bar(picture, 40));
+    app.move_mouse(105, 60);
+    // It gets wider, with a stripe behind it.
+    app.wait_for(|picture| has_bar(picture, 200));
+    let measured = app.measure(Duration::from_millis(1500), 60, |_| {});
+    assert_eq!(measured.frames, 0);
+    app.press();
+    app.move_mouse(105, 80);
+    // By twice as far, and then to the end, also far away from it.
+    let picture = app.wait_for(|picture| picture.pixel(50, 40) != RED || !has_bar(picture, 30));
+    assert_picture("DraggedScrollbar", &picture);
+    app.move_mouse(300, 235);
+    app.wait_for(|picture| picture.pixel(50, 200) == PURPLE);
+    app.release();
+
+    // A press next to it scrolls by a page, and none is for the rows.
+    app.move_mouse(105, 30);
+    app.wait_for(|picture| has_bar(picture, 30));
+    app.click(105, 30);
+    let picture = app.wait_for(|picture| picture.pixel(50, 200) != PURPLE);
+    assert_ne!(picture.pixel(50, 40), RED);
+    app.click(105, 30);
+    app.wait_for(|picture| picture.pixel(50, 40) == RED);
+    app.click(50, 40);
+    app.wait_for(|picture| picture.pixel(50, 40) == WHITE);
+
+    // The other way around, and in a field.
+    app.move_mouse(215, 180);
+    app.press();
+    app.move_mouse(215, 30);
+    app.wait_for(|picture| picture.pixel(160, 40) == PURPLE);
+    app.release();
+    app.move_mouse(420, 50);
+    let before = app.wait_for(|picture| picture.pixel(435, 40) != picture.pixel(435, 200));
+    app.move_mouse(434, 40);
+    app.press();
+    app.move_mouse(434, 200);
+    app.release();
+    let has_moved = |picture: &Picture| {
+        (330..400).any(|x| (25..215).any(|y| picture.pixel(x, y) != before.pixel(x, y)))
+    };
+    app.wait_for(has_moved);
 }

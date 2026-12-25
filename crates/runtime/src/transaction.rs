@@ -91,6 +91,10 @@ pub enum MountOperation {
     ScrollToEnd {
         tag: i32,
     },
+    /// Shows a view's scrollbars for a moment.
+    FlashScrollbars {
+        tag: i32,
+    },
     /// Gives a view the focus.
     Focus {
         tag: i32,
@@ -161,6 +165,11 @@ impl Transaction {
 
     pub fn scroll_to_end(&mut self, tag: i32) {
         self.operations.push(MountOperation::ScrollToEnd { tag });
+    }
+
+    pub fn flash_scrollbars(&mut self, tag: i32) {
+        self.operations
+            .push(MountOperation::FlashScrollbars { tag });
     }
 
     pub fn focus(&mut self, tag: i32) {

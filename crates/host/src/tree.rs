@@ -9,6 +9,7 @@ mod accessibility;
 mod focus;
 mod key_scrolling;
 mod modals;
+mod scrollbars;
 mod selection;
 mod text_input;
 mod text_runs;
@@ -25,6 +26,7 @@ use crate::{
     boxes, filter,
     image::{ImageEvent, ImageView},
     image_loader::ImageLoader,
+    scrollbars::Scrollbars,
     text_input::TextField,
 };
 
@@ -51,6 +53,7 @@ pub struct ViewTree {
     selection: Option<Selection>,
     /// From back to front.
     modals: Vec<Modal>,
+    pub bars: Scrollbars,
     /// Whether the user doesn't want things to move.
     pub reduces_motion: bool,
     /// Whether the text cursor is seen, which blinks.
@@ -122,6 +125,7 @@ impl ViewTree {
             fields: BTreeSet::new(),
             selection: None,
             modals: Vec::new(),
+            bars: Scrollbars::new(),
             reduces_motion: false,
             shows_cursor: false,
         }
@@ -300,6 +304,7 @@ impl ViewTree {
                     self.scroll_to(tag, end);
                 }
             }
+            MountOperation::FlashScrollbars { tag } => self.bars.show(tag),
             MountOperation::Focus { tag } => self.focus(tag),
             MountOperation::Blur { tag } => self.blur(tag),
             MountOperation::PointTo { tag } => self.point_to(tag),
@@ -314,6 +319,7 @@ impl ViewTree {
         self.scrollable.remove(&tag);
         self.loading.remove(&tag);
         self.fields.remove(&tag);
+        self.bars.remove(tag);
     }
 
     fn update(&mut self, tag: i32, data: ViewData) {
@@ -365,6 +371,7 @@ impl ViewTree {
                 let wanted = (from_window * delta.to_point()).to_vec2();
                 let left = field.scroll_by(wanted);
                 if left != wanted {
+                    self.bars.show(tag);
                     moved = moved.or(Some(tag));
                     delta = (from_window.inverse() * left.to_point()).to_vec2();
                 }
@@ -376,6 +383,7 @@ impl ViewTree {
             if data.scrolling.enabled {
                 let wanted = view.scroll + (from_window * delta.to_point()).to_vec2();
                 if self.scroll_to(tag, wanted) {
+                    self.bars.show(tag);
                     moved = moved.or(Some(tag));
                     let left = wanted - self.views[&tag].scroll;
                     delta = (from_window.inverse() * left.to_point()).to_vec2();
@@ -598,6 +606,7 @@ impl ViewTree {
                 field.draw(scene, transform, inside.rect, self.shows_cursor);
             }
             self.draw_children(view, scene, visible, transform);
+            self.draw_scrollbars(tag, scene, transform);
             if clips {
                 scene.pop_layer();
             }
@@ -697,6 +706,15 @@ impl ViewTree {
         }
         let from_window = placement.inverse() * from_window;
         let local = from_window * point;
+        // They're in front of what scrolls.
+        if self.is_on_scrollbar(tag, local) {
+            let cursor = Cursor::Default;
+            return Some(Target {
+                tag,
+                from_window,
+                cursor,
+            });
+        }
         let is_selectable = view.text.as_ref().is_some_and(|text| text.selectable);
         let cursor = match data.cursor {
             Cursor::Auto if is_selectable && cursor == Cursor::Auto => Cursor::Text,
@@ -759,6 +777,7 @@ fn is_command(operation: &MountOperation) -> bool {
         operation,
         MountOperation::ScrollTo { .. }
             | MountOperation::ScrollToEnd { .. }
+            | MountOperation::FlashScrollbars { .. }
             | MountOperation::Focus { .. }
             | MountOperation::Blur { .. }
             | MountOperation::PointTo { .. }
@@ -879,6 +898,10 @@ mod tests {
                 enabled: true,
                 keeps_from: -1,
                 follows_within: -1.0,
+                has_horizontal_bar: true,
+                has_vertical_bar: true,
+                keeps_bars: false,
+                has_white_bars: false,
             },
         }
     }

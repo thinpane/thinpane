@@ -216,6 +216,12 @@ pub mod ffi {
         keeps_from: i32,
         /// How close to the start it follows new items there instead.
         follows_within: f32,
+        has_horizontal_bar: bool,
+        has_vertical_bar: bool,
+        /// Whether they show all the time.
+        keeps_bars: bool,
+        /// They're black otherwise.
+        has_white_bars: bool,
     }
 
     /// Changes what a view looks like, as the CSS filter of the same name.
@@ -974,6 +980,7 @@ pub mod ffi {
         fn update(self: &mut Transaction, tag: i32, view: ViewData);
         fn scroll_to(self: &mut Transaction, tag: i32, offset: Offset);
         fn scroll_to_end(self: &mut Transaction, tag: i32);
+        fn flash_scrollbars(self: &mut Transaction, tag: i32);
         fn focus(self: &mut Transaction, tag: i32);
         fn blur(self: &mut Transaction, tag: i32);
         fn point_to(self: &mut Transaction, tag: i32);

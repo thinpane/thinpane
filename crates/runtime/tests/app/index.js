@@ -365,6 +365,9 @@ function Scrolling() {
     <ScrollView
       ref={scrollView}
       contentOffset={{x: 0, y: 20}}
+      indicatorStyle="white"
+      persistentScrollbar
+      showsHorizontalScrollIndicator={false}
       onScroll={({nativeEvent: {contentOffset, contentSize, layoutMeasurement}}) =>
         console.log(`scrolled ${contentOffset.y}, ${layoutMeasurement.height}/${contentSize.height}`)
       }
@@ -372,6 +375,7 @@ function Scrolling() {
       onScrollEndDrag={event => {
         console.log(`let go at ${event.nativeEvent.contentOffset.y}`);
         scrollView.current.scrollToEnd();
+        scrollView.current.flashScrollIndicators();
       }}
       style={styles.scrolling}>
       <View ref={content} style={{height: 300}} />

@@ -127,7 +127,8 @@ fn draws_nothing_for_what_is_out_of_view() {
     assert!(measured.frames > 20);
     app.turn_wheel(-20);
     app.wait_for(|picture| picture.pixel(30, 50) == GREEN);
-    app.measure(Duration::from_millis(800), 60, |_| {});
+    // The scrollbar has to go too.
+    app.measure(Duration::from_millis(2000), 60, |_| {});
     let measured = app.measure(Duration::from_millis(500), 60, |_| {});
     assert_eq!(measured.frames, 0);
 }

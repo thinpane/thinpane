@@ -324,7 +324,8 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
-        let is_moving = self.tree.move_modals(Instant::now());
+        let now = Instant::now();
+        let is_moving = self.tree.move_modals(now);
         // The app may have taken the focus from its field, or removed the text.
         let text = self.tree.menu().map(|(text, _)| text);
         if self
@@ -342,11 +343,14 @@ impl OpenWindow {
             self.input_method.set_area(&self.window, area);
         }
         let cursor = self.tree.cursor().filter(|_| self.is_focused);
-        self.tree.shows_cursor = self.blink.update(cursor, Instant::now());
-        if self.menu.is_none() {
+        self.tree.shows_cursor = self.blink.update(cursor, now);
+        if self.menu.is_none() && !self.tree.is_dragging_scrollbar() {
             self.pointer.follow_views(&self.tree, &self.runtime);
             self.pointer.update_cursor(&self.window);
+            self.tree
+                .hover_scrollbar(self.pointer.target(), self.pointer.position());
         }
+        let is_moving = self.tree.bars.update(now, !self.tree.reduces_motion) || is_moving;
         let scale = self.window.scale_factor();
         for (tag, event) in self.tree.load_images(&mut self.images, scale) {
             self.report_image(tag, &event);
@@ -442,6 +446,38 @@ impl OpenWindow {
             self.report_scrolling();
             self.report_drag(tag, DragPhase::End);
         }
+    }
+
+    fn move_mouse(&mut self, position: Point) {
+        self.pointer.move_to(position, &self.tree, &self.runtime);
+        self.pointer.update_cursor(&self.window);
+        self.touch_scrollbars();
+    }
+
+    /// Has to be called when the mouse moved.
+    fn touch_scrollbars(&mut self) {
+        let target = self.pointer.target();
+        let is_new = self.tree.touch_scrollbars(target, Instant::now());
+        if self.tree.hover_scrollbar(target, self.pointer.position()) || is_new {
+            self.window.request_redraw();
+        }
+    }
+
+    /// Returns whether the mouse button is for a scrollbar.
+    fn press_on_scrollbar(&mut self, button: MouseButton) -> bool {
+        // The others wait until it's let go.
+        if self.tree.is_dragging_scrollbar() {
+            return true;
+        }
+        let is_pressed = button == MouseButton::Left
+            && self
+                .pointer
+                .position()
+                .is_some_and(|position| self.tree.press_scrollbar(position));
+        if is_pressed {
+            self.window.request_redraw();
+        }
+        is_pressed
     }
 
     fn report_drag(&self, tag: i32, phase: DragPhase) {
@@ -626,8 +662,11 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     }
                     return;
                 }
-                open.pointer.move_to(position, &open.tree, &open.runtime);
-                open.pointer.update_cursor(&open.window);
+                if open.tree.drag_scrollbar(position) {
+                    open.window.request_redraw();
+                    return;
+                }
+                open.move_mouse(position);
                 open.drag_text();
             }
             WindowEvent::CursorLeft { .. } => {
@@ -637,6 +676,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.window.request_redraw();
                 }
                 open.pointer.leave(&open.tree, &open.runtime);
+                open.touch_scrollbars();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
@@ -652,7 +692,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 open.report_scrolling();
                 match state {
                     ElementState::Pressed => {
-                        if open.press_on_menu(button) {
+                        if open.press_on_menu(button) || open.press_on_scrollbar(button) {
                             return;
                         }
                         open.pointer.press(button, &open.tree, &open.runtime);
@@ -673,6 +713,12 @@ impl ApplicationHandler<Wake> for Host<'_> {
                         }
                     }
                     ElementState::Released => {
+                        if button == MouseButton::Left
+                            && let Some(position) = open.tree.release_scrollbar()
+                        {
+                            open.move_mouse(position);
+                            return;
+                        }
                         if button == MouseButton::Left
                             && let Some(pressed) = open.pointer.pressed()
                             && (open.tree.focused_field() == Some(pressed.tag)
@@ -701,6 +747,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {
                     open.close_menu();
+                    open.tree.release_scrollbar();
                     // The release may never come.
                     open.pointer.cancel(&open.tree, &open.runtime);
                     open.shortcut_keys.clear();
@@ -722,9 +769,19 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(open) = &mut self.open
+            && open.tree.bars.take_due(Instant::now())
+        {
+            open.window.request_redraw();
+        }
         let next = self.open.as_ref().and_then(|open| {
             let blink = open.blink.next(Instant::now());
-            blink.into_iter().chain(open.frames.next()).min()
+            let bars = open.tree.bars.next();
+            blink
+                .into_iter()
+                .chain(open.frames.next())
+                .chain(bars)
+                .min()
         });
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }

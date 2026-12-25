@@ -34,8 +34,8 @@ pub struct Pointer {
     clicks: u32,
     /// Whether the main button selects text, and presses nothing.
     selects_text: bool,
-    /// What the view under it wants it to look like.
-    cursor: Option<Cursor>,
+    /// What's under it.
+    target: Option<Target>,
     /// What it looks like.
     shown_cursor: Option<Cursor>,
 }
@@ -58,7 +58,7 @@ impl Pointer {
 
     /// Makes it look like the view under it wants.
     pub fn update_cursor(&mut self, window: &Window) {
-        let cursor = self.cursor.unwrap_or(Cursor::Default);
+        let cursor = self.target.map_or(Cursor::Default, |target| target.cursor);
         if self.shown_cursor.replace(cursor) != Some(cursor) {
             if let Some(icon) = icon(cursor) {
                 window.set_cursor(icon);
@@ -69,8 +69,13 @@ impl Pointer {
 
     /// Makes it look as usual, whatever is under it.
     pub fn reset_cursor(&mut self, window: &Window) {
-        self.cursor = None;
+        self.target = None;
         self.update_cursor(window);
+    }
+
+    /// What was under it when that was looked up last.
+    pub fn target(&self) -> Option<Target> {
+        self.target
     }
 
     /// The view the main button is held on.
@@ -107,14 +112,14 @@ impl Pointer {
     pub fn move_to(&mut self, position: Point, tree: &ViewTree, runtime: &Runtime) {
         self.position = position;
         self.is_inside = true;
-        let target = self.target(tree);
+        let target = self.find_target(tree);
         self.report_move(target, -1, runtime);
         self.touch(TouchPhase::Move, runtime);
     }
 
     /// Notices when the view under it is another, because views have moved.
     pub fn follow_views(&mut self, tree: &ViewTree, runtime: &Runtime) {
-        let target = self.target(tree);
+        let target = self.find_target(tree);
         if target.map(|target| target.tag) != self.hovered {
             self.report_move(target, -1, runtime);
         }
@@ -131,7 +136,7 @@ impl Pointer {
         };
         let is_first = self.buttons == 0;
         self.buttons |= bit;
-        let target = self.target(tree);
+        let target = self.find_target(tree);
         if is_first {
             self.report(MouseAction::Down, target, button, runtime);
         } else {
@@ -157,7 +162,7 @@ impl Pointer {
             return;
         };
         self.buttons &= !bit;
-        let target = self.target(tree);
+        let target = self.find_target(tree);
         if self.buttons == 0 {
             self.report(MouseAction::Up, target, button, runtime);
         } else {
@@ -179,7 +184,7 @@ impl Pointer {
     pub fn cancel(&mut self, tree: &ViewTree, runtime: &Runtime) {
         if self.buttons != 0 {
             self.buttons = 0;
-            let target = self.target(tree);
+            let target = self.find_target(tree);
             self.report(MouseAction::Cancel, target, -1, runtime);
             // This leaves all views too.
             self.hovered = None;
@@ -188,10 +193,9 @@ impl Pointer {
         self.pressed = None;
     }
 
-    fn target(&mut self, tree: &ViewTree) -> Option<Target> {
-        let target = self.position().and_then(|position| tree.hit_test(position));
-        self.cursor = target.map(|target| target.cursor);
-        target
+    fn find_target(&mut self, tree: &ViewTree) -> Option<Target> {
+        self.target = self.position().and_then(|position| tree.hit_test(position));
+        self.target
     }
 
     fn report_move(&mut self, target: Option<Target>, button: i32, runtime: &Runtime) {

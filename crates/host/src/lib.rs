@@ -19,6 +19,7 @@ mod input_method;
 mod keys;
 mod links;
 mod menu;
+mod scrollbars;
 mod shortcuts;
 mod text_input;
 mod text_size;
