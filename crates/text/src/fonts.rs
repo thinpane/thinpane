@@ -6,6 +6,14 @@ use parley::{
 };
 use peniko::Blob;
 
+/// For text that doesn't choose a font. On Windows, `sans-serif` is Arial instead of the
+/// system's own font.
+pub const DEFAULT: GenericFamily = if cfg!(windows) {
+    GenericFamily::SystemUi
+} else {
+    GenericFamily::SansSerif
+};
+
 /// A font that comes with an app.
 #[derive(Debug, Clone)]
 pub struct FontFile {

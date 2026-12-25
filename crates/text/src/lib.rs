@@ -15,8 +15,8 @@ use std::{borrow::Cow, fmt, num::NonZeroUsize};
 
 use kurbo::{Size, Vec2};
 use parley::{
-    AlignmentOptions, FontFamily, FontFamilyName, FontStyle, FontWeight, GenericFamily, InlineBox,
-    Language, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty, VerticalAlign,
+    AlignmentOptions, FontFamily, FontFamilyName, FontStyle, FontWeight, InlineBox, Language,
+    Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty, VerticalAlign,
 };
 use peniko::Color;
 
@@ -541,7 +541,7 @@ impl TextContext {
     ) -> Layout<Paint> {
         let has_emoji = fonts::may_have_emoji(text);
         if has_emoji {
-            self.fonts.prefer_color_emoji(GenericFamily::SansSerif);
+            self.fonts.prefer_color_emoji(fonts::DEFAULT);
         }
         let families: Vec<_> = pieces
             .iter()
@@ -552,7 +552,7 @@ impl TextContext {
                 {
                     self.fonts.prefer_color_emoji(generic);
                 }
-                let default = FontFamilyName::Generic(GenericFamily::SansSerif);
+                let default = FontFamilyName::Generic(fonts::DEFAULT);
                 family.into_iter().chain([default]).collect::<Vec<_>>()
             })
             .collect();
