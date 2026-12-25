@@ -24,5 +24,7 @@ test-bundle = { path = "../test-bundle" }
 tungstenite = "0.30"
 
 [build-dependencies]
+cc = "1.15"
 cmake = "0.1.58"
 cxx-build = "1.0.206"
+dunce = "1.0.5"

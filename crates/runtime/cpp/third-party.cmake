@@ -87,6 +87,15 @@ set(folly_sources
   synchronization/SanitizeThread.cpp
   system/AtFork.cpp
   system/ThreadId.cpp)
+if(WIN32)
+  # What Android's system has, for Windows.
+  list(APPEND folly_sources
+    net/detail/SocketFileDescriptorMap.cpp
+    portability/Fcntl.cpp
+    portability/Sockets.cpp
+    portability/SysMman.cpp
+    portability/Unistd.cpp)
+endif()
 list(TRANSFORM folly_sources PREPEND ${folly_SOURCE_DIR}/folly/)
 add_library(folly_runtime STATIC ${folly_sources})
 target_include_directories(folly_runtime SYSTEM PUBLIC ${folly_SOURCE_DIR})

@@ -17,6 +17,12 @@ include(third-party.cmake)
 include(hermes.cmake)
 
 add_compile_definitions(RN_BUILDING)
+if(WIN32)
+  # Windows' <cmath> only has constants like M_PI with this.
+  add_compile_definitions(_USE_MATH_DEFINES)
+  # We have no modules, and the commands that look for them are too long for Windows.
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+endif()
 
 # Some of React Native's CMake files use this without including it.
 include(${REACT_COMMON_DIR}/cmake-utils/internal/react-native-platform-selector.cmake)

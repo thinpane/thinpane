@@ -8,10 +8,17 @@ string(REPLACE "HERMES_VERSION_NAME=" "" hermes_version "${hermes_version}")
 set(JSI_DIR ${REACT_COMMON_DIR}/jsi)
 set(HERMES_ENABLE_TEST_SUITE OFF)
 
+# Boost has assembly for Clang on Windows, but doesn't select it by itself.
+if(WIN32)
+  set(BOOST_CONTEXT_BINARY_FORMAT pe_clang CACHE STRING "Boost.Context binary format")
+endif()
+
 FetchContent_Declare(hermes
   GIT_REPOSITORY https://github.com/facebook/hermes
   GIT_TAG hermes-v${hermes_version}
   GIT_SHALLOW ON
+  # Some of its paths are too long for Git's defaults on Windows.
+  GIT_CONFIG core.longpaths=true
   EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(hermes)
 

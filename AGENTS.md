@@ -37,8 +37,16 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
 
 ## Building
 
-Needs Rust, Node, pnpm, Clang, CMake, Ninja and, on Linux, the development
+Needs Rust, Node, pnpm, Python, Clang, CMake, Ninja and, on Linux, the development
 packages of ICU, libxkbcommon, Fontconfig and FreeType.
+
+On Windows, it needs Visual Studio's Build Tools with the Windows SDK, and LLVM's
+`bin` folder in the `PATH`. Smart App Control has to be off, as it blocks what Cargo
+builds, and long paths on. As an administrator:
+
+```powershell
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' LongPathsEnabled 1
+```
 
 ```sh
 pnpm install

@@ -8,37 +8,39 @@ fn main() {
         node_modules.exists(),
         "React Native is not installed. Run `pnpm install` first."
     );
-    let react_native = node_modules.join("react-native").canonicalize().unwrap();
-    let codegen = node_modules
-        .join("@react-native/codegen")
-        .canonicalize()
-        .unwrap();
+    let react_native = dunce::canonicalize(node_modules.join("react-native")).unwrap();
+    let codegen = dunce::canonicalize(node_modules.join("@react-native/codegen")).unwrap();
 
     for path in ["cpp", "src/bridge.rs", "../../pnpm-lock.yaml"] {
         println!("cargo:rerun-if-changed={path}");
     }
 
     let windows = env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows";
-    let (cc, cxx) = if windows {
-        ("clang-cl", "clang-cl")
-    } else {
-        ("clang", "clang++")
-    };
 
     // Also writes the bridge's generated header, which the CMake build includes.
-    cxx_build::bridge("src/bridge.rs")
-        .compiler(cxx)
-        .include("cpp")
-        .std("c++20")
-        .compile("runtime-bridge");
+    let mut bridge = cxx_build::bridge("src/bridge.rs");
+    bridge.compiler("clang++").include("cpp").std("c++20");
+    if windows {
+        // Clang links the static C runtime by default, and Rust the shared one.
+        bridge.flag("-fms-runtime-lib=dll");
+    }
+    bridge.compile("runtime-bridge");
 
     // Rust always links the release C runtime on Windows, and debug builds of
     // Hermes are too slow to be useful, so C++ is optimized in every profile.
-    let build = cmake::Config::new("cpp")
+    let mut cmake = cmake::Config::new("cpp");
+    if windows {
+        // Otherwise it passes the flags of MSVC, and assembles with it.
+        let compiler = |name: &str| cc::Build::new().compiler(name).clone();
+        cmake
+            .init_c_cfg(compiler("clang"))
+            .init_cxx_cfg(compiler("clang++"));
+    }
+    let build = cmake
         .generator("Ninja")
         .profile("RelWithDebInfo")
-        .define("CMAKE_C_COMPILER", cc)
-        .define("CMAKE_CXX_COMPILER", cxx)
+        .define("CMAKE_C_COMPILER", "clang")
+        .define("CMAKE_CXX_COMPILER", "clang++")
         .define("REACT_NATIVE_DIR", react_native)
         .define("CODEGEN_DIR", codegen)
         .define("BRIDGE_INCLUDE_DIR", out_dir.join("cxxbridge/include"))
@@ -63,7 +65,12 @@ fn main() {
     // Hermes uses the system's Unicode library.
     match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         "macos" => println!("cargo:rustc-link-lib=framework=CoreFoundation"),
-        "windows" => println!("cargo:rustc-link-lib=icu"),
+        "windows" => {
+            // Its profiler needs precise timers.
+            for name in ["icu", "winmm"] {
+                println!("cargo:rustc-link-lib={name}");
+            }
+        }
         _ => {
             // React Native's feature flags use 16-byte atomics, which Clang leaves
             // to a library.
