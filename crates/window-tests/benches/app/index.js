@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {
+  ActivityIndicator,
   Animated,
   AppRegistry,
   FlatList,
@@ -129,6 +130,10 @@ function Turning() {
   );
 }
 
+function Indicator() {
+  return <ActivityIndicator size="large" style={{flex: 1}} />;
+}
+
 const styles = StyleSheet.create({
   // Each needs a layer of its own.
   faded: {opacity: 0.9},
@@ -174,3 +179,4 @@ AppRegistry.registerComponent('List', () => List);
 AppRegistry.registerComponent('Photos', () => Photos);
 AppRegistry.registerComponent('PhotosOnPress', () => PhotosOnPress);
 AppRegistry.registerComponent('Turning', () => Turning);
+AppRegistry.registerComponent('Indicator', () => Indicator);

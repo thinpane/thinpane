@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::open;
+use crate::{assert_picture, open};
 
 const BLACK: [u8; 3] = [0, 0, 0];
 const RED: [u8; 3] = [255, 0, 0];
@@ -72,4 +72,36 @@ fn follows_scrolling_in_the_same_frame() {
         },
     );
     app.wait_for(|picture| picture.pixel(50, 21)[0] > 20);
+}
+
+#[test]
+fn indicators_turn_until_stopped() {
+    let mut app = open("Indicator", 60, 60);
+    for _ in 0..2 {
+        app.wait_for(|picture| picture.pixel(3, 30) == RED);
+        app.wait_for(|picture| picture.pixel(3, 30) == WHITE);
+    }
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert!(measured.frames > 20);
+
+    // Stopped but shown, not shown, and then gone. None of it takes any work.
+    for is_shown in [true, false, false] {
+        app.click(30, 30);
+        app.wait_for(|picture| {
+            let is_red = |x| (0..60).any(|y| picture.pixel(x, y) == RED);
+            (0..60).any(is_red) == is_shown
+        });
+        app.measure(Duration::from_millis(200), 60, |_| {});
+        let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+        assert_eq!(measured.frames, 0);
+    }
+}
+
+#[test]
+fn draws_switches_and_indicators() {
+    for (name, height) in [("Switches", 112), ("StoppedIndicators", 156)] {
+        let mut app = open(name, 240, height);
+        let picture = app.wait_for(|picture| picture.pixel(239, 0) == [32, 32, 32]);
+        assert_picture(name, &picture);
+    }
 }

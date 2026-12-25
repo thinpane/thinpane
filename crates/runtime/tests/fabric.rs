@@ -1113,7 +1113,9 @@ fn reports_unsupported_components() {
     // Once, though it's used twice.
     assert_eq!(
         reports,
-        ["The native component Switch isn't supported yet, so it's shown as a plain view."]
+        [
+            "The native component AndroidProgressBar isn't supported yet, so it's shown as a plain view."
+        ]
     );
 }
 
@@ -1141,10 +1143,8 @@ fn has_all_of_react_native() {
     let expected = [
         "<InputAccessoryView> is only supported on iOS.",
         "Running \"Everything\"",
-        &component("ActivityIndicatorView"),
         &component("AndroidDrawerLayout"),
         &component("AndroidProgressBar"),
-        &component("Switch"),
         "ToastAndroid is not supported on this platform.",
         "copied text é👋",
         "focused: true, state: active",

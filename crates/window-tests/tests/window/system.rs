@@ -21,6 +21,7 @@ use crate::{
 };
 
 const RED: [u8; 3] = [255, 0, 0];
+const WHITE: [u8; 3] = [255, 255, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
@@ -180,6 +181,29 @@ fn modals_only_move_if_the_user_wants() {
     desktop.change(REDUCED_MOTION, 0_u32);
     // The app hears of it a moment later, so the first may still not move.
     assert!((0..3).any(|_| moves(&mut app)));
+}
+
+#[test]
+fn switches_only_slide_if_the_user_wants() {
+    let (desktop, mut app) = Desktop::open("UsedSwitches", [(REDUCED_MOTION, 1_u32.into())]);
+    app.wait_for(|picture| picture.pixel(22, 12) != WHITE);
+    // The thumb is only ever in the middle on its way.
+    let slides = |app: &mut App| {
+        let mut slides = false;
+        app.click(22, 12);
+        app.watch(
+            Duration::from_millis(400),
+            60,
+            |_| {},
+            |picture| slides |= picture.pixel(22, 12) == WHITE,
+        );
+        slides
+    };
+    assert!(!slides(&mut app));
+    app.wait_for(|picture| picture.pixel(32, 12) == WHITE && picture.pixel(12, 12) != WHITE);
+    desktop.change(REDUCED_MOTION, 0_u32);
+    // The app hears of it a moment later, so the first may still not slide.
+    assert!((0..3).any(|_| slides(&mut app)));
 }
 
 /// GNOME turns it off with a setting.

@@ -20,6 +20,11 @@ const overrides = {
     OVERRIDES,
     'legacySendAccessibilityEvent.js',
   ),
+  'Libraries/Components/ActivityIndicator/ActivityIndicator.js': path.join(
+    OVERRIDES,
+    'ActivityIndicator.js',
+  ),
+  'Libraries/Components/Switch/Switch.js': path.join(OVERRIDES, 'Switch.js'),
   // The one that says it only works on Android.
   'Libraries/Components/ToastAndroid/ToastAndroid.android.js':
     'Libraries/Components/ToastAndroid/ToastAndroidFallback.js',

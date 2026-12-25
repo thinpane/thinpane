@@ -12,7 +12,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -273,7 +272,7 @@ function Everything() {
       <ScrollView refreshControl={<ReactNative.RefreshControl refreshing={false} />} />
       <ReactNative.SafeAreaView />
       <ReactNative.StatusBar hidden barStyle="auto" />
-      <Switch />
+      <ReactNative.Switch />
       <ReactNative.TextInput ref={input} value="text" onChangeText={() => {}} style={styles.box} />
       <ReactNative.TouchableHighlight>
         <View />
@@ -339,8 +338,9 @@ function TextSizes() {
 function Unsupported() {
   return (
     <>
-      <Switch />
-      <Switch onLayout={() => console.log('shown')} />
+      <ReactNative.ProgressBarAndroid />
+      <ReactNative.ProgressBarAndroid />
+      <View onLayout={() => console.log('shown')} />
     </>
   );
 }

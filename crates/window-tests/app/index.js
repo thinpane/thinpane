@@ -3,6 +3,7 @@
 import {Component, useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Alert,
   Animated,
   Appearance,
@@ -18,6 +19,7 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   useAnimatedValue,
@@ -1801,6 +1803,78 @@ function ToldModal() {
   );
 }
 
+// Shows things on a light and on a dark background.
+function OnBoth({children}) {
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      {['#ffffff', '#202020'].map(backgroundColor => (
+        <View key={backgroundColor} style={{flex: 1, padding: 10, gap: 10, backgroundColor}}>
+          {children}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Switches() {
+  const colors = {trackColor: {false: '#ffaa00', true: '#00aa00'}, thumbColor: '#ffff00'};
+  return (
+    <OnBoth>
+      {[{}, {disabled: true}, colors].map((props, index) => (
+        <View key={index} style={{flexDirection: 'row', gap: 10}}>
+          <Switch {...props} />
+          <Switch {...props} value />
+        </View>
+      ))}
+    </OnBoth>
+  );
+}
+
+// The second switch stays as it is, and the third is disabled.
+function UsedSwitches() {
+  const [isOn, setIsOn] = useState(false);
+  const [heard, setHeard] = useState([]);
+  const hear = what => setHeard(heard => [...heard, what]);
+  return (
+    <View>
+      <Switch
+        aria-label="Sound"
+        value={isOn}
+        onValueChange={setIsOn}
+        onChange={({nativeEvent}) => hear(nativeEvent.value)}
+      />
+      <Switch aria-label="Stuck" value onValueChange={hear} />
+      <Switch aria-label="Disabled" disabled onValueChange={hear} />
+      <Text>{heard.join(' ')}</Text>
+    </View>
+  );
+}
+
+function StoppedIndicators() {
+  return (
+    <OnBoth>
+      {[{}, {size: 'large'}, {size: 60, color: '#ff0000'}].map((props, index) => (
+        <ActivityIndicator key={index} animating={false} hidesWhenStopped={false} {...props} />
+      ))}
+    </OnBoth>
+  );
+}
+
+// Each click on the window moves on to the next.
+function Indicator() {
+  const [index, setIndex] = useState(0);
+  const states = [{}, {animating: false, hidesWhenStopped: false}, {animating: false}];
+  return (
+    <Pressable onPress={() => setIndex(index + 1)} style={{flex: 1}}>
+      {index < 3 ? (
+        <ActivityIndicator aria-label="Loading" size={60} color="#ff0000" {...states[index]} />
+      ) : (
+        <Text>Done</Text>
+      )}
+    </Pressable>
+  );
+}
+
 // Has a button for each alert, 20 high, and below what was done with the last one.
 function Alerts() {
   const [last, setLast] = useState('Nothing');
@@ -1844,6 +1918,10 @@ function Alerts() {
 }
 
 AppRegistry.registerComponent('Alerts', () => Alerts);
+AppRegistry.registerComponent('Switches', () => Switches);
+AppRegistry.registerComponent('UsedSwitches', () => UsedSwitches);
+AppRegistry.registerComponent('StoppedIndicators', () => StoppedIndicators);
+AppRegistry.registerComponent('Indicator', () => Indicator);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);
 AppRegistry.registerComponent('SlidingModal', () => () => <MovingModal animationType="slide" />);

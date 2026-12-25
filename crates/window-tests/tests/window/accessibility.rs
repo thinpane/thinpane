@@ -558,6 +558,43 @@ fn tells_screen_readers_only_of_the_modal() {
 }
 
 #[test]
+fn switches_do_what_the_user_wants() {
+    const NOTHING: &[Key] = &[];
+    let (mut desktop, mut app) = Desktop::open("UsedSwitches", true);
+    let reader = desktop.wait(&mut app);
+    let shown = r#"window "UsedSwitches" focused
+  toggle "Sound"
+  toggle "Stuck" pressed
+  toggle "Disabled" disabled
+  text ""
+"#;
+    reader.wait_for(&mut app, shown);
+    app.click(22, 12);
+    reader.wait_for_line(&mut app, "text \"true\"");
+    reader.wait_for_line(&mut app, "toggle \"Sound\" focused pressed");
+    app.press_key(NOTHING, Key::Space);
+    reader.wait_for_line(&mut app, "text \"true false\"");
+    reader.act("Sound", Act::Press).unwrap();
+    reader.wait_for_line(&mut app, "text \"true false true\"");
+    // Neither the one that's disabled nor the one that stays says anything else.
+    app.click(22, 60);
+    app.click(22, 36);
+    reader.wait_for_line(&mut app, "text \"true false true false\"");
+    reader.wait_for_line(&mut app, "toggle \"Stuck\" focused pressed");
+}
+
+#[test]
+fn indicators_say_whether_something_happens() {
+    let (mut desktop, mut app) = Desktop::open("Indicator", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "progress \"Loading\" busy mixed");
+    app.click(30, 30);
+    reader.wait_for_line(&mut app, "progress \"Loading\" mixed");
+    app.click(30, 30);
+    reader.wait_for(&mut app, "window \"Indicator\"\n  group \"\" focused\n");
+}
+
+#[test]
 fn alerts_do_what_the_user_picks() {
     const NOTHING: &[Key] = &[];
     let (mut desktop, mut app) = Desktop::open("Alerts", true);

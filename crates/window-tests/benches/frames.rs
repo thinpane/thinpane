@@ -79,6 +79,7 @@ mod linux {
             ("Photos", small, FAST),
             ("Photos", small, FASTEST),
             ("Turning", small, 0.0),
+            ("Indicator", small, 0.0),
         ] {
             let mut window = open(app, size);
             // The first frames fill caches.
