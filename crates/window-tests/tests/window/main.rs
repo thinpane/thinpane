@@ -41,7 +41,7 @@ fn output(name: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
 }
 
-/// Opens one of the apps in `app/index.js`.
+/// Opens one of the apps in `app`.
 fn open(name: &str, width: i32, height: i32) -> App {
     open_scaled(name, width, height, 1.0)
 }

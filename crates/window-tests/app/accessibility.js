@@ -1,0 +1,214 @@
+import {useEffect, useRef, useState} from 'react';
+import {
+  AccessibilityInfo,
+  AppRegistry,
+  findNodeHandle,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import {styles} from './styles';
+import {Field} from './text_input';
+
+// What a screen reader is told about the usual parts of an app. Pressing the first button
+// changes some of it.
+function Accessible() {
+  const [isSent, setIsSent] = useState(false);
+  return (
+    <View style={styles.window}>
+      <Text role="heading">Chats</Text>
+      <Text>
+        Two <Text style={{fontWeight: 'bold'}}>new</Text> messages
+      </Text>
+      <Pressable role="button" accessibilityHint="To everyone" onPress={() => setIsSent(true)}>
+        <Text>Send</Text>
+        <View>
+          <Image alt="Paper plane" source={require('./images/small.png')} />
+          <Image source={require('./images/small.png')} />
+        </View>
+      </Pressable>
+      <Pressable role="button" aria-label="Close" disabled>
+        <Text>x</Text>
+      </Pressable>
+      <View aria-live="polite">
+        <Text>{isSent ? 'Sent' : 'Not sent'}</Text>
+      </View>
+      {!isSent && <Text>Draft</Text>}
+      <Pressable aria-selected={isSent}>
+        <Text>Alice</Text>
+        <Text>Hello</Text>
+        <Pressable role="button">
+          <Text>Call</Text>
+        </Pressable>
+      </Pressable>
+      <View role="list">
+        <View role="listitem">
+          <Text>One</Text>
+        </View>
+      </View>
+      <View role="checkbox" aria-checked={isSent ? 'mixed' : true} aria-label="Sound" />
+      <View role="switch" aria-checked aria-label="Dark" />
+      <View role="progressbar" aria-label="Upload" aria-valuemax={10} aria-valuenow={4} aria-busy />
+      <Text nativeID="name">Name</Text>
+      <TextInput aria-labelledby="name" defaultValue="Bob" />
+      <TextInput multiline placeholder="Message" readOnly />
+      <TextInput secureTextEntry aria-label="Password" defaultValue="secret" />
+      <Image source={require('./images/small.png')} />
+      <Text aria-hidden>Hidden</Text>
+      <View style={{display: 'none'}}>
+        <Text>Not shown</Text>
+      </View>
+      <View importantForAccessibility="no" aria-label="Ignored">
+        <Text>Shown</Text>
+      </View>
+      <View accessibilityElementsHidden>
+        <Text>Hidden too</Text>
+      </View>
+    </View>
+  );
+}
+
+// Only the box in front can be used, and only some of the list is in view.
+function AccessibleDialog() {
+  return (
+    <View>
+      <Text>Behind</Text>
+      <View role="dialog" aria-label="Pick one" aria-modal style={{position: 'absolute', top: 20, left: 10}}>
+        <ScrollView contentOffset={{y: 50}} style={{width: 80, height: 40, flexGrow: 0}}>
+          {[1, 2, 3, 4, 5, 6].map(number => (
+            <Text key={number} style={{height: 20}}>
+              {number}
+            </Text>
+          ))}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
+// Says what was done with it last. The parts of the list can only be seen by scrolling.
+function Assisted() {
+  const [last, setLast] = useState('Nothing');
+  const [volume, setVolume] = useState(5);
+  const title = useRef(null);
+  const field = useRef(null);
+  const step = event => setVolume(volume + (event.nativeEvent.actionName === 'increment' ? 1 : -1));
+  return (
+    <View style={{flex: 1}}>
+      <Text>{last}</Text>
+      <Pressable role="button" onPress={() => setLast('Pressed')}>
+        <Text>Press</Text>
+      </Pressable>
+      <Pressable role="button" disabled onPress={() => setLast('Wrong')}>
+        <Text>Disabled</Text>
+      </Pressable>
+      <View accessible aria-label="Tap" onAccessibilityTap={() => setLast('Tapped')} />
+      <Pressable
+        role="button"
+        accessibilityActions={[{name: 'activate'}]}
+        onAccessibilityAction={event => setLast(event.nativeEvent.actionName)}
+        onPress={() => setLast('Wrong')}>
+        <Text>Activate</Text>
+      </Pressable>
+      <View
+        role="slider"
+        aria-label="Volume"
+        aria-valuenow={volume}
+        accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+        onAccessibilityAction={step}
+      />
+      <Text onPress={() => setLast('Text')}>
+        Read{' '}
+        <Text onPress={() => setLast('Terms')}>
+          the <Text style={{fontWeight: 'bold'}}>full</Text> terms
+        </Text>
+        <Text role="button" onPress={() => setLast('Help')}>
+          Help
+        </Text>
+      </Text>
+      <Pressable
+        role="button"
+        onPress={() => AccessibilityInfo.sendAccessibilityEvent(title.current, 'focus')}>
+        <Text>To title</Text>
+      </Pressable>
+      <Pressable
+        role="button"
+        onPress={() => AccessibilityInfo.setAccessibilityFocus(findNodeHandle(field.current))}>
+        <Text>To field</Text>
+      </Pressable>
+      <ScrollView style={{height: 50, flexGrow: 0}}>
+        <TextInput ref={field} aria-label="Field" onFocus={() => setLast('Focused')} style={{height: 50}} />
+        <Text ref={title} role="heading" style={{height: 50}}>
+          Title
+        </Text>
+        <Pressable role="button" onFocus={() => setLast('After')} style={{height: 50}}>
+          <Text>Next</Text>
+        </Pressable>
+      </ScrollView>
+    </View>
+  );
+}
+
+function AssistedText() {
+  const [message, setMessage] = useState('');
+  const [selection, setSelection] = useState('none');
+  const select = ({nativeEvent: {selection}}) => setSelection(`${selection.start} to ${selection.end}`);
+  return (
+    <View style={{flex: 1}}>
+      <Text selectable style={{width: 80}}>
+        Hello big world{'\n'}Bye
+      </Text>
+      <TextInput
+        aria-label="Message"
+        multiline
+        maxLength={20}
+        onChangeText={setMessage}
+        onSelectionChange={select}
+        style={{height: 60}}
+      />
+      <TextInput aria-label="Secret" secureTextEntry defaultValue="hunter2" />
+      <TextInput aria-label="Fixed" editable={false} defaultValue="Locked" />
+      <Text>Typed {message}</Text>
+      <Text>Selected {selection}</Text>
+    </View>
+  );
+}
+
+// It's green while there are assistive tools.
+function Announcing() {
+  const [isAssisted, setAssisted] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setAssisted);
+    AccessibilityInfo.addEventListener('screenReaderChanged', setAssisted);
+  }, []);
+  return (
+    <View style={{flex: 1, backgroundColor: isAssisted ? '#00ff00' : '#ff0000'}}>
+      <Pressable role="button" onPress={() => AccessibilityInfo.announceForAccessibility('Saved')}>
+        <Text>Save</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ToldModal() {
+  return (
+    <View>
+      <Text>Behind</Text>
+      <Modal>
+        <Text>In front</Text>
+      </Modal>
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('ToldModal', () => ToldModal);
+AppRegistry.registerComponent('Announcing', () => Announcing);
+AppRegistry.registerComponent('Accessible', () => Accessible);
+AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
+AppRegistry.registerComponent('Assisted', () => Assisted);
+AppRegistry.registerComponent('AssistedText', () => AssistedText);
