@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <optional>
 
+#include <react/renderer/animations/LayoutAnimationDriver.h>
 #include <react/renderer/componentregistry/componentNameByReactViewName.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
@@ -95,23 +96,28 @@ std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents
   return components;
 }
 
-react::SchedulerToolbox makeToolbox(
+std::shared_ptr<const react::ContextContainer> makeContext(
     react::ReactInstance& react,
-    const react::ComponentDescriptorProviderRegistry& components,
     const std::shared_ptr<const TextLayouts>& textLayouts,
-    const std::shared_ptr<const WindowSize>& windowSize,
-    const std::shared_ptr<Choreographer>& choreographer,
-    const std::shared_ptr<AnimatedCommits>& animatedCommits) {
-  auto runtimeScheduler = react.getRuntimeScheduler();
+    const std::shared_ptr<const WindowSize>& windowSize) {
   auto context = std::make_shared<react::ContextContainer>();
   context->insert(
-      react::RuntimeSchedulerKey, std::weak_ptr<react::RuntimeScheduler>(runtimeScheduler));
+      react::RuntimeSchedulerKey,
+      std::weak_ptr<react::RuntimeScheduler>(react.getRuntimeScheduler()));
   context->insert(
       react::TextLayoutManagerKey,
       std::static_pointer_cast<const react::TextLayoutManager>(textLayouts));
 
   context->insert(WindowSizeKey, windowSize);
+  return context;
+}
 
+react::SchedulerToolbox makeToolbox(
+    react::ReactInstance& react,
+    const react::ComponentDescriptorProviderRegistry& components,
+    const std::shared_ptr<const react::ContextContainer>& context,
+    const std::shared_ptr<Choreographer>& choreographer,
+    const std::shared_ptr<AnimatedCommits>& animatedCommits) {
   react::SchedulerToolbox toolbox;
   toolbox.contextContainer = context;
   toolbox.componentRegistryFactory = [&components](
@@ -123,7 +129,7 @@ react::SchedulerToolbox makeToolbox(
   };
   toolbox.bridgelessBindingsExecutor = react.getUnbufferedRuntimeExecutor();
   toolbox.runtimeExecutor = react.getBufferedRuntimeExecutor();
-  toolbox.eventBeatFactory = [runtimeScheduler](auto owner) {
+  toolbox.eventBeatFactory = [runtimeScheduler = react.getRuntimeScheduler()](auto owner) {
     return std::make_unique<ImmediateEventBeat>(std::move(owner), *runtimeScheduler);
   };
   toolbox.animationChoreographer = choreographer;
@@ -193,10 +199,15 @@ Fabric::Fabric(
       choreographer_(
           std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
       animatedCommits_(std::make_shared<AnimatedCommits>()),
+      context_(makeContext(react, textLayouts_, windowSize_)),
+      layoutAnimations_(
+          std::make_shared<react::LayoutAnimationDriver>(
+              react.getBufferedRuntimeExecutor(),
+              context_,
+              static_cast<react::LayoutAnimationStatusDelegate*>(this))),
       scheduler_(
-          makeToolbox(
-              react, *components_, textLayouts_, windowSize_, choreographer_, animatedCommits_),
-          nullptr,
+          makeToolbox(react, *components_, context_, choreographer_, animatedCommits_),
+          layoutAnimations_.get(),
           this) {}
 
 bool Fabric::hasComponent(const std::string& name) {
@@ -225,6 +236,7 @@ void Fabric::startSurface(
   scheduler_.registerSurface(surface);
   surface.constraintLayout(toConstraints(metrics), toContext(metrics));
   surface.start();
+  surface.getMountingCoordinator()->setMountingOverrideDelegate(layoutAnimations_);
 }
 
 void Fabric::resize(const WindowMetrics& metrics) {
@@ -280,6 +292,17 @@ void Fabric::takeTransaction(Transaction& transaction) {
   for (const auto& command : commands) {
     command(transaction);
   }
+  if (isLayoutAnimated_) {
+    (*events_)->frame_requested();
+  }
+}
+
+void Fabric::onAnimationStarted() {
+  isLayoutAnimated_ = true;
+}
+
+void Fabric::onAllAnimationsComplete() {
+  isLayoutAnimated_ = false;
 }
 
 void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler& surface) {
@@ -288,8 +311,10 @@ void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler
   if (!pulled) {
     return;
   }
-  if (auto start = animatedCommits_->startOfLast(
-          surfaceId, pulled->getTelemetry().getCommitEndTime())) {
+  // Not the transaction's own, as there's one for each frame of layout animations too.
+  const auto revision = surface.getMountingCoordinator()->getBaseRevision();
+  if (auto start =
+          animatedCommits_->startOfLast(surfaceId, revision.telemetry.getCommitEndTime())) {
     for (auto& [tag, values] : animated_) {
       if (views_.at(tag).surfaceId == surfaceId) {
         std::erase_if(values, [&](const auto& value) { return value.second.time < *start; });
@@ -370,7 +395,6 @@ void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler
     }
   }
   if (!withLinks.empty()) {
-    const auto revision = surface.getMountingCoordinator()->getBaseRevision();
     findNodes(*revision.rootShadowNode, std::move(withLinks), [&](const auto& text) {
       transaction.set_links(text.getTag(), toLinks(text, views_.at(text.getTag())));
     });

@@ -1134,6 +1134,42 @@ fn opens_modals_as_large_as_the_window() {
 }
 
 #[test]
+fn ends_layout_animations_where_views_should_be() {
+    /// All views, with how deep they are.
+    fn describe(tree: &Tree, tag: i32, depth: usize, views: &mut Vec<(usize, ViewData)>) {
+        for child in &tree.nodes[&tag].children {
+            views.push((depth, tree.nodes[child].view.clone().unwrap()));
+            describe(tree, *child, depth + 1, views);
+        }
+    }
+    let [plain, animated] = ["Changes", "AnimatedChanges"].map(|name| {
+        let mut app = App::start(name);
+        let mut frames = 0;
+        loop {
+            // One for each frame, also without a change.
+            let operations = app.runtime.take_transaction();
+            frames += usize::from(!operations.is_empty());
+            for operation in &operations {
+                app.tree.apply(operation);
+            }
+            match app.events.recv_timeout(Duration::from_millis(2)) {
+                Ok(Event::Log(message)) if message == "settled" => break,
+                Ok(Event::Error(error)) => panic!("{error:?}"),
+                _ => {}
+            }
+        }
+        let mut views = Vec::new();
+        describe(&app.tree, ROOT_TAG, 0, &mut views);
+        // Those that were removed are gone too.
+        assert_eq!(app.tree.nodes.len(), views.len() + 1);
+        assert!(frames > 0);
+        (views, frames)
+    });
+    assert!(animated.1 > 2 * plain.1, "{} {}", animated.1, plain.1);
+    assert_eq!(animated.0, plain.0);
+}
+
+#[test]
 fn reports_unsupported_components() {
     let log = App::start("Unsupported").log_until("shown");
     let reports: Vec<_> = log

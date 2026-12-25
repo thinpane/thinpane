@@ -8,6 +8,7 @@ import {
   AppState,
   Appearance,
   Image,
+  LayoutAnimation,
   Linking,
   Pressable,
   ScrollView,
@@ -478,7 +479,62 @@ function Modals() {
   );
 }
 
+// Always the same numbers, from 0 to `max`.
+function makeRandom() {
+  let state = 1;
+  return max => {
+    state = (state * 48271) % 2147483647;
+    return state % max;
+  };
+}
+
+// Adds, removes, moves and resizes views all the time. Views without a color are left out
+// by React Native, so what's in them moves to another view when that changes.
+function Changes({isAnimated}) {
+  const [groups, setGroups] = useState([]);
+  useEffect(() => {
+    const random = makeRandom();
+    const makeBoxes = depth =>
+      Array.from({length: 8}, (_, key) => ({key, order: random(100)}))
+        .filter(() => random(3) > 0)
+        .sort((one, other) => one.order - other.order)
+        .map(({key}) => ({
+          key,
+          width: 10 + random(50),
+          hasColor: random(4) > 0,
+          boxes: depth > 0 && random(2) > 0 ? makeBoxes(depth - 1) : [],
+        }));
+    const change = left => {
+      if (left === 0) {
+        setTimeout(() => console.log('settled'), 200);
+        return;
+      }
+      const type = ['linear', 'easeInEaseOut', 'spring'][random(3)];
+      const property = ['opacity', 'scaleXY'][random(2)];
+      const duration = 10 + random(60);
+      const wait = random(30);
+      const isConfigured = random(5) > 0;
+      if (isAnimated && isConfigured) {
+        const fade = {type: 'linear', property};
+        const update = {type, springDamping: 0.5};
+        LayoutAnimation.configureNext({duration, create: fade, update, delete: fade});
+      }
+      setGroups(makeBoxes(2));
+      setTimeout(() => change(left - 1), isAnimated ? wait : 0);
+    };
+    change(100);
+  }, [isAnimated]);
+  const show = ({key, width, hasColor, boxes}) => (
+    <View key={key} style={{minWidth: width, minHeight: 5, backgroundColor: hasColor ? 'red' : undefined}}>
+      {boxes.map(show)}
+    </View>
+  );
+  return groups.map(show);
+}
+
 AppRegistry.registerComponent('Modals', () => Modals);
+AppRegistry.registerComponent('Changes', () => Changes);
+AppRegistry.registerComponent('AnimatedChanges', () => () => <Changes isAnimated />);
 AppRegistry.registerComponent('Everything', () => Everything);
 AppRegistry.registerComponent('Keys', () => Keys);
 AppRegistry.registerComponent('Hovered', () => Hovered);

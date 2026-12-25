@@ -65,6 +65,7 @@ set(react_common_directories
   react/performance/timeline
   react/renderer/animated
   react/renderer/animationbackend
+  react/renderer/animations
   react/renderer/attributedstring
   react/renderer/bridging
   react/renderer/componentregistry
@@ -146,6 +147,7 @@ target_link_libraries(host PRIVATE
   hermes_inspector_modern
   hermesvm_a
   react_nativemodule_defaults
+  react_renderer_animations
   react_renderer_scheduler
   rrc_image
   rrc_modal

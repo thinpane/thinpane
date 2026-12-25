@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use test_compositor::Picture;
+
 use crate::{assert_picture, open};
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -73,6 +75,70 @@ fn follows_scrolling_in_the_same_frame() {
         },
     );
     app.wait_for(|picture| picture.pixel(50, 21)[0] > 20);
+}
+
+#[test]
+fn animates_changes_of_the_layout() {
+    const YELLOW: [u8; 3] = [255, 255, 0];
+    let is_gray = |[red, green, blue]: [u8; 3]| red == green && green == blue && red % 255 != 0;
+    let has_second_line =
+        |picture: &Picture| (0..200).any(|x| (62..78).any(|y| picture.pixel(x, y)[0] < 128));
+
+    let mut app = open("LayoutAnimations", 200, 100);
+    let picture = app.wait_for(|picture| picture.pixel(100, 90) == BLUE);
+    assert_eq!(picture.pixel(25, 10), RED);
+    assert_eq!(picture.pixel(25, 30), BLACK);
+    assert!(has_second_line(&picture));
+
+    app.click(100, 90);
+    let picture = app.wait_for(|picture| picture.pixel(100, 10) == RED);
+    assert_eq!(picture.pixel(2, 10), WHITE);
+    assert_eq!(picture.pixel(198, 10), WHITE);
+    assert!(is_gray(picture.pixel(25, 30)));
+    assert!(is_gray(picture.pixel(175, 30)));
+    // The text has its new lines from the start, while the space for it grows.
+    assert!(!has_second_line(&picture));
+    assert_eq!(picture.pixel(2, 70), YELLOW);
+    assert_eq!(picture.pixel(198, 70), WHITE);
+
+    // The app doesn't know what's fading out anymore.
+    app.click(25, 30);
+    // React Native can say that it's over just before the last frame.
+    let picture = app.wait_for(|picture| {
+        assert_ne!(picture.pixel(100, 90), RED);
+        picture.pixel(100, 90) == GREEN && picture.pixel(198, 10) == RED
+    });
+    assert_eq!(picture.pixel(2, 10), WHITE);
+    assert_eq!(picture.pixel(25, 30), WHITE);
+    assert_eq!(picture.pixel(175, 30), BLACK);
+    assert_eq!(picture.pixel(198, 70), YELLOW);
+
+    // Then there's nothing left to do.
+    app.measure(Duration::from_millis(200), 60, |_| {});
+    let measured = app.measure(Duration::from_millis(500), 60, |_| {});
+    assert_eq!(measured.frames, 0);
+}
+
+#[test]
+fn turns_around_in_the_middle_of_a_layout_animation() {
+    let left = |picture: &Picture| (0..200).find(|x| picture.pixel(*x, 10) == RED);
+    let mut app = open("LayoutAnimations", 200, 100);
+    app.wait_for(|picture| picture.pixel(100, 90) == BLUE);
+    app.click(100, 90);
+    app.wait_for(|picture| left(picture) > Some(70));
+    app.click(100, 90);
+    let mut positions = Vec::new();
+    app.watch(
+        Duration::from_millis(1500),
+        60,
+        |_| {},
+        |picture| positions.push(left(picture).unwrap()),
+    );
+    assert_eq!(positions.last(), Some(&0));
+    assert!(*positions.iter().max().unwrap() < 140, "{positions:?}");
+    for pair in positions.windows(2) {
+        assert!(pair[0].abs_diff(pair[1]) < 40, "{positions:?}");
+    }
 }
 
 #[test]

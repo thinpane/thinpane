@@ -15,6 +15,7 @@
 #include <react/renderer/scheduler/Scheduler.h>
 #include <react/renderer/scheduler/SchedulerDelegate.h>
 #include <react/renderer/scheduler/SurfaceHandler.h>
+#include <react/renderer/uimanager/LayoutAnimationStatusDelegate.h>
 #include <react/runtime/ReactInstance.h>
 #include <react/utils/Telemetry.h>
 
@@ -23,6 +24,10 @@
 #include "modal.h"
 #include "rust/cxx.h"
 #include "text_layouts.h"
+
+namespace facebook::react {
+class LayoutAnimationDriver;
+}
 
 namespace host {
 
@@ -38,7 +43,8 @@ struct Transaction;
 struct WindowMetrics;
 
 // React Native's renderer, showing one app in one window.
-class Fabric final : facebook::react::SchedulerDelegate {
+class Fabric final : facebook::react::SchedulerDelegate,
+                     facebook::react::LayoutAnimationStatusDelegate {
  public:
   Fabric(
       facebook::react::ReactInstance& react,
@@ -117,6 +123,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void schedulerShouldSynchronouslyUpdateViewOnUIThread(
       facebook::react::Tag tag, const folly::dynamic& props) override;
 
+  // Told while a transaction is taken.
+  void onAnimationStarted() override;
+  void onAllAnimationsComplete() override;
+
   // The app's tree is taken when it should be shown, not on every commit.
   void schedulerDidFinishTransaction(
       const std::shared_ptr<const facebook::react::MountingCoordinator>&) override {}
@@ -141,6 +151,10 @@ class Fabric final : facebook::react::SchedulerDelegate {
   std::shared_ptr<WindowSize> windowSize_;
   std::shared_ptr<Choreographer> choreographer_;
   std::shared_ptr<AnimatedCommits> animatedCommits_;
+  std::shared_ptr<const facebook::react::ContextContainer> context_;
+  // Changes transactions so that views move to where they should be.
+  std::shared_ptr<facebook::react::LayoutAnimationDriver> layoutAnimations_;
+  bool isLayoutAnimated_{};
   facebook::react::Scheduler scheduler_;
   // The app's, and the one for errors once there were any.
   std::vector<std::unique_ptr<facebook::react::SurfaceHandler>> surfaces_;

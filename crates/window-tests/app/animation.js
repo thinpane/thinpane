@@ -4,6 +4,7 @@ import {
   Animated,
   AppRegistry,
   Button,
+  LayoutAnimation,
   Pressable,
   ScrollView,
   Switch,
@@ -229,6 +230,43 @@ function IndicatorBelow() {
   );
 }
 
+// Each click on the bar moves the red box to the other side, and swaps the rest. The bar
+// turns green once all of it has ended, and red if the black box was pressed.
+function LayoutAnimations() {
+  const [isMoved, setIsMoved] = useState(false);
+  const [color, setColor] = useState('#0000ff');
+  const move = () => {
+    const fade = {type: 'linear', property: 'opacity'};
+    LayoutAnimation.configureNext(
+      {duration: 1000, create: fade, update: {type: 'linear'}, delete: fade},
+      () => setColor('#00ff00'),
+    );
+    setIsMoved(!isMoved);
+  };
+  const box = {width: 50, height: 20};
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <View style={[box, {marginLeft: isMoved ? 150 : 0, backgroundColor: '#ff0000'}]} />
+      <View style={{height: 20, flexDirection: 'row', justifyContent: 'space-between'}}>
+        {!isMoved && (
+          <Pressable
+            onPress={() => setColor('#ff0000')}
+            style={[box, {backgroundColor: '#000000'}]}
+          />
+        )}
+        <View />
+        {isMoved && <View style={[box, {backgroundColor: '#000000'}]} />}
+      </View>
+      <Text
+        style={{width: isMoved ? 200 : 50, height: 40, lineHeight: 20, backgroundColor: '#ffff00'}}>
+        MMM MMM
+      </Text>
+      <Pressable onPress={move} style={{flex: 1, backgroundColor: color}} />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('LayoutAnimations', () => LayoutAnimations);
 AppRegistry.registerComponent('Buttons', () => Buttons);
 AppRegistry.registerComponent('UsedButtons', () => UsedButtons);
 AppRegistry.registerComponent('Switches', () => Switches);
