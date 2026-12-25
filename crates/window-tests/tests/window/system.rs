@@ -314,6 +314,44 @@ fn asks_before_closing() {
 }
 
 #[test]
+fn changes_how_the_window_is_shown() {
+    let mut app = open("WindowButtons", 200, 100);
+    // How wide it is, and the colors of the buttons for maximized and full screen.
+    let shows = |app: &mut App, width, maximized, full_screen| {
+        app.wait_for(|picture| {
+            picture.width() == width
+                && picture.pixel(25, 50) == maximized
+                && picture.pixel(75, 50) == full_screen
+        });
+    };
+    shows(&mut app, 200, RED, RED);
+    app.click(25, 50);
+    shows(&mut app, 400, BLUE, RED);
+    // It's as large as before.
+    app.click(75, 50);
+    shows(&mut app, 400, BLUE, BLUE);
+    app.click(75, 50);
+    shows(&mut app, 400, BLUE, RED);
+    app.click(25, 50);
+    shows(&mut app, 200, RED, RED);
+    app.click(75, 50);
+    shows(&mut app, 400, RED, BLUE);
+    app.click(75, 50);
+    shows(&mut app, 200, RED, RED);
+
+    // The user can do it too.
+    app.maximize(true);
+    shows(&mut app, 400, BLUE, RED);
+    app.maximize(false);
+    shows(&mut app, 200, RED, RED);
+
+    app.click(125, 50);
+    app.wait_until_minimized();
+    app.click(175, 50);
+    assert!(app.wait_until_ended().success());
+}
+
+#[test]
 fn closes_when_the_app_is_stuck() {
     let mut app = open("Stuck", 200, 100);
     app.wait_for(|picture| picture.pixel(50, 50) == RED);

@@ -1,4 +1,4 @@
 // What apps have here besides React Native.
 
 export {useShortcut} from './shortcuts';
-export {useCloseRequest, useWindowTitle} from './window';
+export {useCloseRequest, useWindow, useWindowTitle} from './window';

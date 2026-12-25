@@ -14,6 +14,7 @@ namespace host {
 enum class ColorScheme : uint8_t;
 struct Events;
 struct Preferences;
+struct WindowState;
 
 // What JavaScript knows about the window and the desktop around it, besides the
 // window's size. The state is only used on JavaScript's thread.
@@ -27,6 +28,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
   void setFocused(bool isFocused);
   void setPreferences(const Preferences& preferences);
   void setAssisted(bool isAssisted);
+  void setWindowState(const WindowState& state);
 
   // The app's own choice, or none to follow the system.
   void chooseColorScheme(std::optional<ColorScheme> colorScheme);
@@ -36,6 +38,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
   bool isAssisted() const;
   bool hasReducedMotion() const;
   bool hasHighContrast() const;
+  facebook::jsi::Object windowState(facebook::jsi::Runtime& runtime) const;
 
  private:
   void setColorScheme(ColorScheme system, std::optional<ColorScheme> chosen);
@@ -46,6 +49,8 @@ class Environment final : public std::enable_shared_from_this<Environment> {
 
   bool isVisible_ = true;
   bool isAssisted_ = false;
+  bool isMaximized_ = false;
+  bool isFullScreen_ = false;
   bool hasReducedMotion_;
   bool hasHighContrast_;
   ColorScheme systemColorScheme_;

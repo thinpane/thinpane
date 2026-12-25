@@ -1,4 +1,4 @@
-import {useEffect, useMemo} from 'react';
+import {useEffect, useMemo, useSyncExternalStore} from 'react';
 import {BackHandler, DeviceEventEmitter, TurboModuleRegistry} from 'react-native';
 
 const Window = TurboModuleRegistry.getEnforcing('Window');
@@ -10,6 +10,43 @@ let lastId = 0;
 // What the window was told.
 let title = null;
 let asksBeforeClosing = false;
+// Whether it's maximized or full screen.
+let state = Window.getState();
+
+/**
+ * How the window is shown, which the user can change too, and functions that change it.
+ *
+ * `close` doesn't ask first, unlike the window's close button.
+ */
+export function useWindow() {
+  const {isMaximized, isFullScreen} = useSyncExternalStore(subscribe, getState);
+  return {isMaximized, isFullScreen, close, minimize, setMaximized, setFullScreen};
+}
+
+function subscribe(onChange) {
+  const subscription = DeviceEventEmitter.addListener('windowStateChanged', onChange);
+  return () => subscription.remove();
+}
+
+function getState() {
+  return state;
+}
+
+function close() {
+  BackHandler.exitApp();
+}
+
+function minimize() {
+  Window.minimize();
+}
+
+function setMaximized(isMaximized) {
+  Window.setMaximized(isMaximized);
+}
+
+function setFullScreen(isFullScreen) {
+  Window.setFullScreen(isFullScreen);
+}
 
 /**
  * Gives the window a title. If it's null, the window has the one it opened with.
@@ -71,6 +108,11 @@ function updateClosing() {
     Window.askBeforeClosing(wanted);
   }
 }
+
+// Added before any component's, which read the state.
+DeviceEventEmitter.addListener('windowStateChanged', newState => {
+  state = newState;
+});
 
 DeviceEventEmitter.addListener('windowCloseRequested', () => {
   // The function may be gone since the window was told.

@@ -35,7 +35,7 @@ pub use ffi::{
     Offset, OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode,
     ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
     TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics,
+    ViewData, WindowMetrics, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
@@ -128,6 +128,11 @@ impl Runtime {
     /// Whether there are assistive tools, like screen readers. There are none at first.
     pub fn set_assisted(&self, is_assisted: bool) {
         self.instance.set_assisted(is_assisted);
+    }
+
+    /// Has to be called when it changes. It's neither maximized nor full screen at first.
+    pub fn set_window_state(&self, state: WindowState) {
+        self.instance.set_window_state(&state);
     }
 
     /// Takes what changed in the tree of views since the last call, to apply all

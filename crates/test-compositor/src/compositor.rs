@@ -37,7 +37,7 @@ use smithay::{
             self, DisplayHandle, Resource,
             backend::ClientData,
             protocol::{
-                wl_buffer::WlBuffer, wl_callback::WlCallback, wl_seat::WlSeat,
+                wl_buffer::WlBuffer, wl_callback::WlCallback, wl_output::WlOutput, wl_seat::WlSeat,
                 wl_surface::WlSurface,
             },
         },
@@ -87,6 +87,9 @@ pub const MAIN_BUTTON: u32 = 0x110;
 pub const RIGHT_BUTTON: u32 = 0x111;
 pub const MIDDLE_BUTTON: u32 = 0x112;
 
+/// The size of a window that's maximized or full screen.
+const SCREEN: (i32, i32) = (400, 300);
+
 /// The kind of text that apps copy.
 const TEXT: &str = "text/plain;charset=utf-8";
 
@@ -101,6 +104,9 @@ pub struct Compositor {
     renderer: GlesRenderer,
     /// The window's, unless the app chooses it.
     size: Option<Size<i32, Logical>>,
+    /// The same when it's neither maximized nor full screen.
+    usual_size: Option<Size<i32, Logical>>,
+    pub is_minimized: bool,
     /// How many pixels the screen has for each of those.
     scale: f64,
     started: Instant,
@@ -167,6 +173,8 @@ impl Compositor {
             keyboard,
             renderer,
             size,
+            usual_size: size,
+            is_minimized: false,
             scale,
             started: Instant::now(),
             window: None,
@@ -321,6 +329,30 @@ impl Compositor {
 
     pub fn close_window(&self) {
         self.window().send_close();
+    }
+
+    pub fn maximize_window(&mut self, is_maximized: bool) {
+        self.set_state(xdg_toplevel::State::Maximized, is_maximized);
+    }
+
+    fn set_state(&mut self, state: xdg_toplevel::State, is_set: bool) {
+        let window = self.window().clone();
+        self.size = window.with_pending_state(|pending| {
+            if is_set {
+                pending.states.set(state);
+            } else {
+                pending.states.unset(state);
+            }
+            let is_large = pending.states.contains(xdg_toplevel::State::Maximized)
+                || pending.states.contains(xdg_toplevel::State::Fullscreen);
+            pending.size = if is_large {
+                Some(SCREEN.into())
+            } else {
+                self.usual_size
+            };
+            pending.size
+        });
+        window.send_configure();
     }
 
     pub fn min_size(&self) -> Size<i32, Logical> {
@@ -493,6 +525,26 @@ impl XdgShellHandler for Compositor {
     fn toplevel_destroyed(&mut self, _: ToplevelSurface) {
         self.window = None;
         self.picture = None;
+    }
+
+    fn maximize_request(&mut self, _: ToplevelSurface) {
+        self.maximize_window(true);
+    }
+
+    fn unmaximize_request(&mut self, _: ToplevelSurface) {
+        self.maximize_window(false);
+    }
+
+    fn fullscreen_request(&mut self, _: ToplevelSurface, _: Option<WlOutput>) {
+        self.set_state(xdg_toplevel::State::Fullscreen, true);
+    }
+
+    fn unfullscreen_request(&mut self, _: ToplevelSurface) {
+        self.set_state(xdg_toplevel::State::Fullscreen, false);
+    }
+
+    fn minimize_request(&mut self, _: ToplevelSurface) {
+        self.is_minimized = true;
     }
 
     fn new_popup(&mut self, _: PopupSurface, _: PositionerState) {

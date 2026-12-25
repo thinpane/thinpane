@@ -12,7 +12,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
-import {useCloseRequest, useWindowTitle} from 'thinpane';
+import {useCloseRequest, useWindow, useWindowTitle} from 'thinpane';
 
 // Blue in dark mode and red in light mode, which a click chooses.
 function ColorScheme() {
@@ -128,6 +128,27 @@ function Unsaved() {
   );
 }
 
+// A press changes how the window is shown. From the left: maximized and full screen, which
+// are blue when they are, minimized, and closed.
+function WindowButtons() {
+  const {isMaximized, isFullScreen, close, minimize, setMaximized, setFullScreen} = useWindow();
+  // Only for the user.
+  useCloseRequest(() => {});
+  const buttons = [
+    [isMaximized ? '#0000ff' : '#ff0000', () => setMaximized(!isMaximized)],
+    [isFullScreen ? '#0000ff' : '#ff0000', () => setFullScreen(!isFullScreen)],
+    ['#ffff00', minimize],
+    ['#00ff00', close],
+  ];
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      {buttons.map(([backgroundColor, onPress], index) => (
+        <Pressable key={index} onPress={onPress} style={{width: 50, backgroundColor}} />
+      ))}
+    </View>
+  );
+}
+
 // Gets stuck when pressed.
 function Stuck({asks}) {
   const loop = () => {
@@ -143,5 +164,6 @@ AppRegistry.registerComponent('Focus', () => Focus);
 AppRegistry.registerComponent('Links', () => Links);
 AppRegistry.registerComponent('Titles', () => Titles);
 AppRegistry.registerComponent('Unsaved', () => Unsaved);
+AppRegistry.registerComponent('WindowButtons', () => WindowButtons);
 AppRegistry.registerComponent('Stuck', () => () => <Stuck asks />);
 AppRegistry.registerComponent('StuckForever', () => Stuck);

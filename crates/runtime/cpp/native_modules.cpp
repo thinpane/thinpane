@@ -341,7 +341,7 @@ void installNativeModules(
           return makeWebSocketModule(jsInvoker, webSockets, blobs);
         }
         if (name == "Window") {
-          return makeWindow(jsInvoker, events);
+          return makeWindow(jsInvoker, events, environment);
         }
         return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
       });

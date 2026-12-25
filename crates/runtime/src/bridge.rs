@@ -926,6 +926,13 @@ pub mod ffi {
         high_contrast: bool,
     }
 
+    /// How the window is shown, which the app and the user can change.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    struct WindowState {
+        is_maximized: bool,
+        is_full_screen: bool,
+    }
+
     extern "Rust" {
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -956,6 +963,9 @@ pub mod ffi {
         fn window_asks_before_closing(self: &Events, asks: bool);
         fn window_asked(self: &Events);
         fn window_close_requested(self: &Events);
+        fn window_minimize_requested(self: &Events);
+        fn window_maximize_requested(self: &Events, is_maximized: bool);
+        fn window_full_screen_requested(self: &Events, is_full_screen: bool);
         fn clipboard_write_requested(self: &Events, text: String);
         fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
@@ -1075,6 +1085,7 @@ pub mod ffi {
         fn set_focused(&self, is_focused: bool);
         fn set_preferences(&self, preferences: &Preferences);
         fn set_assisted(&self, is_assisted: bool);
+        fn set_window_state(&self, state: &WindowState);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn mouse(&self, event: &MouseEvent);

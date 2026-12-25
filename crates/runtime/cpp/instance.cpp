@@ -277,6 +277,10 @@ void Instance::set_assisted(bool isAssisted) const {
   state_->environment->setAssisted(isAssisted);
 }
 
+void Instance::set_window_state(const WindowState& state) const {
+  state_->environment->setWindowState(state);
+}
+
 void Instance::take_transaction(Transaction& transaction) const {
   state_->fabric->takeTransaction(transaction);
 }

@@ -505,6 +505,24 @@ impl App {
         }
     }
 
+    /// Maximizes the window as the user would, or gives it its usual size again.
+    pub fn maximize(&mut self, is_maximized: bool) {
+        self.compositor.maximize_window(is_maximized);
+    }
+
+    /// Waits until the app has minimized its window.
+    #[track_caller]
+    pub fn wait_until_minimized(&mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !self.compositor.is_minimized {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => panic!("the app ended"),
+                Progress::TimedOut => panic!("the window isn't minimized"),
+            }
+        }
+    }
+
     /// Presses the window's close button, which the app may not agree with.
     pub fn request_close(&self) {
         self.compositor.close_window();

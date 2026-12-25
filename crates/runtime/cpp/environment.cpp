@@ -231,6 +231,14 @@ void Environment::setAssisted(bool isAssisted) {
   set(&Environment::isAssisted_, isAssisted, "screenReaderChanged");
 }
 
+void Environment::setWindowState(const WindowState& state) {
+  jsInvoker_->invokeAsync([self = shared_from_this(), state](jsi::Runtime& runtime) {
+    self->isMaximized_ = state.is_maximized;
+    self->isFullScreen_ = state.is_full_screen;
+    emitDeviceEvent(runtime, "windowStateChanged", self->windowState(runtime));
+  });
+}
+
 void Environment::set(bool Environment::* value, bool to, const char* event) {
   jsInvoker_->invokeAsync([self = shared_from_this(), value, to, event](jsi::Runtime& runtime) {
     if (std::exchange((*self).*value, to) != to) {
@@ -276,6 +284,13 @@ bool Environment::hasReducedMotion() const {
 
 bool Environment::hasHighContrast() const {
   return hasHighContrast_;
+}
+
+jsi::Object Environment::windowState(jsi::Runtime& runtime) const {
+  jsi::Object state(runtime);
+  state.setProperty(runtime, "isMaximized", isMaximized_);
+  state.setProperty(runtime, "isFullScreen", isFullScreen_);
+  return state;
 }
 
 std::shared_ptr<react::TurboModule> makeAccessibilityManager(

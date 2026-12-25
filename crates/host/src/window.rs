@@ -17,12 +17,12 @@ use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
     ClipboardRequest, ColorScheme, ImageRequest, Modifiers, Offset, Preferences, Runtime,
-    ScrollPhase, WindowMetrics, WindowRequest,
+    ScrollPhase, WindowMetrics, WindowRequest, WindowState,
 };
 use text::FontFile;
 use url::Url;
 #[cfg(target_os = "linux")]
-use winit::platform::wayland::WindowAttributesExtWayland;
+use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesExtWayland};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
@@ -30,7 +30,7 @@ use winit::{
     event::{ElementState, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::PhysicalKey,
-    window::{Window, WindowId},
+    window::{Fullscreen, Window, WindowId},
 };
 
 use closing::{Answer, Closing};
@@ -124,6 +124,8 @@ struct OpenWindow {
     accessibility: Accessibility,
     title: String,
     closing: Closing,
+    /// What the app knows of it.
+    state: WindowState,
     /// Whether nothing of the window can be seen, as far as the system tells.
     is_occluded: bool,
     /// Whether it has the keyboard.
@@ -185,6 +187,7 @@ impl Host<'_> {
             accessibility,
             title: self.app.title.to_owned(),
             closing: Closing::default(),
+            state: WindowState::default(),
             is_occluded: false,
             is_focused: false,
             blink: Blink::default(),
@@ -224,7 +227,7 @@ impl Host<'_> {
 
         let metrics = metrics(&window, self.font_scale);
         let (runtime, images, shortcuts) = self.start_app(script, metrics);
-        let open = OpenWindow {
+        let mut open = OpenWindow {
             runtime,
             metrics,
             tree: self.tree(),
@@ -237,6 +240,7 @@ impl Host<'_> {
             accessibility,
             title: self.app.title.to_owned(),
             closing: Closing::default(),
+            state: WindowState::default(),
             is_occluded,
             is_focused,
             blink: Blink::default(),
@@ -250,6 +254,7 @@ impl Host<'_> {
             window,
         };
         open.report_visibility();
+        open.report_state();
         open.report_assistance();
         open.window.request_redraw();
         open
@@ -316,7 +321,19 @@ impl OpenWindow {
             self.runtime.resize(metrics);
         }
         self.report_visibility();
+        self.report_state();
         self.window.request_redraw();
+    }
+
+    fn report_state(&mut self) {
+        let state = WindowState {
+            is_maximized: self.window.is_maximized(),
+            is_full_screen: self.window.fullscreen().is_some(),
+        };
+        if state != self.state {
+            self.state = state;
+            self.runtime.set_window_state(state);
+        }
     }
 
     fn report_visibility(&self) {
@@ -692,6 +709,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 WindowRequest::AskBeforeClosing(asks) => open.closing.asks = asks,
                 WindowRequest::Asked => open.closing.answered(),
                 WindowRequest::Close => event_loop.exit(),
+                WindowRequest::Minimize => open.window.set_minimized(true),
+                WindowRequest::Maximize(is_maximized) => open.window.set_maximized(is_maximized),
+                WindowRequest::FullScreen(is_full_screen) => {
+                    // On the screen it's on.
+                    let full_screen = is_full_screen.then_some(Fullscreen::Borderless(None));
+                    open.window.set_fullscreen(full_screen);
+                }
             },
             (Wake::TextSize(font_scale), Some(open)) => open.resize(font_scale),
             (Wake::ColorSchemeChosen(color_scheme), Some(open)) => {
@@ -726,7 +750,15 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.window.request_redraw();
                 }
             }
-            WindowEvent::RedrawRequested => open.draw(),
+            WindowEvent::RedrawRequested => {
+                // Its size may be the same as before, and then this is all that Wayland
+                // causes. It's not for X11, where the server has to be asked.
+                #[cfg(target_os = "linux")]
+                if event_loop.is_wayland() {
+                    open.report_state();
+                }
+                open.draw();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let position: LogicalPosition<f64> =
                     position.to_logical(open.window.scale_factor());

@@ -14,6 +14,7 @@ struct KeyPress;
 struct MouseEvent;
 struct Offset;
 struct Preferences;
+struct WindowState;
 struct Requests;
 struct Sockets;
 struct TextContext;
@@ -44,6 +45,7 @@ class Instance {
   void set_focused(bool is_focused) const;
   void set_preferences(const Preferences& preferences) const;
   void set_assisted(bool is_assisted) const;
+  void set_window_state(const WindowState& state) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void mouse(const MouseEvent& event) const;

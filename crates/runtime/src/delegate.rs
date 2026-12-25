@@ -43,6 +43,11 @@ pub enum WindowRequest {
     /// The app has been asked, and decides itself what to do.
     Asked,
     Close,
+    Minimize,
+    /// Or to its usual size.
+    Maximize(bool),
+    /// Or in a window again.
+    FullScreen(bool),
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -167,6 +172,20 @@ impl Events {
 
     pub fn window_close_requested(&self) {
         self.0.window_requested(WindowRequest::Close);
+    }
+
+    pub fn window_minimize_requested(&self) {
+        self.0.window_requested(WindowRequest::Minimize);
+    }
+
+    pub fn window_maximize_requested(&self, is_maximized: bool) {
+        self.0
+            .window_requested(WindowRequest::Maximize(is_maximized));
+    }
+
+    pub fn window_full_screen_requested(&self, is_full_screen: bool) {
+        self.0
+            .window_requested(WindowRequest::FullScreen(is_full_screen));
     }
 
     pub fn clipboard_write_requested(&self, text: String) {
