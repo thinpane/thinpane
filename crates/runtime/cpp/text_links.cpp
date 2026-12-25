@@ -7,7 +7,7 @@
 #include <react/renderer/components/text/TextShadowNode.h>
 #include <react/renderer/components/view/accessibilityPropsConversions.h>
 
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 
 namespace host {
 

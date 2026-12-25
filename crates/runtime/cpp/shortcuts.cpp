@@ -3,7 +3,7 @@
 #include <jsi/jsi.h>
 
 #include "js_strings.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 
 namespace host {
 

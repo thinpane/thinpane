@@ -6,7 +6,7 @@
 #include "device_events.h"
 #include "js_strings.h"
 #include "network_response.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 
 namespace host {
 

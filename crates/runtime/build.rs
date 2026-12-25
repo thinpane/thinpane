@@ -14,7 +14,7 @@ fn main() {
         .canonicalize()
         .unwrap();
 
-    for path in ["cpp", "src/lib.rs", "../../pnpm-lock.yaml"] {
+    for path in ["cpp", "src/bridge.rs", "../../pnpm-lock.yaml"] {
         println!("cargo:rerun-if-changed={path}");
     }
 
@@ -26,7 +26,7 @@ fn main() {
     };
 
     // Also writes the bridge's generated header, which the CMake build includes.
-    cxx_build::bridge("src/lib.rs")
+    cxx_build::bridge("src/bridge.rs")
         .compiler(cxx)
         .include("cpp")
         .std("c++20")

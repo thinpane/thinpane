@@ -13,7 +13,7 @@
 #include "js_strings.h"
 #include "networking.h"
 #include "promises.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 #include "settler.h"
 #include "shortcuts.h"
 #include "web_sockets.h"

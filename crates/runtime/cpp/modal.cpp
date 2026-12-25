@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 
 namespace host {
 

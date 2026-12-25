@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 
 namespace host {
 

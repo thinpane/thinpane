@@ -18,7 +18,7 @@
 #include "js_strings.h"
 #include "js_thread.h"
 #include "native_modules.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 #include "web_sockets.h"
 
 namespace host {

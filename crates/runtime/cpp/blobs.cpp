@@ -4,7 +4,7 @@
 #include <react/bridging/Bridging.h>
 
 #include "js_strings.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 #include "web_sockets.h"
 
 namespace host {

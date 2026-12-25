@@ -16,7 +16,7 @@
 #include "accessibility.h"
 #include "image_view.h"
 #include "modal.h"
-#include "runtime/src/lib.rs.h"
+#include "runtime/src/bridge.rs.h"
 #include "scroll_view.h"
 #include "selectable_text.h"
 #include "text_input.h"
