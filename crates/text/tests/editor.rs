@@ -292,7 +292,13 @@ fn selects_in_text_that_was_cut() {
             scale: 1.0,
         },
     );
-    assert_eq!(layout.text(), "one two three f…");
+    // How much fits depends on the system's font.
+    let text = layout.text().to_owned();
+    assert!(
+        text.starts_with("one two three f") && text.ends_with('…'),
+        "{text}"
+    );
+    let length = text.chars().count();
     let mut editor = Editor::new(layout.text().to_owned(), false);
     editor.set_layout(Arc::new(layout));
 
@@ -300,7 +306,7 @@ fn selects_in_text_that_was_cut() {
     editor.press(Point::new(500.0, 1.0), Unit::Character);
     assert_eq!(editor.selection(), 8..8);
     editor.drag(Point::new(500.0, 500.0));
-    assert_eq!(editor.selected_text(), "three f…");
+    assert_eq!(editor.selected_text(), &text[8..]);
     assert_eq!(editor.selection_rects().len(), 1);
     editor.press(Point::new(500.0, 1.0), Unit::Word);
     assert!(editor.selection().end <= 8, "{:?}", editor.selection());
@@ -310,11 +316,11 @@ fn selects_in_text_that_was_cut() {
 
     // Each key goes on by a character, both ways.
     editor.move_by(Motion::Start, false);
-    for index in 1..=16 {
+    for index in 1..=length {
         editor.move_by(Motion::Right, true);
         assert_eq!(editor.selected_text().chars().count(), index);
     }
-    for index in (0..16).rev() {
+    for index in (0..length).rev() {
         editor.move_by(Motion::Left, true);
         assert_eq!(editor.selected_text().chars().count(), index);
     }

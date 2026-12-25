@@ -598,13 +598,13 @@ fn lays_out_again_when_resized() {
     app.update_until(is_mounted);
 
     app.runtime.resize(WindowMetrics {
-        width: 100.0,
+        width: 90.0,
         ..WINDOW
     });
     // `useWindowDimensions` renders the last view.
-    app.update_until(|tree| tree.views().len() == 5 && tree.views()[0].frame.width == 100.0);
-    assert_eq!(app.tree.views()[1].frame.width, 40.0);
-    assert_eq!(app.tree.text(2).layout.width(), 80.0);
+    app.update_until(|tree| tree.views().len() == 5 && tree.views()[0].frame.width == 90.0);
+    assert_eq!(app.tree.views()[1].frame.width, 35.0);
+    assert_eq!(app.tree.text(2).layout.width(), 70.0);
     assert_eq!(app.tree.text(2).layout.line_count(), 2);
     assert_eq!(app.tree.views()[4].background_color, 0xff00_8000);
 }

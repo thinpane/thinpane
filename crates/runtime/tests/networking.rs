@@ -17,6 +17,7 @@ use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
     Preferences, Runtime, WindowMetrics,
 };
+use url::Url;
 
 /// Longer than anything here takes.
 const LONG: Duration = Duration::from_secs(20);
@@ -343,10 +344,10 @@ fn says_why_web_sockets_fail() {
 }
 
 /// Makes a file for a test, and returns its address.
-fn file(name: &str, content: &[u8]) -> String {
+fn file(name: &str, content: &[u8]) -> Url {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&path, content).unwrap();
-    format!("file://{}", path.display())
+    Url::from_file_path(path).unwrap()
 }
 
 #[test]
@@ -384,20 +385,24 @@ fn sends_files() {
         &echo(),
         &format!(
             "send('PUT', server, {{body: {{uri: '{}'}}, headers: {{'content-type': 'a/b'}}}});",
-            file("a file.txt", b"content").replace(' ', "%20")
+            file("a file.txt", b"content")
         ),
     );
     let received = app.next();
     assert!(received.contains("\r\ncontent-type: a/b\r\n"), "{received}");
     assert!(received.ends_with("\r\n\r\ncontent"), "{received}");
 
-    app.then(
-        "const request = send('PUT', server, {body: {uri: 'file:///missing.txt'}});
+    let missing = file("missing.txt", b"");
+    let path = missing.to_file_path().unwrap();
+    fs::remove_file(&path).unwrap();
+    app.then(&format!(
+        "const request = send('PUT', server, {{body: {{uri: '{missing}'}}}});
         request.onloadend = () => console.log(request.responseText);",
-    );
+    ));
     assert_eq!(app.next(), "error 0 ");
     let reason = app.next();
-    assert!(reason.contains("failed to read /missing.txt"), "{reason}");
+    let expected = format!("failed to read {}", path.display());
+    assert!(reason.contains(&expected), "{reason}");
 }
 
 #[test]
@@ -519,10 +524,10 @@ fn reports_uploads() {
         write(&connection, "200 OK", b"");
     });
     let address_of_file = file("large", b"");
-    let path = address_of_file.strip_prefix("file://").unwrap();
+    let path = address_of_file.to_file_path().unwrap();
     File::options()
         .write(true)
-        .open(path)
+        .open(&path)
         .unwrap()
         .set_len(SIZE)
         .unwrap();
