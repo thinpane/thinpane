@@ -398,16 +398,18 @@ fn sends_files() {
     assert!(received.contains("\r\ncontent-length: 0\r\n"), "{received}");
 
     let directory = env!("CARGO_TARGET_TMPDIR");
-    for (path, reason) in [
-        (format!("{directory}/missing.txt"), "No such file"),
-        (directory.to_owned(), "it isn't a file"),
-    ] {
+    for path in [format!("{directory}/missing.txt"), directory.to_owned()] {
+        // Windows doesn't open directories, and has its own messages.
+        let reason = match fs::File::open(&path) {
+            Ok(_) => "it isn't a file".to_owned(),
+            Err(error) => error.to_string(),
+        };
         let mut body = Body::default();
         body.push_file(&path);
         let error = fetch(&client, post(&*server, body))
             .unwrap_err()
             .to_string();
-        assert!(error.contains(&path) && error.contains(reason), "{error}");
+        assert!(error.contains(&path) && error.contains(&reason), "{error}");
     }
 }
 
