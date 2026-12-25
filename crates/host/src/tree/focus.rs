@@ -1,9 +1,7 @@
 //! Which view the keyboard goes to.
 
-use kurbo::{Affine, Rect, Vec2};
-use runtime::ROOT_TAG;
-
 use super::{ViewTree, placement, size};
+use kurbo::{Affine, Rect, Vec2};
 
 #[derive(Default)]
 pub struct Focus {
@@ -71,7 +69,7 @@ impl ViewTree {
     pub fn move_focus(&mut self, is_backwards: bool) {
         self.focus.uses_keyboard = true;
         let mut views = Vec::new();
-        self.find_focusable(ROOT_TAG, &mut views);
+        self.find_focusable(self.front(), &mut views);
         let Some(last) = views.len().checked_sub(1) else {
             return;
         };
@@ -101,6 +99,16 @@ impl ViewTree {
             && !self.is_shown(tag)
         {
             self.focus.pointed = None;
+        }
+    }
+
+    /// Gives the focus back after modals closed, to the first of these that can have it.
+    pub(super) fn restore_focus(&mut self, before: &[i32]) {
+        let mut before = before.iter().copied();
+        if self.focus.view.is_none()
+            && let Some(tag) = before.find(|tag| self.can_focus(*tag))
+        {
+            self.set_focus(Some(tag));
         }
     }
 
@@ -169,21 +177,18 @@ impl ViewTree {
         is_focusable(tag) == Some(true) && self.is_shown(tag)
     }
 
-    /// Whether neither it nor a view around it is hidden.
+    /// Whether neither it nor a view around it is hidden, and it isn't behind a modal.
     pub(super) fn is_shown(&self, mut tag: i32) -> bool {
-        while tag != ROOT_TAG {
-            let Some(view) = self.views.get(&tag) else {
-                return false;
-            };
-            let (Some(data), Some(parent)) = (&view.data, view.parent) else {
-                return false;
-            };
-            if data.hidden {
+        while let Some(view) = self.views.get(&tag) {
+            if view.data.as_ref().is_some_and(|data| data.hidden) {
                 return false;
             }
-            tag = parent;
+            match view.parent {
+                Some(parent) => tag = parent,
+                None => return tag == self.front(),
+            }
         }
-        true
+        false
     }
 
     /// Scrolls the views around one as little as needed to show an area in it.

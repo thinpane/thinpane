@@ -20,6 +20,7 @@
 
 #include "animated_commits.h"
 #include "choreographer.h"
+#include "modal.h"
 #include "rust/cxx.h"
 #include "text_layouts.h"
 
@@ -54,6 +55,8 @@ class Fabric final : facebook::react::SchedulerDelegate {
   void mouse(const MouseEvent& mouse);
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
+  // Tells a modal that the user wants to close it.
+  void requestClose(facebook::react::Tag tag);
   // For assistive tools. It can also be a link in a text.
   void activate(facebook::react::Tag tag);
   void accessibilityAction(facebook::react::Tag tag, const std::string& name);
@@ -125,6 +128,7 @@ class Fabric final : facebook::react::SchedulerDelegate {
   // runtimes, because React Native doesn't lock them when starting one.
   std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
   std::shared_ptr<const TextLayouts> textLayouts_;
+  std::shared_ptr<WindowSize> windowSize_;
   std::shared_ptr<Choreographer> choreographer_;
   std::shared_ptr<AnimatedCommits> animatedCommits_;
   facebook::react::Scheduler scheduler_;

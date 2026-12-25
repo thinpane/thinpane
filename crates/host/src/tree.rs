@@ -8,6 +8,7 @@ use std::{
 mod accessibility;
 mod focus;
 mod key_scrolling;
+mod modals;
 mod selection;
 mod text_input;
 mod text_runs;
@@ -30,6 +31,7 @@ use crate::{
 pub use accessibility::{ROOT, Request};
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
+use modals::{Modal, stand_in, stand_in_view};
 use selection::Selection;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
@@ -47,6 +49,10 @@ pub struct ViewTree {
     focus: Focus,
     fields: BTreeSet<i32>,
     selection: Option<Selection>,
+    /// From back to front.
+    modals: Vec<Modal>,
+    /// Whether the user doesn't want things to move.
+    pub reduces_motion: bool,
     /// Whether the text cursor is seen, which blinks.
     pub shows_cursor: bool,
 }
@@ -115,6 +121,8 @@ impl ViewTree {
             focus: Focus::default(),
             fields: BTreeSet::new(),
             selection: None,
+            modals: Vec::new(),
+            reduces_motion: false,
             shows_cursor: false,
         }
     }
@@ -125,6 +133,8 @@ impl ViewTree {
             .iter()
             .map(|&tag| (tag, self.kept_item(tag)))
             .collect();
+        let focused = self.close_modals(&transaction);
+        let modals = self.modals.len();
         let mut operations = transaction.into_iter().peekable();
         while let Some(operation) = operations.next_if(|operation| !is_command(operation)) {
             self.apply_one(operation);
@@ -132,8 +142,10 @@ impl ViewTree {
         for (tag, item) in before {
             self.keep_scroll(tag, item);
         }
+        self.open_modals(modals, &focused);
         operations.for_each(|operation| self.apply_one(operation));
         self.check_focus();
+        self.restore_focus(&focused);
         self.check_selection();
         self.follow_cursor();
     }
@@ -210,26 +222,33 @@ impl ViewTree {
                 self.views.insert(tag, View::default());
             }
             MountOperation::Delete { tag } => {
-                self.views.remove(&tag);
-                self.scrollable.remove(&tag);
-                self.loading.remove(&tag);
-                self.fields.remove(&tag);
+                if !self.is_closing(tag) {
+                    self.delete(tag);
+                }
             }
+            MountOperation::SetModal { tag, animation } => self.set_modal(tag, animation),
             MountOperation::Insert {
                 tag,
                 parent,
                 index,
                 view,
             } => {
+                let child = if self.is_modal(tag) {
+                    let child = stand_in(tag);
+                    self.views.insert(child, stand_in_view(&view));
+                    child
+                } else {
+                    tag
+                };
                 let around = self.view_mut(parent);
-                around.children.insert(index, tag);
+                around.children.insert(index, child);
                 around.extents.insert(index, Cell::default());
-                let inserted = self.view_mut(tag);
-                inserted.parent = Some(parent);
-                inserted.links.clear();
+                self.view_mut(child).parent = Some(parent);
+                self.view_mut(tag).links.clear();
                 self.forget_extent(parent);
                 self.update(tag, view);
             }
+            MountOperation::Remove { parent, .. } if self.is_closing(parent) => {}
             MountOperation::Remove { parent, index, .. } => {
                 let around = self.view_mut(parent);
                 let tag = around.children.remove(index);
@@ -288,6 +307,13 @@ impl ViewTree {
                 self.apply_to_field(operation);
             }
         }
+    }
+
+    fn delete(&mut self, tag: i32) {
+        self.views.remove(&tag);
+        self.scrollable.remove(&tag);
+        self.loading.remove(&tag);
+        self.fields.remove(&tag);
     }
 
     fn update(&mut self, tag: i32, data: ViewData) {
@@ -449,6 +475,29 @@ impl ViewTree {
     pub fn draw(&self, scene: &mut impl PaintScene, size: Size, transform: Affine) {
         let window = transform.transform_rect_bbox(size.to_rect());
         self.draw_children(&self.views[&ROOT_TAG], scene, window, transform);
+        for modal in &self.modals {
+            let (moved, opacity) = modal.look(size);
+            if opacity <= 0.0 {
+                continue;
+            }
+            if opacity < 1.0 {
+                let clip = window.expand();
+                let blend = BlendMode::default();
+                scene.push_layer(
+                    Fill::NonZero,
+                    blend,
+                    opacity,
+                    Affine::IDENTITY,
+                    &clip,
+                    None,
+                    None,
+                );
+            }
+            self.draw_view(modal.tag, scene, window, transform * moved);
+            if opacity < 1.0 {
+                scene.pop_layer();
+            }
+        }
     }
 
     /// `visible` is the part of the window that isn't cut off, in physical
@@ -467,92 +516,97 @@ impl ViewTree {
             transform.transform_rect_bbox(drawn).overlaps(visible)
         };
         for (tag, _) in self.children(parent, is_visible) {
-            let (view, data) = self.mounted(tag);
-            if data.hidden || data.opacity <= 0.0 {
-                continue;
+            self.draw_view(tag, scene, visible, transform);
+        }
+    }
+
+    /// `transform` is that of the content it's in.
+    fn draw_view(&self, tag: i32, scene: &mut impl PaintScene, visible: Rect, transform: Affine) {
+        let (view, data) = self.mounted(tag);
+        if data.hidden || data.opacity <= 0.0 {
+            return;
+        }
+        let transform = transform * placement(data);
+        // The view and its children fade and mix as one, wherever they overlap.
+        let blend = blend(data.blend_mode);
+        let is_group = data.opacity < 1.0
+            || blend != BlendMode::default()
+            || data.isolated
+            || !data.filters.is_empty();
+        let mut visible = visible;
+        if is_group {
+            let bounds = self.extent(view, data).drawn.inflate(1.0, 1.0);
+            let reach = filter::reach(data);
+            let bounds_after = grow(bounds, reach);
+            let area = transform.transform_rect_bbox(bounds_after);
+            let area = area.intersect(visible);
+            if area.is_zero_area() {
+                return;
             }
-            let transform = transform * placement(data);
-            // The view and its children fade and mix as one, wherever they overlap.
-            let blend = blend(data.blend_mode);
-            let is_group = data.opacity < 1.0
-                || blend != BlendMode::default()
-                || data.isolated
-                || !data.filters.is_empty();
-            let mut visible = visible;
-            if is_group {
-                let bounds = self.extent(view, data).drawn.inflate(1.0, 1.0);
-                let reach = filter::reach(data);
-                let bounds_after = grow(bounds, reach);
-                let area = transform.transform_rect_bbox(bounds_after);
-                let area = area.intersect(visible);
-                if area.is_zero_area() {
-                    continue;
-                }
-                let filter = filter::filter(data, bounds);
-                // Filters are in the view's coordinates.
-                let (layer_transform, clip) = if filter.is_some() {
-                    (transform, bounds_after)
-                } else {
-                    (Affine::IDENTITY, area.expand())
-                };
-                // What's out of view can still be seen as a shadow or blurred.
-                let seen_from = Rect::new(-reach.x1, -reach.y1, -reach.x0, -reach.y0);
-                visible = grow(visible, linear(transform).transform_rect_bbox(seen_from));
-                scene.push_layer(
-                    Fill::NonZero,
-                    blend,
-                    data.opacity,
-                    layer_transform,
-                    &clip,
-                    filter.map(Arc::new),
-                    None,
-                );
+            let filter = filter::filter(data, bounds);
+            // Filters are in the view's coordinates.
+            let (layer_transform, clip) = if filter.is_some() {
+                (transform, bounds_after)
+            } else {
+                (Affine::IDENTITY, area.expand())
+            };
+            // What's out of view can still be seen as a shadow or blurred.
+            let seen_from = Rect::new(-reach.x1, -reach.y1, -reach.x0, -reach.y0);
+            visible = grow(visible, linear(transform).transform_rect_bbox(seen_from));
+            scene.push_layer(
+                Fill::NonZero,
+                blend,
+                data.opacity,
+                layer_transform,
+                &clip,
+                filter.map(Arc::new),
+                None,
+            );
+        }
+        let is_visible = |area: Rect| transform.transform_rect_bbox(area).overlaps(visible);
+        if is_visible(boxes::bounds(data)) {
+            boxes::draw(data, scene, transform);
+        }
+        let has_content = view.text.is_some()
+            || view.image.is_some()
+            || view.input.is_some()
+            || !view.children.is_empty();
+        let clips = data.clips && has_content;
+        let inside = boxes::inside(data);
+        if !clips || is_visible(inside.rect) {
+            let visible = if clips {
+                scene.push_clip_layer(Fill::NonZero, transform, &inside);
+                visible.intersect(transform.transform_rect_bbox(inside.rect))
+            } else {
+                visible
+            };
+            if let Some(image) = &view.image
+                && is_visible(image.bounds())
+            {
+                image.draw(scene, transform, self.scale);
             }
-            let is_visible = |area: Rect| transform.transform_rect_bbox(area).overlaps(visible);
-            if is_visible(boxes::bounds(data)) {
-                boxes::draw(data, scene, transform);
+            if let Some(text) = &view.text
+                && is_visible(text.bounds())
+            {
+                let highlight = self.highlight(tag, text);
+                let transform = transform * Affine::translate(text.origin);
+                text.layout.draw(scene, transform, highlight.as_ref());
             }
-            let has_content = view.text.is_some()
-                || view.image.is_some()
-                || view.input.is_some()
-                || !view.children.is_empty();
-            let clips = data.clips && has_content;
-            let inside = boxes::inside(data);
-            if !clips || is_visible(inside.rect) {
-                let visible = if clips {
-                    scene.push_clip_layer(Fill::NonZero, transform, &inside);
-                    visible.intersect(transform.transform_rect_bbox(inside.rect))
-                } else {
-                    visible
-                };
-                if let Some(image) = &view.image
-                    && is_visible(image.bounds())
-                {
-                    image.draw(scene, transform, self.scale);
-                }
-                if let Some(text) = &view.text
-                    && is_visible(text.bounds())
-                {
-                    let highlight = self.highlight(tag, text);
-                    let transform = transform * Affine::translate(text.origin);
-                    text.layout.draw(scene, transform, highlight.as_ref());
-                }
-                if let Some(field) = &view.input
-                    && is_visible(inside.rect)
-                {
-                    field.draw(scene, transform, inside.rect, self.shows_cursor);
-                }
-                self.draw_children(view, scene, visible, transform);
-                if clips {
-                    scene.pop_layer();
-                }
+            if let Some(field) = &view.input
+                && is_visible(inside.rect)
+            {
+                field.draw(scene, transform, inside.rect, self.shows_cursor);
             }
-            if self.focus.is_shown && self.focus.view == Some(tag) {
-                boxes::draw_focus(data, scene, transform);
-            }
-            if is_group {
+            self.draw_children(view, scene, visible, transform);
+            if clips {
                 scene.pop_layer();
             }
+        }
+        if self.focus.is_shown && self.focus.view == Some(tag) {
+            boxes::draw_focus(data, scene, transform);
+        }
+        if is_group {
+            scene.pop_layer();
         }
     }
 
@@ -603,12 +657,11 @@ impl ViewTree {
 
     /// The frontmost view that can be touched at a point in the window.
     pub fn hit_test(&self, point: Point) -> Option<Target> {
-        self.hit_test_children(
-            &self.views[&ROOT_TAG],
-            point,
-            Affine::IDENTITY,
-            Cursor::Auto,
-        )
+        let (from_window, cursor) = (Affine::IDENTITY, Cursor::Auto);
+        match self.front_modal() {
+            Some(modal) => self.hit_test_view(modal, point, from_window, cursor),
+            None => self.hit_test_children(&self.views[&ROOT_TAG], point, from_window, cursor),
+        }
     }
 
     /// `from_window` is from the window's coordinates to the parent's.
@@ -623,38 +676,49 @@ impl ViewTree {
         let in_content = from_window * point;
         // With room for rounding errors.
         let is_near = |extent: &Extent| extent.touchable.inflate(1.0, 1.0).contains(in_content);
-        self.children(parent, is_near).rev().find_map(|(tag, _)| {
-            let (view, data) = self.mounted(tag);
-            let placement = placement(data);
-            // A view scaled down to nothing can't be touched, or converted to.
-            if data.hidden || placement.determinant() == 0.0 {
-                return None;
-            }
-            let from_window = placement.inverse() * from_window;
-            let local = from_window * point;
-            let is_selectable = view.text.as_ref().is_some_and(|text| text.selectable);
-            let cursor = match data.cursor {
-                Cursor::Auto if is_selectable && cursor == Cursor::Auto => Cursor::Text,
-                Cursor::Auto => cursor,
-                own => own,
-            };
-            let (itself, children) = match data.pointer_events {
-                PointerEvents::None => (false, false),
-                PointerEvents::BoxNone => (false, true),
-                PointerEvents::BoxOnly => (true, false),
-                _ => (true, true),
-            };
-            // Children can be outside of their parent, unless it cuts them off.
-            let is_visible = !data.clips || boxes::inside(data).contains(local);
-            let child = (children && is_visible)
-                .then(|| self.hit_test_children(view, point, from_window, cursor))
-                .flatten();
-            child.or_else(|| {
-                (itself && boxes::is_touchable(data, local)).then_some(Target {
-                    tag,
-                    from_window,
-                    cursor,
-                })
+        self.children(parent, is_near)
+            .rev()
+            .find_map(|(tag, _)| self.hit_test_view(tag, point, from_window, cursor))
+    }
+
+    /// `from_window` is to the coordinates of the content it's in.
+    fn hit_test_view(
+        &self,
+        tag: i32,
+        point: Point,
+        from_window: Affine,
+        cursor: Cursor,
+    ) -> Option<Target> {
+        let (view, data) = self.mounted(tag);
+        let placement = placement(data);
+        // A view scaled down to nothing can't be touched, or converted to.
+        if data.hidden || placement.determinant() == 0.0 {
+            return None;
+        }
+        let from_window = placement.inverse() * from_window;
+        let local = from_window * point;
+        let is_selectable = view.text.as_ref().is_some_and(|text| text.selectable);
+        let cursor = match data.cursor {
+            Cursor::Auto if is_selectable && cursor == Cursor::Auto => Cursor::Text,
+            Cursor::Auto => cursor,
+            own => own,
+        };
+        let (itself, children) = match data.pointer_events {
+            PointerEvents::None => (false, false),
+            PointerEvents::BoxNone => (false, true),
+            PointerEvents::BoxOnly => (true, false),
+            _ => (true, true),
+        };
+        // Children can be outside of their parent, unless it cuts them off.
+        let is_visible = !data.clips || boxes::inside(data).contains(local);
+        let child = (children && is_visible)
+            .then(|| self.hit_test_children(view, point, from_window, cursor))
+            .flatten();
+        child.or_else(|| {
+            (itself && boxes::is_touchable(data, local)).then_some(Target {
+                tag,
+                from_window,
+                cursor,
             })
         })
     }

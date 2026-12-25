@@ -49,6 +49,7 @@ class Instance {
   void mouse(const MouseEvent& event) const;
   void focus_changed(int32_t tag, bool is_focused) const;
   void press(int32_t tag) const;
+  void request_close(int32_t tag) const;
   void activate(int32_t tag) const;
   void accessibility_action(int32_t tag, rust::Str name) const;
   void key(int32_t tag, const KeyPress& key) const;

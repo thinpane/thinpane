@@ -445,6 +445,26 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('CutText', () => CutText);
+// Says what its modal hears and how large it is, and closes it when it's asked to.
+function Modals() {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <View style={{padding: 10}}>
+      <ReactNative.Modal
+        animationType="slide"
+        visible={isOpen}
+        onShow={() => console.log('shown')}
+        onRequestClose={() => setIsOpen(false)}>
+        <View
+          onLayout={({nativeEvent: {layout}}) => console.log(`${layout.width}x${layout.height}`)}
+          style={{flex: 1}}
+        />
+      </ReactNative.Modal>
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('Everything', () => Everything);
 AppRegistry.registerComponent('Keys', () => Keys);
 AppRegistry.registerComponent('Hovered', () => Hovered);

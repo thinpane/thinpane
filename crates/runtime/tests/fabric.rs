@@ -16,8 +16,8 @@ use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate,
     DragPhase, Edges, Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress,
-    LinkRequest, LogLevel, Modifiers, MountOperation, MouseAction, MouseEvent, Offset,
-    PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput,
+    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, MouseAction, MouseEvent,
+    Offset, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, SubmitBehavior, TextInput,
     TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 use text::TextLayout;
@@ -133,6 +133,7 @@ struct Node {
 #[derive(Debug)]
 struct Tree {
     nodes: HashMap<i32, Node>,
+    modals: HashMap<i32, ModalAnimation>,
     /// Operations that only do something in a host.
     commands: Vec<MountOperation>,
 }
@@ -141,6 +142,7 @@ impl Tree {
     fn new() -> Self {
         Self {
             nodes: HashMap::from([(ROOT_TAG, Node::default())]),
+            modals: HashMap::new(),
             commands: Vec::new(),
         }
     }
@@ -157,6 +159,7 @@ impl Tree {
             MountOperation::Delete { tag } => {
                 let node = self.nodes.remove(tag).expect("no such view");
                 assert_eq!(node.parent, None);
+                self.modals.remove(tag);
             }
             MountOperation::Insert {
                 tag,
@@ -185,6 +188,10 @@ impl Tree {
             // The window's tests check what it says.
             MountOperation::SetAccessibility { tag, .. } | MountOperation::SetLinks { tag, .. } => {
                 self.node(*tag);
+            }
+            MountOperation::SetModal { tag, animation } => {
+                self.node(*tag);
+                self.modals.insert(*tag, *animation);
             }
             MountOperation::SetImage { tag, image } => {
                 self.node(*tag).image = Some(image.clone());
@@ -1070,6 +1077,33 @@ fn reports_errors_from_components() {
 }
 
 #[test]
+fn opens_modals_as_large_as_the_window() {
+    let mut app = App::start("Modals");
+    let WindowMetrics { width, height, .. } = WINDOW;
+    // Right from the start.
+    let size = format!("{width}x{height}");
+    let mut log = app.log_until("shown");
+    if !log.contains(&size) {
+        log.extend(app.log_until(&size));
+    }
+    log.retain(|message| message.ends_with(char::is_numeric));
+    assert_eq!(log, [size]);
+
+    app.runtime.resize(WindowMetrics {
+        width: 300.0,
+        height: 200.0,
+        ..WINDOW
+    });
+    app.log_until("300x200");
+    let modals: Vec<_> = app.tree.modals.drain().collect();
+    let [(modal, ModalAnimation::Slide)] = modals[..] else {
+        panic!("{modals:?}");
+    };
+    app.runtime.request_close(modal);
+    app.update_until(|tree| !tree.nodes.contains_key(&modal));
+}
+
+#[test]
 fn reports_unsupported_components() {
     let log = App::start("Unsupported").log_until("shown");
     let reports: Vec<_> = log
@@ -1111,7 +1145,6 @@ fn has_all_of_react_native() {
         &component("ActivityIndicatorView"),
         &component("AndroidDrawerLayout"),
         &component("AndroidProgressBar"),
-        &component("ModalHostView"),
         &component("Switch"),
         "ToastAndroid is not supported on this platform.",
         "copied text é👋",

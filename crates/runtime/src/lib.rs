@@ -22,9 +22,9 @@ pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
     CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragPhase, EdgeColors,
     Edges, Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
-    JsError, KeyPress, Length, LiveRegion, Modifiers, MouseAction, MouseEvent, Offset,
-    OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode, Scrolling,
-    StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
+    JsError, KeyPress, Length, LiveRegion, ModalAnimation, Modifiers, MouseAction, MouseEvent,
+    Offset, OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode,
+    Scrolling, StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
     TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
 };
 pub use text::TextContext;
@@ -94,6 +94,14 @@ mod ffi {
         /// Whether the keyboard can go to it.
         focusable: bool,
         scrolling: Scrolling,
+    }
+
+    /// How a modal opens and closes.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum ModalAnimation {
+        None,
+        Fade,
+        Slide,
     }
 
     /// What the mouse looks like, with the names CSS has.
@@ -977,6 +985,7 @@ mod ffi {
 
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
+        fn set_modal(self: &mut Transaction, tag: i32, animation: ModalAnimation);
         fn delete_view(self: &mut Transaction, tag: i32);
         fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
         fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
@@ -1057,6 +1066,7 @@ mod ffi {
         fn mouse(&self, event: &MouseEvent);
         fn focus_changed(&self, tag: i32, is_focused: bool);
         fn press(&self, tag: i32);
+        fn request_close(&self, tag: i32);
         fn activate(&self, tag: i32);
         fn accessibility_action(&self, tag: i32, name: &str);
         fn key(&self, tag: i32, key: &KeyPress);
@@ -1243,6 +1253,12 @@ pub enum MountOperation {
     Delete {
         tag: i32,
     },
+    /// Makes a view a modal, which covers the window wherever it is in the tree. It comes
+    /// before `Insert` and `Update`.
+    SetModal {
+        tag: i32,
+        animation: ModalAnimation,
+    },
     /// Adds a view to a parent, at an index among its children.
     Insert {
         tag: i32,
@@ -1336,6 +1352,11 @@ struct Transaction {
 impl Transaction {
     fn create(&mut self, tag: i32) {
         self.operations.push(MountOperation::Create { tag });
+    }
+
+    fn set_modal(&mut self, tag: i32, animation: ModalAnimation) {
+        self.operations
+            .push(MountOperation::SetModal { tag, animation });
     }
 
     fn delete_view(&mut self, tag: i32) {
@@ -1668,6 +1689,11 @@ impl Runtime {
     /// Presses a view without touching it, as with a key.
     pub fn press(&self, tag: i32) {
         self.instance.press(tag);
+    }
+
+    /// Tells the app that the user wants to close a modal.
+    pub fn request_close(&self, tag: i32) {
+        self.instance.request_close(tag);
     }
 
     /// Presses a view or a link in a `Text` for an assistive tool.

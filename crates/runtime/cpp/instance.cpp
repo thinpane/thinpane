@@ -280,6 +280,10 @@ void Instance::press(int32_t tag) const {
   state_->fabric->press(tag);
 }
 
+void Instance::request_close(int32_t tag) const {
+  state_->fabric->requestClose(tag);
+}
+
 void Instance::activate(int32_t tag) const {
   state_->fabric->activate(tag);
 }

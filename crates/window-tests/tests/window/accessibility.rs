@@ -544,6 +544,19 @@ fn tells_screen_readers_where_things_are() {
 }
 
 #[test]
+fn tells_screen_readers_only_of_the_modal() {
+    let (mut desktop, mut app) = Desktop::open("ToldModal", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for(
+        &mut app,
+        r#"window "ToldModal" focused
+  dialog "" modal
+    text "In front"
+"#,
+    );
+}
+
+#[test]
 fn screen_readers_can_start_later() {
     let (mut desktop, mut app) = Desktop::open("AccessibleDialog", false);
     app.wait_for(|picture| !picture.is_blank());

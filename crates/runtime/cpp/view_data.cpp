@@ -9,6 +9,7 @@
 #include <react/renderer/components/view/BaseViewProps.h>
 
 #include "image_view.h"
+#include "modal.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
 #include "text_input.h"
@@ -467,8 +468,13 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   // Drawing is flat, so the parts of the matrix about depth aren't used.
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
   const auto& matrix = transform.matrix;
+  auto frame = shadowView.layoutMetrics.frame;
+  if (isModal(shadowView)) {
+    // It covers the window, wherever it is in the tree.
+    frame.origin = {};
+  }
   return ViewData{
-      .frame = toFrame(shadowView.layoutMetrics.frame),
+      .frame = toFrame(frame),
       .transform =
           Transform{
               .xx = matrix[0],

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use accesskit::{
     Action, ActionData, ActionRequest, CustomAction, Live, Node, NodeId, Rect, Role, Toggled,
 };
-use kurbo::{Affine, Size};
+use kurbo::{Affine, Size, Vec2};
 use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
 
 use super::{View, ViewTree, placement, size, text_runs::from_id};
@@ -40,7 +40,13 @@ impl ViewTree {
         window.set_label(title);
         window.set_bounds(to_rect(size));
         window.set_transform(accesskit::Affine::scale(scale));
-        let children = self.describe_children(&self.views[&ROOT_TAG], false, &mut description);
+        let children = match self.front_modal() {
+            Some(modal) => self
+                .describe_with_children(modal, Vec2::ZERO, false, &mut description)
+                .into_iter()
+                .collect(),
+            None => self.describe_children(&self.views[&ROOT_TAG], false, &mut description),
+        };
         window.set_children(children);
         description.nodes.push((ROOT, window));
         description.nodes
@@ -187,34 +193,45 @@ impl ViewTree {
     ) -> Vec<NodeId> {
         self.told_children(parent)
             .filter_map(|tag| {
-                if description.out_of_view.contains(&tag) {
-                    return None;
-                }
-                let view = &self.views[&tag];
-                let mut node = self.describe_view(tag, in_element);
-                let in_element = is_read_as_one(view) || (in_element && self.is_content(tag));
-                let (_, data) = self.mounted(tag);
-                if data.clips && node.role() != Role::GenericContainer {
-                    self.leave_out_of_view(view, in_element, &mut description.out_of_view);
-                }
-                let mut children = describe_links(view, &mut description.nodes);
-                let first = description.nodes.len();
-                children.extend(self.describe_children(view, in_element, description));
-                // AccessKit would take the letters of a text in it for its own.
-                let has_letters = description.nodes[first..]
-                    .iter()
-                    .any(|(_, node)| node.role() == Role::TextRun);
-                if !has_letters && self.has_letters(tag, &node) {
-                    children.extend(self.describe_text(tag, &mut node, description));
-                }
-                node.set_children(children);
-                node.set_bounds(to_rect(size(data)));
-                let to_parent = Affine::translate(-parent.scroll) * placement(data);
-                node.set_transform(accesskit::Affine::new(to_parent.as_coeffs()));
-                description.nodes.push((to_id(tag), node));
-                Some(to_id(tag))
+                self.describe_with_children(tag, parent.scroll, in_element, description)
             })
             .collect()
+    }
+
+    /// `scroll` is that of the view it's in.
+    fn describe_with_children(
+        &self,
+        tag: i32,
+        scroll: Vec2,
+        in_element: bool,
+        description: &mut Description,
+    ) -> Option<NodeId> {
+        if description.out_of_view.contains(&tag) {
+            return None;
+        }
+        let view = &self.views[&tag];
+        let mut node = self.describe_view(tag, in_element);
+        let in_element = is_read_as_one(view) || (in_element && self.is_content(tag));
+        let (_, data) = self.mounted(tag);
+        if data.clips && node.role() != Role::GenericContainer {
+            self.leave_out_of_view(view, in_element, &mut description.out_of_view);
+        }
+        let mut children = describe_links(view, &mut description.nodes);
+        let first = description.nodes.len();
+        children.extend(self.describe_children(view, in_element, description));
+        // AccessKit would take the letters of a text in it for its own.
+        let has_letters = description.nodes[first..]
+            .iter()
+            .any(|(_, node)| node.role() == Role::TextRun);
+        if !has_letters && self.has_letters(tag, &node) {
+            children.extend(self.describe_text(tag, &mut node, description));
+        }
+        node.set_children(children);
+        node.set_bounds(to_rect(size(data)));
+        let to_parent = Affine::translate(-scroll) * placement(data);
+        node.set_transform(accesskit::Affine::new(to_parent.as_coeffs()));
+        description.nodes.push((to_id(tag), node));
+        Some(to_id(tag))
     }
 
     /// Whether assistive tools can read a view's text by letter. AccessKit lets them only
@@ -548,7 +565,9 @@ fn role(view: &View) -> Role {
     let is_described = told.is_some_and(|told| {
         told.is_element || !told.label.is_empty() || !told.labelled_by.is_empty()
     });
-    if view.text.is_some() {
+    if told.is_some_and(|told| told.is_modal) {
+        Role::Dialog
+    } else if view.text.is_some() {
         Role::Label
     } else if view.image.is_some() && is_described {
         Role::Image

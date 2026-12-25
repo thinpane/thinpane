@@ -1,7 +1,6 @@
 //! Scrolling with the keyboard.
 
 use kurbo::{Affine, Vec2};
-use runtime::ROOT_TAG;
 
 use super::{ViewTree, linear, placement, size};
 
@@ -43,7 +42,7 @@ impl ViewTree {
         if is_inside {
             return false;
         }
-        self.first_scrolling(ROOT_TAG, scroll)
+        self.first_scrolling(self.front(), scroll)
             .is_some_and(|(tag, delta)| self.scroll_to(tag, self.views[&tag].scroll + delta))
     }
 
@@ -87,10 +86,10 @@ impl ViewTree {
     /// nothing.
     fn direction_from_window(&self, mut tag: i32) -> Option<Affine> {
         let mut to_window = Affine::IDENTITY;
-        while tag != ROOT_TAG {
-            let (view, data) = self.mounted(tag);
+        while let Some(parent) = self.views[&tag].parent {
+            let (_, data) = self.mounted(tag);
             to_window = linear(placement(data)) * to_window;
-            tag = view.parent?;
+            tag = parent;
         }
         (to_window.determinant() != 0.0).then(|| to_window.inverse())
     }

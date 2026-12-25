@@ -15,6 +15,7 @@
 
 #include "accessibility.h"
 #include "image_view.h"
+#include "modal.h"
 #include "runtime/src/lib.rs.h"
 #include "scroll_view.h"
 #include "selectable_text.h"
@@ -51,6 +52,7 @@ const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
       react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<ModalComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<SelectableTextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<TextInputComponentDescriptor>(),
   };
@@ -96,6 +98,7 @@ react::SchedulerToolbox makeToolbox(
     react::ReactInstance& react,
     const react::ComponentDescriptorProviderRegistry& components,
     const std::shared_ptr<const TextLayouts>& textLayouts,
+    const std::shared_ptr<const WindowSize>& windowSize,
     const std::shared_ptr<Choreographer>& choreographer,
     const std::shared_ptr<AnimatedCommits>& animatedCommits) {
   auto runtimeScheduler = react.getRuntimeScheduler();
@@ -105,6 +108,8 @@ react::SchedulerToolbox makeToolbox(
   context->insert(
       react::TextLayoutManagerKey,
       std::static_pointer_cast<const react::TextLayoutManager>(textLayouts));
+
+  context->insert(WindowSizeKey, windowSize);
 
   react::SchedulerToolbox toolbox;
   toolbox.contextContainer = context;
@@ -125,8 +130,12 @@ react::SchedulerToolbox makeToolbox(
   return toolbox;
 }
 
+react::Size toSize(const WindowMetrics& metrics) {
+  return {.width = metrics.width, .height = metrics.height};
+}
+
 react::LayoutConstraints toConstraints(const WindowMetrics& metrics) {
-  react::Size size{.width = metrics.width, .height = metrics.height};
+  const auto size = toSize(metrics);
   return {
       .minimumSize = size,
       .maximumSize = size,
@@ -179,11 +188,13 @@ Fabric::Fabric(
     : events_(std::move(events)),
       components_(makeComponents(events_)),
       textLayouts_(std::make_shared<const TextLayouts>(std::move(textContext))),
+      windowSize_(std::make_shared<WindowSize>()),
       choreographer_(
           std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
       animatedCommits_(std::make_shared<AnimatedCommits>()),
       scheduler_(
-          makeToolbox(react, *components_, textLayouts_, choreographer_, animatedCommits_),
+          makeToolbox(
+              react, *components_, textLayouts_, windowSize_, choreographer_, animatedCommits_),
           nullptr,
           this) {}
 
@@ -197,13 +208,20 @@ bool Fabric::hasComponent(const std::string& name) {
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
   surface_ = std::make_unique<react::SurfaceHandler>(app, kSurfaceId);
   scheduler_.registerSurface(*surface_);
+  windowSize_->store(toSize(metrics));
   surface_->constraintLayout(toConstraints(metrics), toContext(metrics));
   surface_->start();
 }
 
 void Fabric::resize(const WindowMetrics& metrics) {
   if (surface_) {
+    windowSize_->store(toSize(metrics));
     surface_->constraintLayout(toConstraints(metrics), toContext(metrics));
+    for (const auto& [tag, view] : views_) {
+      if (isModal(view)) {
+        resizeModal(view, *windowSize_);
+      }
+    }
   }
 }
 
@@ -290,11 +308,19 @@ void Fabric::takeMutations(Transaction& transaction) {
         transaction.delete_view(oldView.tag);
         break;
       case react::ShadowViewMutation::Insert:
+        if (isModal(newView)) {
+          transaction.set_modal(newView.tag, toModalAnimation(newView));
+        }
         transaction.insert(newView.tag, mutation.parentTag, mutation.index, toViewData(newView));
         transaction.set_accessibility(newView.tag, toAccessibility(newView));
         setContent(transaction, newView);
         if (isText(newView)) {
           updateLinks(newView, false);
+        }
+        if (isModal(newView) && !views_.contains(newView.tag)) {
+          // The window may have another size since it was made.
+          resizeModal(newView, *windowSize_);
+          modalEmitter(newView).onShow({});
         }
         mount(newView);
         break;
@@ -302,6 +328,9 @@ void Fabric::takeMutations(Transaction& transaction) {
         transaction.remove(oldView.tag, mutation.parentTag, mutation.index);
         break;
       case react::ShadowViewMutation::Update:
+        if (isModal(newView)) {
+          transaction.set_modal(newView.tag, toModalAnimation(newView));
+        }
         transaction.update(newView.tag, toViewData(newView));
         if (newView.props != oldView.props) {
           transaction.set_accessibility(newView.tag, toAccessibility(newView));
@@ -655,6 +684,12 @@ void Fabric::focusChanged(react::Tag tag, bool isFocused) {
 void Fabric::press(react::Tag tag) {
   if (auto view = views_.find(tag); view != views_.end()) {
     host::press(*view->second.eventEmitter);
+  }
+}
+
+void Fabric::requestClose(react::Tag tag) {
+  if (auto view = views_.find(tag); view != views_.end() && isModal(view->second)) {
+    modalEmitter(view->second).onRequestClose({});
   }
 }
 

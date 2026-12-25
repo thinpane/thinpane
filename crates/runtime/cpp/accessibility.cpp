@@ -6,6 +6,7 @@
 #include <react/renderer/components/view/ViewProps.h>
 #include <react/renderer/components/view/accessibilityPropsConversions.h>
 
+#include "modal.h"
 #include "runtime/src/lib.rs.h"
 #include "text_input.h"
 
@@ -83,7 +84,7 @@ Accessibility toAccessibility(const react::ShadowView& view) {
       .is_hidden = props.accessibilityElementsHidden ||
           props.importantForAccessibility == ImportantForAccessibility::NoHideDescendants,
       .is_ignored = props.importantForAccessibility == ImportantForAccessibility::No,
-      .is_modal = props.accessibilityViewIsModal,
+      .is_modal = props.accessibilityViewIsModal || isModal(view),
       .live_region = toLiveRegion(props.accessibilityLiveRegion),
       .is_disabled = state.disabled,
       .is_busy = state.busy,

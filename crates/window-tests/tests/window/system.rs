@@ -6,6 +6,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     process::Command,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use test_compositor::{App, Board, Key, Picture};
@@ -156,6 +157,29 @@ fn follows_what_the_user_needs() {
     desktop.change(REDUCED_MOTION, 0_u32);
     desktop.change(CONTRAST, 1_u32);
     app.wait_for(|picture| has_colors(picture, RED, GREEN));
+}
+
+#[test]
+fn modals_only_move_if_the_user_wants() {
+    let (desktop, mut app) = Desktop::open("SlidingModal", [(REDUCED_MOTION, 1_u32.into())]);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+    // Whether it's ever seen on its way.
+    let moves = |app: &mut App| {
+        let mut moves = false;
+        app.click(50, 50);
+        app.watch(
+            Duration::from_millis(600),
+            60,
+            |_| {},
+            |picture| moves |= picture.pixel(50, 1) != picture.pixel(50, 238),
+        );
+        moves
+    };
+    assert!(!moves(&mut app));
+    app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    desktop.change(REDUCED_MOTION, 0_u32);
+    // The app hears of it a moment later, so the first may still not move.
+    assert!((0..3).any(|_| moves(&mut app)));
 }
 
 /// GNOME turns it off with a setting.

@@ -12,6 +12,7 @@ import {
   Image,
   ImageBackground,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   SectionList,
@@ -1484,6 +1485,12 @@ function ShortImage({report}) {
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#00000080',
+  },
   window: {flex: 1, flexDirection: 'row', backgroundColor: '#ffffff'},
   grid: {flexWrap: 'wrap', alignContent: 'flex-start', gap: 20, padding: 20},
   texts: {width: 180, alignItems: 'flex-start', gap: 8},
@@ -1737,6 +1744,66 @@ function UserNeeds() {
   );
 }
 
+// The button opens a modal from inside a small view that cuts off what's in it. The first
+// button in there opens another in the same way, and the second closes everything, which
+// makes the window blue. Escape does that too, but only without modals.
+function Modals() {
+  const [open, setOpen] = useState(0);
+  const [isBlue, setIsBlue] = useState(false);
+  const closeAll = () => {
+    setOpen(0);
+    setIsBlue(true);
+  };
+  useShortcut('Escape', closeAll);
+  const cut = {position: 'absolute', left: 150, top: 150, width: 10, height: 10, overflow: 'hidden'};
+  return (
+    <ScrollView style={{backgroundColor: isBlue ? '#0000ff' : '#ffffff'}}>
+      <FocusedButton onPress={() => setOpen(1)} />
+      <View style={cut}>
+        <Modal transparent visible={open > 0} onRequestClose={() => setOpen(0)}>
+          <View style={styles.backdrop}>
+            <View style={{width: 150, height: 100, backgroundColor: '#ffff00'}}>
+              <FocusedButton onPress={() => setOpen(2)} />
+              <FocusedButton onPress={closeAll} />
+              <Modal visible={open > 1} backdropColor="#00ffff" onRequestClose={() => setOpen(1)}>
+                <FocusedButton onPress={closeAll} />
+              </Modal>
+            </View>
+          </View>
+        </Modal>
+      </View>
+      <View style={{height: 600}} />
+    </ScrollView>
+  );
+}
+
+// A press opens a blue modal, and another closes it again.
+function MovingModal({animationType}) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <Pressable onPress={() => setIsOpen(true)} style={{flex: 1, backgroundColor: '#ff0000'}}>
+      <Modal visible={isOpen} animationType={animationType} backdropColor="#0000ff">
+        <Pressable onPress={() => setIsOpen(false)} style={{flex: 1}} />
+      </Modal>
+    </Pressable>
+  );
+}
+
+function ToldModal() {
+  return (
+    <View>
+      <Text>Behind</Text>
+      <Modal>
+        <Text>In front</Text>
+      </Modal>
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('Modals', () => Modals);
+AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);
+AppRegistry.registerComponent('SlidingModal', () => () => <MovingModal animationType="slide" />);
+AppRegistry.registerComponent('ToldModal', () => ToldModal);
 AppRegistry.registerComponent('Announcing', () => Announcing);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('AppFonts', () => AppFonts);

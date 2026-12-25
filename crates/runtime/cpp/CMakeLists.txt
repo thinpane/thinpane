@@ -64,6 +64,7 @@ set(react_common_directories
   react/renderer/componentregistry/native
   react/renderer/components/image
   react/renderer/components/legacyviewmanagerinterop
+  react/renderer/components/modal
   react/renderer/components/root
   react/renderer/components/scrollview
   react/renderer/components/text
@@ -113,6 +114,7 @@ add_library(host STATIC
   fabric.cpp
   instance.cpp
   js_thread.cpp
+  modal.cpp
   native_modules.cpp
   networking.cpp
   platform/react/renderer/components/view/HostPlatformViewProps.cpp
@@ -135,6 +137,7 @@ target_link_libraries(host PRIVATE
   react_nativemodule_defaults
   react_renderer_scheduler
   rrc_image
+  rrc_modal
   rrc_root
   rrc_text
   rrc_unimplementedview

@@ -156,7 +156,7 @@ impl Host<'_> {
         OpenWindow {
             runtime,
             metrics,
-            tree: ViewTree::new(),
+            tree: self.tree(),
             images,
             pointer: Pointer::default(),
             shortcuts,
@@ -204,7 +204,7 @@ impl Host<'_> {
         let open = OpenWindow {
             runtime,
             metrics,
-            tree: ViewTree::new(),
+            tree: self.tree(),
             images,
             pointer: pointer.for_new_app(),
             shortcuts,
@@ -226,6 +226,12 @@ impl Host<'_> {
         open.report_assistance();
         open.window.request_redraw();
         open
+    }
+
+    fn tree(&self) -> ViewTree {
+        let mut tree = ViewTree::new();
+        tree.reduces_motion = self.preferences.reduced_motion;
+        tree
     }
 
     fn start_app(
@@ -303,6 +309,7 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction());
+        let is_moving = self.tree.move_modals(Instant::now());
         self.tree.measure_composition();
         self.report_editing();
         self.report_focus();
@@ -329,6 +336,9 @@ impl OpenWindow {
                 Affine::scale(scale),
             );
         });
+        if is_moving {
+            self.window.request_redraw();
+        }
     }
 
     /// Tells the app whether there are assistive tools.
@@ -403,6 +413,9 @@ impl OpenWindow {
         let edit = (has_field || self.tree.has_selection())
             .then(|| Edit::from_key(&press, event.text.as_deref()))
             .flatten();
+        if self.close_modal(event) {
+            return;
+        }
         if self.press_shortcut(event, &press, has_field && edit.is_some()) {
             return;
         }
@@ -447,6 +460,21 @@ impl OpenWindow {
                 }
             }
         }
+    }
+
+    /// Asks the app to close the modal in front if the key does that. Returns whether it
+    /// does.
+    fn close_modal(&self, event: &KeyEvent) -> bool {
+        let is_escape = event.logical_key == Key::Named(NamedKey::Escape)
+            && self.pointer.modifiers() == Modifiers::default();
+        let Some(modal) = self.tree.front_modal().filter(|_| is_escape) else {
+            return false;
+        };
+        self.report_key(event);
+        if !event.repeat {
+            self.runtime.request_close(modal);
+        }
+        true
     }
 
     /// Returns whether the key means something in the focused `TextInput`, or else for the
@@ -767,6 +795,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             }
             (Wake::Preferences(preferences), Some(open)) => {
                 open.runtime.set_preferences(preferences);
+                open.tree.reduces_motion = preferences.reduced_motion;
                 let theme = appearance::theme(preferences.color_scheme, open.color_scheme);
                 open.window.set_theme(theme);
             }
