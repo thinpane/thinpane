@@ -4,13 +4,20 @@ use std::time::Instant;
 
 use kurbo::{Point, Vec2};
 use runtime::ScrollPhase;
+use text::Unit;
 use winit::{
     dpi::LogicalPosition,
     event::{Touch, TouchPhase},
 };
 
 use super::OpenWindow;
-use crate::{fingers::FingerId, menu::Pressed};
+use crate::{
+    fingers::{FingerId, Lifted},
+    menu::Pressed,
+};
+
+/// Where the menu opens, for the finger not to hide it.
+const BELOW_FINGER: Vec2 = Vec2::new(0.0, 16.0);
 
 impl OpenWindow {
     pub(super) fn handle_finger(&mut self, touch: &Touch) {
@@ -46,12 +53,41 @@ impl OpenWindow {
             TouchPhase::Ended => {
                 self.report_scrolling();
                 let (tree, runtime) = (&self.tree, &self.runtime);
-                if let Some(swipe) = self.fingers.release(id, modifiers, tree, runtime) {
-                    let now = Instant::now();
-                    self.let_go(swipe.tag, swipe.velocity(now), now);
+                match self.fingers.release(id, modifiers, tree, runtime) {
+                    Some(Lifted::Swipe(swipe)) => {
+                        let now = Instant::now();
+                        self.let_go(swipe.tag, swipe.velocity(now), now);
+                    }
+                    Some(Lifted::Tap {
+                        target,
+                        position,
+                        count,
+                    }) => {
+                        self.press_text_at(target, position, count);
+                        self.share_selection();
+                    }
+                    None => {}
                 }
             }
             TouchPhase::Cancelled => self.cancel_finger(id),
+        }
+    }
+
+    /// Has to be called when [`Fingers::next_hold`] is. Selects a word, and opens the menu
+    /// for it.
+    ///
+    /// [`Fingers::next_hold`]: crate::fingers::Fingers::next_hold
+    pub(super) fn check_held_finger(&mut self, now: Instant) {
+        let Some((id, position)) = self.fingers.take_held(now) else {
+            return;
+        };
+        if self.menu.is_none() && self.tree.press_for_menu(position, Unit::Word) {
+            let modifiers = self.pointer.modifiers();
+            // Lifting it is neither a press nor for the menu.
+            self.fingers
+                .finish(id, modifiers, &self.tree, &self.runtime);
+            self.share_selection();
+            self.open_menu(position + BELOW_FINGER);
         }
     }
 

@@ -20,7 +20,7 @@ use runtime::{
     ClipboardRequest, ColorScheme, Debugger, ImageRequest, Modifiers, Offset, Preferences, Runtime,
     ScrollPhase, WindowMetrics, WindowRequest, WindowState,
 };
-use text::FontFile;
+use text::{FontFile, Unit};
 use url::Url;
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesExtWayland};
@@ -937,7 +937,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                         }
                         if button == MouseButton::Right
                             && let Some(position) = open.pointer.position()
-                            && open.tree.press_for_menu(position)
+                            && open.tree.press_for_menu(position, Unit::Character)
                         {
                             open.open_menu(position);
                         }
@@ -1007,10 +1007,12 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(open) = &mut self.open
-            && open.tree.bars.take_due(Instant::now())
-        {
-            open.window.request_redraw();
+        if let Some(open) = &mut self.open {
+            let now = Instant::now();
+            open.check_held_finger(now);
+            if open.tree.bars.take_due(now) {
+                open.window.request_redraw();
+            }
         }
         let next = self.open.as_ref().and_then(|open| {
             let blink = open.blink.next(Instant::now());
@@ -1018,6 +1020,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             blink
                 .into_iter()
                 .chain(open.frames.next())
+                .chain(open.fingers.next_hold())
                 .chain(bars)
                 .min()
         });

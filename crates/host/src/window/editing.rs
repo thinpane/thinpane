@@ -1,5 +1,6 @@
 //! Selecting and changing text, with the mouse, keys and input methods.
 
+use kurbo::Point;
 use text::Unit;
 use winit::event::Ime;
 
@@ -8,27 +9,32 @@ use crate::{
     clipboard::Board,
     delegate::{Place, Wake},
     keys::Edit,
+    tree::Target,
 };
 
 impl OpenWindow {
     /// Puts the focus and the text cursor where the main button was pressed.
     pub(super) fn press_text(&mut self) {
-        let pressed = self.pointer.pressed();
+        if let Some(position) = self.pointer.position() {
+            self.press_text_at(self.pointer.pressed(), position, self.pointer.clicks());
+        }
+    }
+
+    /// The same for the last of a number of clicks or taps on a view.
+    pub(super) fn press_text_at(&mut self, pressed: Option<Target>, position: Point, clicks: u32) {
         let before = self.tree.focused_field();
         self.tree.focus_pressed(pressed.map(|target| target.tag));
-        if let Some(position) = self.pointer.position() {
-            let unit = match self.pointer.clicks() % 3 {
-                1 => Unit::Character,
-                2 => Unit::Word,
-                _ => Unit::Paragraph,
-            };
-            let extend = self.pointer.modifiers().shift;
-            self.tree.press_selection(pressed, position, unit, extend);
-            if let Some(target) = pressed {
-                let was_focused = before == Some(target.tag);
-                self.tree
-                    .press_field(target, position, unit, extend, was_focused);
-            }
+        let unit = match clicks % 3 {
+            1 => Unit::Character,
+            2 => Unit::Word,
+            _ => Unit::Paragraph,
+        };
+        let extend = self.pointer.modifiers().shift;
+        self.tree.press_selection(pressed, position, unit, extend);
+        if let Some(target) = pressed {
+            let was_focused = before == Some(target.tag);
+            self.tree
+                .press_field(target, position, unit, extend, was_focused);
         }
         self.report_text();
     }

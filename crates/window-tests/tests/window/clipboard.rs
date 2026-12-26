@@ -152,7 +152,7 @@ fn has_the_clipboard_of_react_native() {
 }
 
 /// Where an item of a menu is that opened at a point.
-fn item(at: (u32, u32), index: u32) -> (u32, u32) {
+pub fn item(at: (u32, u32), index: u32) -> (u32, u32) {
     (at.0 + 30, at.1 + 20 + index * 28)
 }
 

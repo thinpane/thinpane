@@ -182,8 +182,9 @@ impl ViewTree {
     }
 
     /// Gets the text at a point in the window ready for its menu, if there's one that has
-    /// it. What's selected stays that way if the point is on it. Returns whether there's one.
-    pub fn press_for_menu(&mut self, position: Point) -> bool {
+    /// it. What's selected stays that way if the point is on it, or else what's there is.
+    /// Returns whether there's one.
+    pub fn press_for_menu(&mut self, position: Point, unit: Unit) -> bool {
         let Some(target) = self.hit_test(position) else {
             return false;
         };
@@ -196,7 +197,7 @@ impl ViewTree {
             let was_focused = self.focused_field() == Some(target.tag);
             if !was_focused || !field.is_selected_at(point) {
                 self.focus_pressed(Some(target.tag));
-                self.press_field(target, position, Unit::Character, false, was_focused);
+                self.press_field(target, position, unit, false, was_focused);
             }
             return self.focused_field() == Some(target.tag);
         }
@@ -205,7 +206,7 @@ impl ViewTree {
         }
         if !self.is_text_selected_at(target.tag, point) {
             self.focus_pressed(Some(target.tag));
-            self.press_selection(Some(target), position, Unit::Character, false);
+            self.press_selection(Some(target), position, unit, false);
         }
         true
     }

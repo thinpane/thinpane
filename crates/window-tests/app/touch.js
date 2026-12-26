@@ -1,17 +1,20 @@
 import {useState} from 'react';
 import {AppRegistry, PanResponder, Pressable, ScrollView, View} from 'react-native';
 
-// Two buttons side by side, which are green while pressed. Each press makes the bar
-// below longer.
+// Two buttons side by side, which are green while pressed, and blue once that takes long.
+// Each press makes the bar below longer.
 function TwoButtons() {
   const [presses, setPresses] = useState(0);
+  const [isLong, setLong] = useState(false);
   const button = (
     <Pressable
+      onLongPress={() => setLong(true)}
       onPress={() => setPresses(count => count + 1)}
+      onPressOut={() => setLong(false)}
       style={({pressed}) => ({
         width: 100,
         height: 100,
-        backgroundColor: pressed ? '#00ff00' : '#ff0000',
+        backgroundColor: isLong ? '#0000ff' : pressed ? '#00ff00' : '#ff0000',
       })}
     />
   );

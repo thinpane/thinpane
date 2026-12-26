@@ -1,20 +1,26 @@
 //! Fingers on a touchscreen, which React Native hears of like of the mouse: as pointer
 //! events, and as touches.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kurbo::{Point, Vec2};
 use runtime::{Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
 use winit::event::DeviceId;
 
 use crate::{
-    input::{MAIN, pointer_event, touch},
+    input::{Clicks, MAIN, pointer_event, touch},
     swipe::Swipe,
     tree::{Target, ViewTree},
 };
 
 /// How far a finger has to move to scroll instead of pressing.
 const SCROLL_DISTANCE: f64 = 8.0;
+
+/// How far apart taps can be to count as one double tap.
+const DOUBLE_TAP_DISTANCE: f64 = 20.0;
+
+/// How long a finger has to stay for the menu of a text.
+const HOLD_TIME: Duration = Duration::from_millis(500);
 
 /// What the system calls a finger.
 pub type FingerId = (DeviceId, u64);
@@ -23,6 +29,26 @@ pub type FingerId = (DeviceId, u64);
 #[derive(Default)]
 pub struct Fingers {
     down: Vec<Finger>,
+    taps: Clicks,
+}
+
+/// What a finger did until it was lifted.
+pub enum Lifted {
+    /// It scrolled, and no other finger does that with the same view.
+    Swipe(Swipe),
+    Tap {
+        target: Option<Target>,
+        position: Point,
+        /// How many there were in a row.
+        count: u32,
+    },
+}
+
+enum Use {
+    Press,
+    Scroll(Swipe),
+    /// It opened a menu, and nothing is left to do.
+    Done,
 }
 
 struct Finger {
@@ -35,8 +61,9 @@ struct Finger {
     position: Point,
     /// What it went down on.
     pressed: Option<Target>,
-    /// Once it scrolls a view, and presses nothing any more.
-    swipe: Option<Swipe>,
+    is_for: Use,
+    /// When it has been held, while it's the only one and hasn't moved.
+    hold: Option<Instant>,
 }
 
 impl Fingers {
@@ -52,14 +79,19 @@ impl Fingers {
         tree: &ViewTree,
         runtime: &Runtime,
     ) {
+        for other in &mut self.down {
+            other.hold = None;
+        }
+        let is_primary = self.down.is_empty();
         let finger = Finger {
             id,
             number: self.free_number(),
-            is_primary: self.down.is_empty(),
+            is_primary,
             start: position,
             position,
             pressed: tree.hit_test(position),
-            swipe: None,
+            is_for: Use::Press,
+            hold: is_primary.then(|| Instant::now() + HOLD_TIME),
         };
         finger.report(PointerAction::Down, finger.pressed, modifiers, runtime);
         finger.touch(TouchPhase::Start, runtime);
@@ -80,52 +112,88 @@ impl Fingers {
         // The content follows the finger, so it scrolls the other way.
         let mut delta = finger.position - position;
         finger.position = position;
+        if finger.has_moved() {
+            finger.hold = None;
+        }
         let mut started = None;
-        if finger.swipe.is_none() {
+        if matches!(finger.is_for, Use::Press) {
             if let Some((tag, start)) = finger.scrolled(tree, runtime) {
                 finger.cancel(modifiers, tree, runtime);
-                finger.swipe = Some(Swipe::new(tag));
+                finger.is_for = Use::Scroll(Swipe::new(tag));
                 delta = start;
                 started = Some(tag);
             } else {
                 let target = tree.hit_test(position);
                 finger.report(PointerAction::Move, target, modifiers, runtime);
                 finger.touch(TouchPhase::Move, runtime);
-                return None;
             }
         }
-        let tag = finger.swipe.as_ref()?.tag;
+        let tag = finger.scrolled_view()?;
         // With several fingers on a view, it follows the first.
         let is_first = !self.down[..index].iter().any(|finger| finger.scrolls(tag));
-        if is_first && let Some(swipe) = &mut self.down[index].swipe {
+        if is_first && let Use::Scroll(swipe) = &mut self.down[index].is_for {
             tree.drag(tag, delta);
             swipe.move_by(delta, Instant::now());
         }
         started.filter(|_| self.count(tag) == 1)
     }
 
-    /// Returns how it scrolled, if no other finger does that with the same view.
+    /// When a finger will have been held.
+    pub fn next_hold(&self) -> Option<Instant> {
+        self.down.iter().find_map(|finger| finger.hold)
+    }
+
+    /// Where a finger has been held, if that's so by now. It's only so once.
+    pub fn take_held(&mut self, now: Instant) -> Option<(FingerId, Point)> {
+        let mut fingers = self.down.iter_mut();
+        fingers.find_map(|finger| {
+            finger.hold.take_if(|hold| *hold <= now)?;
+            Some((finger.id, finger.position))
+        })
+    }
+
+    /// Lets a finger do nothing more until it's lifted.
+    pub fn finish(
+        &mut self,
+        id: FingerId,
+        modifiers: Modifiers,
+        tree: &ViewTree,
+        runtime: &Runtime,
+    ) {
+        if let Some(finger) = self.down.iter_mut().find(|finger| finger.id == id) {
+            finger.cancel(modifiers, tree, runtime);
+            finger.is_for = Use::Done;
+        }
+    }
+
     pub fn release(
         &mut self,
         id: FingerId,
         modifiers: Modifiers,
         tree: &ViewTree,
         runtime: &Runtime,
-    ) -> Option<Swipe> {
+    ) -> Option<Lifted> {
         let finger = self.take(id)?;
-        if let Some(swipe) = finger.swipe {
-            return Some(swipe).filter(|swipe| self.count(swipe.tag) == 0);
+        match finger.is_for {
+            Use::Press => {}
+            Use::Scroll(swipe) => {
+                return (self.count(swipe.tag) == 0).then_some(Lifted::Swipe(swipe));
+            }
+            Use::Done => return None,
         }
-        let target = tree.hit_test(finger.position);
+        let position = finger.position;
+        let target = tree.hit_test(position);
+        let is_same = target.map(|target| target.tag) == finger.pressed.map(|pressed| pressed.tag);
         finger.report(PointerAction::Up, target, modifiers, runtime);
-        if finger.is_primary
-            && target.is_some()
-            && target.map(|target| target.tag) == finger.pressed.map(|pressed| pressed.tag)
-        {
+        if finger.is_primary && target.is_some() && is_same {
             finger.report(PointerAction::Click, target, modifiers, runtime);
         }
         finger.touch(TouchPhase::End, runtime);
-        None
+        (finger.is_primary && is_same && !finger.has_moved()).then(|| Lifted::Tap {
+            target,
+            position,
+            count: self.taps.add(position, DOUBLE_TAP_DISTANCE),
+        })
     }
 
     /// Returns the view that it scrolled, if no other finger does that.
@@ -137,17 +205,16 @@ impl Fingers {
         runtime: &Runtime,
     ) -> Option<i32> {
         let finger = self.take(id)?;
-        if let Some(swipe) = finger.swipe {
-            return Some(swipe.tag).filter(|tag| self.count(*tag) == 0);
+        if matches!(finger.is_for, Use::Press) {
+            finger.cancel(modifiers, tree, runtime);
         }
-        finger.cancel(modifiers, tree, runtime);
-        None
+        finger.scrolled_view().filter(|tag| self.count(*tag) == 0)
     }
 
     /// Whether it scrolls something.
     pub fn scrolls(&self, id: FingerId) -> bool {
         let mut fingers = self.down.iter();
-        fingers.any(|finger| finger.id == id && finger.swipe.is_some())
+        fingers.any(|finger| finger.id == id && finger.scrolled_view().is_some())
     }
 
     pub fn ids(&self) -> Vec<FingerId> {
@@ -191,8 +258,21 @@ impl Finger {
         Some((tag, moved.normalize() * rest))
     }
 
+    /// The view that it scrolls already.
+    fn scrolled_view(&self) -> Option<i32> {
+        match &self.is_for {
+            Use::Scroll(swipe) => Some(swipe.tag),
+            _ => None,
+        }
+    }
+
     fn scrolls(&self, tag: i32) -> bool {
-        self.swipe.as_ref().is_some_and(|swipe| swipe.tag == tag)
+        self.scrolled_view() == Some(tag)
+    }
+
+    /// Whether it's too far from where it started to be a tap.
+    fn has_moved(&self) -> bool {
+        self.start.distance(self.position) >= SCROLL_DISTANCE
     }
 
     fn cancel(&self, modifiers: Modifiers, tree: &ViewTree, runtime: &Runtime) {

@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use test_compositor::{App, Picture};
+use test_compositor::{App, Board, Key, Picture};
 
-use crate::{assert_picture, open};
+use crate::{assert_picture, clipboard, open};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -24,6 +24,15 @@ fn presses_with_fingers() {
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
     app.tap(50, 50);
     app.wait_for(has_presses(1));
+
+    // Only text has something else to do for a finger that stays.
+    app.put_finger(0, 50, 50);
+    wait(&mut app, 400);
+    app.wait_for(|picture| picture.pixel(50, 50) == GREEN);
+    wait(&mut app, 300);
+    app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    app.lift_finger(0);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
 
     // React Native only follows one press at a time, which is the first.
     app.put_finger(0, 50, 50);
@@ -266,4 +275,64 @@ fn pulls_to_refresh() {
     app.tap(10, 30);
     let picture = app.wait_for(|picture| picture.pixel(10, 30) == GREEN);
     assert!(refreshes(2)(&picture));
+}
+
+/// The first line is "one two  three", the second a link, and the third "four".
+#[test]
+fn selects_text_with_a_finger() {
+    let mut app = open("SelectableText", 200, 200);
+    let bar = |picture: &Picture| picture.pixel(190, 125);
+    app.wait_for(|picture| bar(picture) == RED);
+    app.tap(15, 65);
+    app.tap(20, 65);
+    assert_eq!(app.wait_for_offer(Board::Selection), "four");
+
+    // Holding selects a word, also of a link, which isn't pressed.
+    app.put_finger(0, 15, 40);
+    app.move_finger(0, 18, 42);
+    assert_eq!(app.wait_for_offer(Board::Selection), "link");
+    // Lifting the finger picks nothing in the menu, whose first item copies.
+    app.lift_finger(0);
+    wait(&mut app, 300);
+    let picture = app.wait_for(|picture| !picture.is_blank());
+    assert_picture("HeldText", &picture);
+    assert_eq!(bar(&picture), RED);
+    app.tap(50, 78);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), "link");
+
+    app.tap(20, 40);
+    app.wait_for(|picture| bar(picture) == GREEN);
+    // A finger that moves scrolls, however long that takes.
+    app.put_finger(0, 15, 90);
+    app.move_finger(0, 15, 57);
+    wait(&mut app, 700);
+    app.lift_finger(0);
+    app.tap(15, 40);
+    app.tap(15, 40);
+    assert_eq!(app.wait_for_offer(Board::Selection), "four");
+}
+
+#[test]
+fn edits_text_with_a_finger() {
+    let mut app = open("CopiedFields", 200, 240);
+    let has_length = clipboard::has_length;
+    app.wait_for(has_length(7));
+    // Behind the "e", the third letter.
+    app.tap(33, 12);
+    wait(&mut app, 500);
+    app.press_key(&[], Key::Backspace);
+    app.press_key(&[], Key::Backspace);
+    app.wait_for(has_length(5));
+    // What was tapped is the only place that has the "o" left.
+    app.press_key(&[Key::Shift], Key::Home);
+    app.press_key(&[Key::Ctrl], Key::C);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), "o");
+
+    // The menu of an empty field pastes, which is its third item.
+    app.put_finger(0, 20, 60);
+    wait(&mut app, 700);
+    app.lift_finger(0);
+    let (x, y) = clipboard::item((20, 76), 2);
+    app.tap(x, y);
+    app.wait_for(has_length(1));
 }

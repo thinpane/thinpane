@@ -13,6 +13,27 @@ use crate::tree::{Target, ViewTree};
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
+/// Presses in a row in the same place.
+#[derive(Default)]
+pub struct Clicks {
+    /// When and where the last one was.
+    last: Option<(Instant, Point)>,
+    count: u32,
+}
+
+impl Clicks {
+    /// Counts another one. It starts again if that's further away than `reach`, or too late.
+    pub fn add(&mut self, position: Point, reach: f64) -> u32 {
+        let now = Instant::now();
+        let is_next = self.last.is_some_and(|(time, last)| {
+            now.duration_since(time) <= DOUBLE_CLICK_TIME && last.distance(position) <= reach
+        });
+        self.count = if is_next { self.count + 1 } else { 1 };
+        self.last = Some((now, position));
+        self.count
+    }
+}
+
 /// How far the mouse has to move to select text instead of pressing it.
 const DRAG_DISTANCE: f64 = 4.0;
 
@@ -29,9 +50,8 @@ pub struct Pointer {
     hovered: Option<i32>,
     /// Where the main button went down.
     pressed: Option<Target>,
-    /// When and where the main button was pressed last, and how often until then.
-    last_press: Option<(Instant, Point)>,
-    clicks: u32,
+    /// Of the main button.
+    clicks: Clicks,
     /// Whether the main button selects text, and presses nothing.
     selects_text: bool,
     /// What's under it.
@@ -85,14 +105,15 @@ impl Pointer {
 
     /// How many times in a row the main button was pressed in the same place.
     pub fn clicks(&self) -> u32 {
-        self.clicks
+        self.clicks.count
     }
 
     /// Has to be called when the mouse moved after text was pressed that can be selected.
     /// Returns whether that selects, which starts a little away from there.
     pub fn select_text(&mut self, runtime: &Runtime) -> bool {
         let is_away = self
-            .last_press
+            .clicks
+            .last
             .is_some_and(|(_, start)| start.distance(self.position) >= DRAG_DISTANCE);
         if is_away && !self.selects_text {
             self.touch(TouchPhase::Cancel, runtime);
@@ -143,13 +164,7 @@ impl Pointer {
             self.report_move(target, button, runtime);
         }
         if button == MAIN {
-            let now = Instant::now();
-            let is_next = self.last_press.is_some_and(|(time, position)| {
-                now.duration_since(time) <= DOUBLE_CLICK_TIME
-                    && position.distance(self.position) <= DOUBLE_CLICK_DISTANCE
-            });
-            self.clicks = if is_next { self.clicks + 1 } else { 1 };
-            self.last_press = Some((now, self.position));
+            self.clicks.add(self.position, DOUBLE_CLICK_DISTANCE);
             self.pressed = target;
             self.selects_text = false;
             self.touch(TouchPhase::Start, runtime);
