@@ -1,6 +1,6 @@
 use std::{
     cell::Cell,
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
     time::Instant,
 };
@@ -57,7 +57,7 @@ pub struct ViewTree {
     /// The last use of the wheel on a view that snaps.
     turn: Option<Turn>,
     /// Those whose image may have to be loaded, or is being loaded.
-    loading: HashSet<i32>,
+    loading: BTreeSet<i32>,
     /// How many physical pixels a logical one is, for images.
     scale: f64,
     focus: Focus,
@@ -134,7 +134,7 @@ impl ViewTree {
             glides: BTreeMap::new(),
             arrived: Vec::new(),
             turn: None,
-            loading: HashSet::new(),
+            loading: BTreeSet::new(),
             scale: 1.0,
             focus: Focus::default(),
             fields: BTreeSet::new(),
@@ -295,13 +295,15 @@ impl ViewTree {
         }
     }
 
-    /// done. It has to be called before drawing. Returns what to tell the app.
+    /// Loads the images that are needed, or finds out whether that is done. It has to be
+    /// called before drawing. Returns what to tell the app.
     pub fn load_images(&mut self, loader: &mut ImageLoader, scale: f64) -> Vec<(i32, ImageEvent)> {
         if self.scale != scale {
             self.scale = scale;
             let images = self.views.iter().filter(|(_, view)| view.image.is_some());
             self.loading.extend(images.map(|(tag, _)| *tag));
         }
+        loader.start_frame();
         let mut events = Vec::new();
         self.loading.retain(|tag| {
             let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());

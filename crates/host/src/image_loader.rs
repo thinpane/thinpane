@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
 use bytes::Bytes;
@@ -16,6 +16,7 @@ use url::Url;
 use crate::{
     downloads::{Download, Downloads, Progress},
     image::Placing,
+    visibility::{FrameCount, Visibility, most_needed},
     workers::Workers,
 };
 
@@ -40,6 +41,7 @@ pub struct Loading {
     pub request: Request,
     /// If it's from the web or a blob. It's needed again when the view grows.
     download: Option<Arc<Download>>,
+    visibility: Arc<Visibility>,
     result: OnceLock<Result<Picture, Failure>>,
 }
 
@@ -51,6 +53,11 @@ impl Loading {
 
     pub fn progress(&self) -> Option<Progress> {
         self.download.as_ref()?.progress()
+    }
+
+    /// Has to be called in each frame that would show it, so that it comes before others.
+    pub fn see(&self) {
+        self.visibility.see();
     }
 
     fn has_failed(&self) -> bool {
@@ -86,8 +93,42 @@ pub struct Picture {
 pub struct ImageLoader {
     images: HashMap<Request, Weak<Loading>>,
     downloads: Downloads,
-    workers: Arc<Workers>,
+    decoding: Arc<Decoding>,
+    frames: FrameCount,
     on_change: Arc<dyn Fn(Change) + Send + Sync>,
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// What's done with files once they're there, those of visible images first.
+struct Decoding {
+    workers: Workers,
+    waiting: Mutex<Vec<(Arc<Visibility>, Job)>>,
+}
+
+impl Decoding {
+    fn run(self: &Arc<Self>, visibility: Arc<Visibility>, job: impl FnOnce() + Send + 'static) {
+        self.waiting
+            .lock()
+            .unwrap()
+            .push((visibility, Box::new(job)));
+        let decoding = Arc::downgrade(self);
+        self.workers.run(move || {
+            // Nobody waits for them once the loader is gone.
+            if let Some(decoding) = decoding.upgrade() {
+                let job = decoding.next();
+                drop(decoding);
+                job();
+            }
+        });
+    }
+
+    fn next(&self) -> Job {
+        let mut waiting = self.waiting.lock().unwrap();
+        let needs = waiting.iter().map(|(visibility, _)| visibility.need());
+        let place = most_needed(needs).expect("there's a job for each time this is called");
+        waiting.remove(place).1
+    }
 }
 
 /// What happened to an image.
@@ -108,12 +149,23 @@ impl ImageLoader {
     ) -> Self {
         let on_change = Arc::new(on_change);
         let on_progress = on_change.clone();
+        let frames = FrameCount::default();
+        let on_progress = move || on_progress(Change::Progress);
         Self {
             images: HashMap::new(),
-            downloads: Downloads::new(client, blobs, cache, move || on_progress(Change::Progress)),
-            workers: Arc::new(Workers::new("images", DECODERS)),
+            downloads: Downloads::new(client, blobs, cache, frames.clone(), on_progress),
+            decoding: Arc::new(Decoding {
+                workers: Workers::new("images", DECODERS),
+                waiting: Mutex::default(),
+            }),
+            frames,
             on_change,
         }
+    }
+
+    /// Has to be called before each frame.
+    pub fn start_frame(&self) {
+        self.frames.advance();
     }
 
     pub fn load(&mut self, request: Request) -> Arc<Loading> {
@@ -123,15 +175,18 @@ impl ImageLoader {
             return image;
         }
         self.images.retain(|_, image| image.strong_count() > 0);
+        let download = self.downloads.get(&request.source);
         let image = Arc::new(Loading {
             request: request.clone(),
-            download: self.downloads.get(&request.source),
+            visibility: self.visibility(download.as_ref()),
+            download,
             result: OnceLock::new(),
         });
         self.images.insert(request, Arc::downgrade(&image));
         let waiting = Arc::downgrade(&image);
         let on_change = self.on_change.clone();
-        self.run_with_file(image.download.as_ref(), move |file| {
+        let visibility = image.visibility.clone();
+        self.run_with_file(image.download.as_ref(), visibility, move |file| {
             // Maybe no view needs it any more.
             if let Some(image) = waiting.upgrade() {
                 // Nobody else sets it.
@@ -155,7 +210,8 @@ impl ImageLoader {
         let download = self.downloads.get(&source);
         // The job keeps the download going.
         let kept = download.clone();
-        self.run_with_file(download.as_ref(), move |file| {
+        let visibility = self.visibility(download.as_ref());
+        self.run_with_file(download.as_ref(), visibility, move |file| {
             drop(kept);
             let size = with_file(&source.uri, file, |file| {
                 let image = images::Image::open(file).map_err(|error| error.to_string())?;
@@ -216,18 +272,27 @@ impl ImageLoader {
         });
     }
 
+    /// Those that need the same download are as visible as each other.
+    fn visibility(&self, download: Option<&Arc<Download>>) -> Arc<Visibility> {
+        download.map_or_else(
+            || Arc::new(Visibility::new(&self.frames)),
+            |download| download.visibility.clone(),
+        )
+    }
+
     /// Runs a job on a worker, with the file if it's downloaded. They don't wait for
     /// that.
     fn run_with_file(
         &self,
         download: Option<&Arc<Download>>,
+        visibility: Arc<Visibility>,
         job: impl FnOnce(Option<Result<Bytes, Failure>>) + Send + 'static,
     ) {
         let Some(download) = download else {
-            return self.workers.run(move || job(None));
+            return self.decoding.run(visibility, move || job(None));
         };
-        let workers = self.workers.clone();
-        download.then(move |file| workers.run(move || job(Some(file))));
+        let decoding = self.decoding.clone();
+        download.then(move |file| decoding.run(visibility, move || job(Some(file))));
     }
 }
 

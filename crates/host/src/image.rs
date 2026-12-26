@@ -244,6 +244,9 @@ impl ImageView {
     }
 
     pub fn draw(&self, scene: &mut impl PaintScene, transform: Affine, scale: f64) {
+        if let Some(next) = &self.next {
+            next.see();
+        }
         let Some(picture) = self.picture() else {
             if let Some(default) = &self.default {
                 default.draw(scene, transform, scale);

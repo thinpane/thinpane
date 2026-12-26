@@ -54,6 +54,21 @@ function CachedImages() {
   );
 }
 
+// Only the last of them is in the window.
+function ManyWebImages() {
+  return (
+    <View style={{height: 100, backgroundColor: '#0000ff', justifyContent: 'flex-end'}}>
+      {[...Array(10).keys()].map(index => (
+        <Image
+          key={index}
+          source={{uri: `${global.server}/${index}`}}
+          style={{height: 100, marginTop: 10, flexShrink: 0}}
+        />
+      ))}
+    </View>
+  );
+}
+
 function PrefetchedImages({report, query, onDone}) {
   const latest = useRef(report);
   useEffect(() => {
@@ -172,6 +187,7 @@ function RenewedImage({report}) {
   return <WatchedImage report={watch} source={source} />;
 }
 
+AppRegistry.registerComponent('ManyWebImages', () => ManyWebImages);
 AppRegistry.registerComponent('Fetching', () => Fetching);
 AppRegistry.registerComponent('WebImage', () => WebImage);
 AppRegistry.registerComponent('WebImages', () => WebImages);

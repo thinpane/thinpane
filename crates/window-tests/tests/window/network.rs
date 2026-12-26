@@ -159,3 +159,28 @@ fn shows_images_again_without_the_server() {
     open("WebImage", 100, 100, &server).wait_for(is_shown);
     assert_eq!(requests.try_iter().count(), 1);
 }
+
+#[test]
+fn asks_for_visible_images_first() {
+    let (sender, requests) = channel();
+    let server = serve(move |request, connection| {
+        let path = request.split(' ').nth(1).unwrap().to_owned();
+        sender.send((path, connection)).unwrap();
+    });
+    let mut app = open("ManyWebImages", 100, 100, &server);
+    app.wait_for(|picture| picture.pixel(50, 50) == [0, 0, 255]);
+    let next = || requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    // It isn't asked for more at once.
+    let mut running: Vec<_> = (0..6).map(|_| next()).collect();
+    running.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let paths: Vec<_> = running.iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, ["/0", "/1", "/2", "/3", "/4", "/5"]);
+
+    let (_, connection) = running.pop().unwrap();
+    write(connection, "404 Not Found", b"");
+    let (path, connection) = next();
+    assert_eq!(path, "/9");
+    write(connection, "200 OK", &small_image());
+    app.wait_for(|picture| picture.pixel(50, 50) != [0, 0, 255]);
+    assert_eq!(next().0, "/6");
+}

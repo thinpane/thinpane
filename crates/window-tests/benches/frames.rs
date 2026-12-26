@@ -142,6 +142,24 @@ mod linux {
             }
         }
 
+        for speed in [FAST, FASTEST] {
+            let mut waits: Vec<_> = (0..5)
+                .map(|_| {
+                    let mut window = open("Photos", small);
+                    window.wait_for(|picture| blank_part(picture) == 0.0);
+                    window.move_mouse(100, 100);
+                    let scroll = |window: &mut App| window.swipe(0.0, speed);
+                    window.watch(Duration::from_secs(1), 60, scroll, |_| {});
+                    let start = Instant::now();
+                    window.wait_for(|picture| blank_part(picture) == 0.0);
+                    start.elapsed()
+                })
+                .collect();
+            waits.sort();
+            let wait = waits[2].as_millis();
+            println!("Photos are there {wait} ms after scrolling {speed} px a frame");
+        }
+
         println!("\n{:32}{:>8}{:>8}", "Memory of photos", "MB", "GPU MB");
         let mut window = open("PhotosOnPress", small);
         let report = |moment: &str, window: &mut App| {

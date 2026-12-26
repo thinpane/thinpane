@@ -1,7 +1,7 @@
 //! Gets images that aren't in files: from the web, and from blobs.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     mem,
     sync::{Arc, Mutex, Weak},
     time::{Duration, Instant, SystemTime},
@@ -15,6 +15,7 @@ use url::Url;
 
 use crate::{
     image_loader::{Failure, MAX_FILE_BYTES},
+    visibility::{FrameCount, Visibility, most_needed},
     workers::Workers,
 };
 
@@ -30,6 +31,7 @@ type Job = Box<dyn FnOnce(Result<Bytes, Failure>) + Send>;
 pub struct Downloads {
     files: HashMap<Arc<ImageSource>, Weak<Download>>,
     blobs: Blobs,
+    frames: FrameCount,
     shared: Arc<Shared>,
 }
 
@@ -42,6 +44,7 @@ pub struct Download {
     /// Nothing if it's never on disk.
     key: Option<Key>,
     shared: Arc<Shared>,
+    pub visibility: Arc<Visibility>,
     progress: Mutex<Option<Progress>>,
     state: Mutex<State>,
 }
@@ -88,7 +91,7 @@ struct Shared {
 #[derive(Default)]
 struct Queue {
     running: usize,
-    waiting: VecDeque<Weak<Download>>,
+    waiting: Vec<(Arc<Visibility>, Weak<Download>)>,
 }
 
 /// The right to download from a server. The next one gets it once this is gone.
@@ -104,11 +107,13 @@ impl Downloads {
         client: Arc<Client>,
         blobs: Blobs,
         cache: Option<Cache>,
+        frames: FrameCount,
         on_progress: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
             files: HashMap::new(),
             blobs,
+            frames,
             shared: Arc::new(Shared {
                 client,
                 cache: cache.map(Arc::new),
@@ -144,6 +149,7 @@ impl Downloads {
             server: server.unwrap_or_default(),
             key: key(source),
             shared: self.shared.clone(),
+            visibility: Arc::new(Visibility::new(&self.frames)),
             progress: Mutex::default(),
             state: Mutex::new(state),
         });
@@ -213,7 +219,8 @@ impl Shared {
             let mut queues = self.by_server.lock().unwrap();
             let queue = queues.entry(server.clone()).or_default();
             if queue.running == MAX_PER_SERVER {
-                queue.waiting.push_back(Arc::downgrade(download));
+                let visibility = download.visibility.clone();
+                queue.waiting.push((visibility, Arc::downgrade(download)));
                 return;
             }
             queue.running += 1;
@@ -228,8 +235,16 @@ impl Shared {
     fn next(&self, server: &str) -> Option<Arc<Download>> {
         let mut queues = self.by_server.lock().unwrap();
         let queue = queues.get_mut(server).expect("it's this one's turn");
-        // Maybe nobody needs them any more.
-        while let Some(download) = queue.waiting.pop_front() {
+        loop {
+            let needs = queue
+                .waiting
+                .iter()
+                .map(|(visibility, _)| visibility.need());
+            let Some(place) = most_needed(needs) else {
+                break;
+            };
+            let (_, download) = queue.waiting.remove(place);
+            // Maybe nobody needs it any more.
             if let Some(download) = download.upgrade() {
                 return Some(download);
             }
@@ -628,7 +643,13 @@ mod tests {
     }
 
     fn downloads() -> Downloads {
-        Downloads::new(Arc::default(), Blobs::default(), None, || {})
+        Downloads::new(
+            Arc::default(),
+            Blobs::default(),
+            None,
+            FrameCount::default(),
+            || {},
+        )
     }
 
     fn wait(download: &Arc<Download>) -> Result<Bytes, Failure> {
@@ -665,9 +686,13 @@ mod tests {
     fn reports_progress() {
         let (server, asked) = serve();
         let (sender, progressed) = channel();
-        let mut downloads = Downloads::new(Arc::default(), Blobs::default(), None, move || {
-            sender.send(()).unwrap()
-        });
+        let mut downloads = Downloads::new(
+            Arc::default(),
+            Blobs::default(),
+            None,
+            FrameCount::default(),
+            move || sender.send(()).unwrap(),
+        );
         let download = downloads.get(&source(server.clone())).unwrap();
         let mut answer = asked.recv_timeout(LONG).unwrap().connection;
         let start = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\n";
@@ -764,9 +789,12 @@ mod tests {
         assert!(next.request.starts_with(&expected), "{}", next.request);
         assert!(asked.recv_timeout(SHORT).is_err());
 
-        // One that fails or stops also makes room.
+        // One that fails or stops also makes room. The last is the only one on screen.
+        waiting.last().unwrap().visibility.see();
         next.answer("404 Not Found", "");
-        asked.recv_timeout(LONG).unwrap();
+        let next = asked.recv_timeout(LONG).unwrap();
+        let expected = format!("GET /{} ", MAX_PER_SERVER + 3);
+        assert!(next.request.starts_with(&expected), "{}", next.request);
         waiting.clear();
         for connection in running {
             connection.wait_for_end();
@@ -813,7 +841,13 @@ mod tests {
     /// Like an app that starts with these files on disk.
     fn downloads_in(folder: &Path) -> Downloads {
         let cache = Cache::new(folder.to_owned(), 1_000_000);
-        Downloads::new(Arc::default(), Blobs::default(), Some(cache), || {})
+        Downloads::new(
+            Arc::default(),
+            Blobs::default(),
+            Some(cache),
+            FrameCount::default(),
+            || {},
+        )
     }
 
     #[test]
@@ -954,7 +988,13 @@ mod tests {
     fn opens_blobs() {
         let blobs = Blobs::default();
         let id = blobs.add(b"<file>".to_vec());
-        let mut downloads = Downloads::new(Arc::default(), blobs.clone(), None, || {});
+        let mut downloads = Downloads::new(
+            Arc::default(),
+            blobs.clone(),
+            None,
+            FrameCount::default(),
+            || {},
+        );
         let slice = source(format!("blob:{id}?offset=1&size=4"));
         let download = downloads.get(&slice).unwrap();
         // It stays while something shows it, also at other sizes.
