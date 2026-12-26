@@ -18,6 +18,7 @@ mod selection;
 mod system;
 mod text;
 mod text_input;
+mod touch;
 mod view;
 
 use std::{

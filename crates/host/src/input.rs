@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use kurbo::Point;
-use runtime::{Cursor, Modifiers, MouseAction, MouseEvent, Runtime, Touch, TouchPhase};
+use runtime::{Cursor, Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
 use winit::{
     event::MouseButton,
     window::{CursorIcon, Window},
@@ -138,7 +138,7 @@ impl Pointer {
         self.buttons |= bit;
         let target = self.find_target(tree);
         if is_first {
-            self.report(MouseAction::Down, target, button, runtime);
+            self.report(PointerAction::Down, target, button, runtime);
         } else {
             self.report_move(target, button, runtime);
         }
@@ -164,7 +164,7 @@ impl Pointer {
         self.buttons &= !bit;
         let target = self.find_target(tree);
         if self.buttons == 0 {
-            self.report(MouseAction::Up, target, button, runtime);
+            self.report(PointerAction::Up, target, button, runtime);
         } else {
             self.report_move(target, button, runtime);
         }
@@ -172,7 +172,7 @@ impl Pointer {
             if target.is_some()
                 && target.map(|target| target.tag) == self.pressed.map(|pressed| pressed.tag)
             {
-                self.report(MouseAction::Click, target, button, runtime);
+                self.report(PointerAction::Click, target, button, runtime);
             }
             self.touch(TouchPhase::End, runtime);
             self.pressed = None;
@@ -185,7 +185,7 @@ impl Pointer {
         if self.buttons != 0 {
             self.buttons = 0;
             let target = self.find_target(tree);
-            self.report(MouseAction::Cancel, target, -1, runtime);
+            self.report(PointerAction::Cancel, target, -1, runtime);
             // This leaves all views too.
             self.hovered = None;
         }
@@ -201,51 +201,73 @@ impl Pointer {
     fn report_move(&mut self, target: Option<Target>, button: i32, runtime: &Runtime) {
         // While a button is held, a view can follow the mouse anywhere.
         if target.is_some() || self.buttons != 0 {
-            self.report(MouseAction::Move, target, button, runtime);
+            self.report(PointerAction::Move, target, button, runtime);
         } else if self.hovered.is_some() {
-            self.report(MouseAction::Leave, target, button, runtime);
+            self.report(PointerAction::Leave, target, button, runtime);
         }
     }
 
     fn report(
         &mut self,
-        action: MouseAction,
+        action: PointerAction,
         target: Option<Target>,
         button: i32,
         runtime: &Runtime,
     ) {
         self.hovered = target.map(|target| target.tag);
-        let local = target.map_or(self.position, |target| target.from_window * self.position);
-        runtime.mouse(MouseEvent {
-            action,
-            target: self.hovered.unwrap_or_default(),
-            x: self.position.x as f32,
-            y: self.position.y as f32,
-            local_x: local.x as f32,
-            local_y: local.y as f32,
+        runtime.pointer(PointerEvent {
             button,
             buttons: self.buttons,
             modifiers: self.modifiers,
+            ..pointer_event(action, target, self.position)
         });
     }
 
     fn touch(&self, phase: TouchPhase, runtime: &Runtime) {
-        let Some(target) = self.pressed.filter(|_| !self.selects_text) else {
-            return;
-        };
-        let local = target.from_window * self.position;
-        runtime.touch(Touch {
-            phase,
-            target: target.tag,
-            x: self.position.x as f32,
-            y: self.position.y as f32,
-            local_x: local.x as f32,
-            local_y: local.y as f32,
-        });
+        if let Some(target) = self.pressed.filter(|_| !self.selects_text) {
+            runtime.touch(touch(phase, target, self.position));
+        }
     }
 }
 
-const MAIN: i32 = 0;
+/// Of a mouse without buttons, at a position in the window.
+pub fn pointer_event(
+    action: PointerAction,
+    target: Option<Target>,
+    position: Point,
+) -> PointerEvent {
+    let local = target.map_or(position, |target| target.from_window * position);
+    PointerEvent {
+        action,
+        finger: 0,
+        is_primary: true,
+        target: target.map_or(0, |target| target.tag),
+        x: position.x as f32,
+        y: position.y as f32,
+        local_x: local.x as f32,
+        local_y: local.y as f32,
+        button: -1,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// Of the mouse, at a position in the window.
+pub fn touch(phase: TouchPhase, target: Target, position: Point) -> Touch {
+    let local = target.from_window * position;
+    Touch {
+        phase,
+        finger: 0,
+        target: target.tag,
+        x: position.x as f32,
+        y: position.y as f32,
+        local_x: local.x as f32,
+        local_y: local.y as f32,
+    }
+}
+
+/// The number of the main button.
+pub const MAIN: i32 = 0;
 
 /// The web's number for a button, and its bit among those that are held.
 fn number(button: MouseButton) -> Option<(i32, i32)> {

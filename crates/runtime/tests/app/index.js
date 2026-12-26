@@ -154,6 +154,32 @@ function Hovered() {
   );
 }
 
+// Says which touches changed, which are on the same view, and which there are.
+function Fingers() {
+  const log = name => ({nativeEvent}) => {
+    const {changedTouches, targetTouches, touches} = nativeEvent;
+    const lists = [changedTouches, targetTouches, touches].map(list =>
+      Array.from(list, touch => ` ${touch.identifier}`).sort().join(''),
+    );
+    console.log(`${name}:${lists.join(' |')}`);
+  };
+  const box = name => (
+    <View
+      onTouchStart={log(`${name} start`)}
+      onTouchMove={log(`${name} move`)}
+      onTouchEnd={log(`${name} end`)}
+      onTouchCancel={log(`${name} cancel`)}
+      style={styles.button}
+    />
+  );
+  return (
+    <>
+      {box('first')}
+      {box('second')}
+    </>
+  );
+}
+
 function Keys() {
   const log = name => ({nativeEvent}) => {
     const {key, code, ctrlKey, repeat} = nativeEvent;
@@ -662,6 +688,7 @@ AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('Changes', () => Changes);
 AppRegistry.registerComponent('AnimatedChanges', () => () => <Changes isAnimated />);
 AppRegistry.registerComponent('Everything', () => Everything);
+AppRegistry.registerComponent('Fingers', () => Fingers);
 AppRegistry.registerComponent('Keys', () => Keys);
 AppRegistry.registerComponent('Hovered', () => Hovered);
 AppRegistry.registerComponent('Images', () => Images);

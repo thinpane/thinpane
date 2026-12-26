@@ -13,7 +13,7 @@ struct AppModules;
 struct Blobs;
 struct Events;
 struct KeyPress;
-struct MouseEvent;
+struct PointerEvent;
 struct Offset;
 struct Preferences;
 struct WindowState;
@@ -53,7 +53,7 @@ class Instance {
   void set_window_state(const WindowState& state) const;
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
-  void mouse(const MouseEvent& event) const;
+  void pointer(const PointerEvent& event) const;
   void focus_changed(int32_t tag, bool is_focused) const;
   void press(int32_t tag) const;
   void request_close(int32_t tag) const;

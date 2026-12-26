@@ -477,6 +477,30 @@ impl App {
         self.compositor.lift_fingers();
     }
 
+    /// Puts a finger on the touchscreen, at a point in the window.
+    pub fn put_finger(&mut self, finger: u32, x: u32, y: u32) {
+        self.compositor.put_finger(finger, x, y);
+    }
+
+    pub fn move_finger(&mut self, finger: u32, x: u32, y: u32) {
+        self.compositor.move_finger(finger, x, y);
+    }
+
+    pub fn lift_finger(&mut self, finger: u32) {
+        self.compositor.lift_finger(finger);
+    }
+
+    /// Puts a finger on the touchscreen and lifts it.
+    pub fn tap(&mut self, x: u32, y: u32) {
+        self.put_finger(0, x, y);
+        self.lift_finger(0);
+    }
+
+    /// Takes a moving finger from the app, as when the desktop has a gesture for it.
+    pub fn cancel_finger(&mut self, finger: u32, x: u32, y: u32) {
+        self.compositor.cancel_finger(finger, x, y);
+    }
+
     /// How small the app says its window can be.
     pub fn min_size(&self) -> (i32, i32) {
         self.compositor.min_size().into()

@@ -36,11 +36,11 @@ pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
     CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges,
     Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
-    JsError, KeyPress, Length, LiveRegion, ModalAnimation, Modifiers, MouseAction, MouseEvent,
-    Offset, OptionalNumber, Outline, PointerEvents, Preferences, RadialSize, Repeat, ResizeMode,
-    ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
-    TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics, WindowState,
+    JsError, KeyPress, Length, LiveRegion, ModalAnimation, Modifiers, Offset, OptionalNumber,
+    Outline, PointerAction, PointerEvent, PointerEvents, Preferences, RadialSize, Repeat,
+    ResizeMode, ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput,
+    TextInputEvent, TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch,
+    TouchPhase, Transform, ViewData, WindowMetrics, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
@@ -179,15 +179,15 @@ impl Runtime {
         self.instance.text_input(tag, event);
     }
 
-    /// Tells the app about a touch. There can be one at a time, and only views
-    /// from transactions already taken can be touched.
+    /// Tells the app about a touch. Only views from transactions already taken can be
+    /// touched.
     pub fn touch(&self, touch: Touch) {
         self.instance.touch(&touch);
     }
 
-    /// Tells the app about the mouse. It learns from this what's hovered.
-    pub fn mouse(&self, event: MouseEvent) {
-        self.instance.mouse(&event);
+    /// Tells the app about the mouse or a finger. It learns from this what's hovered.
+    pub fn pointer(&self, event: PointerEvent) {
+        self.instance.pointer(&event);
     }
 
     /// Tells the app that a view got the focus or lost it.

@@ -18,7 +18,7 @@ use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
     Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LinkRequest, LogLevel,
-    ModalAnimation, Modifiers, MountOperation, MouseAction, MouseEvent, Offset, PointerEvents,
+    ModalAnimation, Modifiers, MountOperation, Offset, PointerAction, PointerEvent, PointerEvents,
     Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase, SubmitBehavior, TextInput,
     TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
     WindowRequest,
@@ -322,6 +322,7 @@ impl App {
     fn touch_at(&self, phase: TouchPhase, target: i32, local_x: f32, local_y: f32) {
         self.runtime.touch(Touch {
             phase,
+            finger: 0,
             target,
             x: local_x + 1.0,
             y: local_y + 1.0,
@@ -846,8 +847,10 @@ fn tells_what_the_mouse_does() {
         panic!("expected two views in {:?}", app.tree);
     };
     let inside = app.tree.nodes[&first].children[0];
-    let still = MouseEvent {
-        action: MouseAction::Move,
+    let still = PointerEvent {
+        action: PointerAction::Move,
+        finger: 0,
+        is_primary: true,
         target: inside,
         x: 15.0,
         y: 16.0,
@@ -857,12 +860,12 @@ fn tells_what_the_mouse_does() {
         buttons: 0,
         modifiers: Modifiers::default(),
     };
-    app.runtime.mouse(still);
+    app.runtime.pointer(still);
     assert_eq!(
         app.log_until("move at 5, button -1 of 0"),
         ["into first", "into inside", "move at 5, button -1 of 0"]
     );
-    app.runtime.mouse(MouseEvent {
+    app.runtime.pointer(PointerEvent {
         target: second,
         ..still
     });
@@ -876,9 +879,9 @@ fn tells_what_the_mouse_does() {
         ]
     );
 
-    let right = MouseEvent {
+    let right = PointerEvent {
         target: second,
-        action: MouseAction::Down,
+        action: PointerAction::Down,
         button: 2,
         buttons: 2,
         modifiers: Modifiers {
@@ -887,30 +890,69 @@ fn tells_what_the_mouse_does() {
         },
         ..still
     };
-    app.runtime.mouse(right);
+    app.runtime.pointer(right);
     app.log_until("down at 5, button 2 of 2 with Ctrl");
-    app.runtime.mouse(MouseEvent {
-        action: MouseAction::Cancel,
+    app.runtime.pointer(PointerEvent {
+        action: PointerAction::Cancel,
         ..right
     });
     assert_eq!(app.log_until("out of second"), ["cancel", "out of second"]);
 
     // With the main button, and out of the app.
-    app.runtime.mouse(still);
-    app.runtime.mouse(MouseEvent {
-        action: MouseAction::Click,
+    app.runtime.pointer(still);
+    app.runtime.pointer(PointerEvent {
+        action: PointerAction::Click,
         button: 0,
         ..still
     });
     app.log_until("click at 5, button 0 of 0");
-    app.runtime.mouse(MouseEvent {
-        action: MouseAction::Leave,
+    app.runtime.pointer(PointerEvent {
+        action: PointerAction::Leave,
         target: 0,
         ..still
     });
     assert_eq!(
         app.log_until("out of first"),
         ["out of inside", "out of first"]
+    );
+}
+
+#[test]
+fn tells_what_fingers_do() {
+    let mut app = App::start("Fingers");
+    app.update_until(is_mounted);
+    let first = app.tree.tag(0);
+    let second = app.tree.tag(1);
+    let touch = |phase, finger, target, x| {
+        app.runtime.touch(Touch {
+            phase,
+            finger,
+            target,
+            x,
+            y: 0.0,
+            local_x: x,
+            local_y: 0.0,
+        });
+    };
+    touch(TouchPhase::Start, 1, first, 10.0);
+    touch(TouchPhase::Start, 2, second, 20.0);
+    touch(TouchPhase::Start, 3, first, 30.0);
+    touch(TouchPhase::Move, 3, first, 35.0);
+    touch(TouchPhase::End, 1, first, 10.0);
+    touch(TouchPhase::Cancel, 2, second, 20.0);
+    touch(TouchPhase::End, 3, first, 35.0);
+    // Changed, on the same view, and all.
+    assert_eq!(
+        app.log_until("first end: 3 | |"),
+        [
+            "first start: 1 | 1 | 1",
+            "second start: 2 | 2 | 1 2",
+            "first start: 3 | 1 3 | 1 2 3",
+            "first move: 1 3 | 1 3 | 1 2 3",
+            "first end: 1 | 3 | 2 3",
+            "second cancel: 2 | | 3",
+            "first end: 3 | |",
+        ]
     );
 }
 

@@ -638,10 +638,12 @@ pub mod ffi {
         Cancel,
     }
 
-    /// A press of the pointer. Positions are in logical pixels.
+    /// A finger that presses, or the mouse. Positions are in logical pixels.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct Touch {
         phase: TouchPhase,
+        /// Zero is the mouse, and fingers have the lowest numbers that are free.
+        finger: i32,
         /// The view the touch started on. Later phases go to the same one, even
         /// if it's deleted in between.
         target: i32,
@@ -653,12 +655,16 @@ pub mod ffi {
         local_y: f32,
     }
 
-    /// What the mouse does, for pointer events. Unlike touches, they're about any
-    /// button and none, and go to the view under the mouse.
+    /// What the mouse or a finger does, for pointer events. Unlike touches, they're about
+    /// any button and none, and go to the view that's under it now.
     #[derive(Debug, Clone, Copy, PartialEq)]
-    struct MouseEvent {
-        action: MouseAction,
-        /// Zero if there's no view under the mouse.
+    struct PointerEvent {
+        action: PointerAction,
+        /// The same as for touches.
+        finger: i32,
+        /// Whether it's the mouse, or the first finger.
+        is_primary: bool,
+        /// Zero if there's no view under it.
         target: i32,
         /// Relative to the window.
         x: f32,
@@ -674,7 +680,7 @@ pub mod ffi {
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
-    enum MouseAction {
+    enum PointerAction {
         /// Includes buttons that change while others are held.
         Move,
         Down,
@@ -1167,7 +1173,7 @@ pub mod ffi {
         fn set_window_state(&self, state: &WindowState);
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
-        fn mouse(&self, event: &MouseEvent);
+        fn pointer(&self, event: &PointerEvent);
         fn focus_changed(&self, tag: i32, is_focused: bool);
         fn press(&self, tag: i32);
         fn request_close(&self, tag: i32);

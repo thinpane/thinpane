@@ -1,5 +1,6 @@
 mod closing;
 mod editing;
+mod fingers;
 mod keyboard;
 mod menu;
 
@@ -44,6 +45,7 @@ use crate::{
     delegate::{HostDelegate, Place, Wake},
     development::DevServer,
     downloads::Progress,
+    fingers::Fingers,
     frames::Frames,
     image::ImageEvent,
     image_loader::{Change, Failure, ImageLoader},
@@ -132,6 +134,7 @@ struct OpenWindow {
     tree: ViewTree,
     images: ImageLoader,
     pointer: Pointer,
+    fingers: Fingers,
     shortcuts: Arc<Mutex<Shortcuts>>,
     /// The keys that are held after a shortcut, which nothing else hears of.
     shortcut_keys: HashSet<PhysicalKey>,
@@ -208,6 +211,7 @@ impl Host<'_> {
             tree: self.tree(),
             images: app.images,
             pointer: Pointer::default(),
+            fingers: Fingers::default(),
             shortcuts: app.shortcuts,
             shortcut_keys: HashSet::new(),
             swipe: None,
@@ -264,6 +268,7 @@ impl Host<'_> {
             tree: self.tree(),
             images: app.images,
             pointer: pointer.for_new_app(),
+            fingers: Fingers::default(),
             shortcuts: app.shortcuts,
             shortcut_keys,
             swipe: None,
@@ -953,6 +958,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     }
                 }
             }
+            WindowEvent::Touch(touch) => match &self.debugger {
+                // The app can't hear of it now.
+                Some(debugger) if open.paused.is_some() && touch.phase == TouchPhase::Started => {
+                    debugger.resume();
+                }
+                _ => open.handle_finger(&touch),
+            },
             WindowEvent::KeyboardInput {
                 event,
                 // Those only repeat what was already pressed.
@@ -970,6 +982,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.tree.release_scrollbar();
                     // The release may never come.
                     open.pointer.cancel(&open.tree, &open.runtime);
+                    let modifiers = open.pointer.modifiers();
+                    open.fingers
+                        .cancel_all(modifiers, &open.tree, &open.runtime);
                     open.shortcut_keys.clear();
                 }
                 open.runtime.set_focused(is_focused);

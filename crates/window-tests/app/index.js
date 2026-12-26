@@ -12,4 +12,5 @@ import './selection';
 import './system';
 import './text';
 import './text_input';
+import './touch';
 import './view';

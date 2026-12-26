@@ -34,7 +34,7 @@ namespace host {
 enum class ScrollPhase : uint8_t;
 struct Events;
 struct KeyPress;
-struct MouseEvent;
+struct PointerEvent;
 struct Offset;
 struct TextContext;
 struct Touch;
@@ -60,7 +60,7 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
-  void mouse(const MouseEvent& mouse);
+  void pointer(const PointerEvent& mouse);
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
   // Tells a modal that the user wants to close it.
@@ -179,10 +179,14 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // What JavaScript told views to do since the last transaction.
   std::mutex commandsMutex_;
   std::vector<std::function<void(Transaction&)>> commands_;
-  // The touched view's. Kept until the touch ends even if the view goes, because
-  // JavaScript has to see the end of every touch.
-  facebook::react::SharedTouchEventEmitter touched_;
-  facebook::react::Tag touchedTag_{};
+  struct ActiveTouch {
+    // The touched view's. Kept even if the view goes, because JavaScript has to see
+    // the end of every touch.
+    facebook::react::SharedTouchEventEmitter emitter;
+    facebook::react::Touch point;
+  };
+  // By finger.
+  std::map<int32_t, ActiveTouch> touches_;
 };
 
 } // namespace host

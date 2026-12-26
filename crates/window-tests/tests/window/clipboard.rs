@@ -211,6 +211,32 @@ fn has_a_menu() {
 }
 
 #[test]
+fn has_a_menu_for_fingers() {
+    const PASTE: u32 = 2;
+    let mut app = start();
+    app.right_click(5, 5);
+    let (x, y) = item((5, 5), 3);
+    app.tap(x, y);
+    app.press_key(&[Key::Ctrl], Key::X);
+    app.wait_for(has_length(0));
+
+    app.right_click(5, 5);
+    // It's what is under the finger in the end that counts.
+    app.put_finger(0, x, y);
+    let (x, y) = item((5, 5), PASTE);
+    app.move_finger(0, x, y);
+    app.lift_finger(0);
+    app.wait_for(has_length(7));
+
+    // Next to it, a tap only closes it.
+    app.right_click(5, 60);
+    app.tap(195, 220);
+    press(&mut app, &[Key::V, Key::V]);
+    let picture = app.wait_for(has_length(14));
+    assert_eq!(picture.pixel(150, 220), RED);
+}
+
+#[test]
 fn draws_menus() {
     for (name, is_dark) in [("Menu", false), ("DarkMenu", true)] {
         let mut app = open(

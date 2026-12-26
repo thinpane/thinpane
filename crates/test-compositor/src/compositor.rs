@@ -24,6 +24,7 @@ use smithay::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+        touch::{self, TouchHandle},
     },
     reexports::{
         wayland_protocols::{
@@ -42,7 +43,7 @@ use smithay::{
             },
         },
     },
-    utils::{Logical, Rectangle, SERIAL_COUNTER, Serial, Size},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -100,6 +101,7 @@ pub struct Compositor {
     dmabuf: DmabufState,
     seats: SeatState<Self>,
     mouse: PointerHandle<Self>,
+    touchscreen: TouchHandle<Self>,
     keyboard: KeyboardHandle<Self>,
     renderer: GlesRenderer,
     /// The window's, unless the app chooses it.
@@ -159,6 +161,7 @@ impl Compositor {
         let mut seats = SeatState::new();
         let mut seat = seats.new_wl_seat(display, "test");
         let mouse = seat.add_pointer();
+        let touchscreen = seat.add_touch();
         // Keys that are only pressed aren't held long enough to repeat.
         let keyboard = seat
             .add_keyboard(XkbConfig::default(), REPEAT_DELAY.as_millis() as i32, 20)
@@ -170,6 +173,7 @@ impl Compositor {
             dmabuf,
             seats,
             mouse,
+            touchscreen,
             keyboard,
             renderer,
             size,
@@ -198,8 +202,7 @@ impl Compositor {
     pub fn move_mouse(&mut self, x: u32, y: u32) {
         let window = self.window().wl_surface().clone();
         let event = MotionEvent {
-            // The middle of the pixel.
-            location: (f64::from(x) + 0.5, f64::from(y) + 0.5).into(),
+            location: middle(x, y),
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time(),
         };
@@ -325,6 +328,52 @@ impl Compositor {
         let mouse = self.mouse.clone();
         mouse.axis(self, frame);
         mouse.frame(self);
+    }
+
+    pub fn put_finger(&mut self, finger: u32, x: u32, y: u32) {
+        let window = self.window().wl_surface().clone();
+        let event = touch::DownEvent {
+            slot: Some(finger).into(),
+            location: middle(x, y),
+            serial: SERIAL_COUNTER.next_serial(),
+            time: self.time(),
+        };
+        let touchscreen = self.touchscreen.clone();
+        touchscreen.down(self, Some((window, (0.0, 0.0).into())), &event);
+        touchscreen.frame(self);
+    }
+
+    pub fn move_finger(&mut self, finger: u32, x: u32, y: u32) {
+        self.move_finger_partly(finger, x, y);
+        self.touchscreen.clone().frame(self);
+    }
+
+    fn move_finger_partly(&mut self, finger: u32, x: u32, y: u32) {
+        let window = self.window().wl_surface().clone();
+        let event = touch::MotionEvent {
+            slot: Some(finger).into(),
+            location: middle(x, y),
+            time: self.time(),
+        };
+        let touchscreen = self.touchscreen.clone();
+        touchscreen.motion(self, Some((window, (0.0, 0.0).into())), &event);
+    }
+
+    pub fn lift_finger(&mut self, finger: u32) {
+        let event = touch::UpEvent {
+            slot: Some(finger).into(),
+            serial: SERIAL_COUNTER.next_serial(),
+            time: self.time(),
+        };
+        let touchscreen = self.touchscreen.clone();
+        touchscreen.up(self, &event);
+        touchscreen.frame(self);
+    }
+
+    pub fn cancel_finger(&mut self, finger: u32, x: u32, y: u32) {
+        // Smithay cancels only those whose movement isn't complete.
+        self.move_finger_partly(finger, x, y);
+        self.touchscreen.clone().cancel(self);
     }
 
     pub fn close_window(&self) {
@@ -602,6 +651,11 @@ impl ShmHandler for Compositor {
     fn shm_state(&self) -> &ShmState {
         &self.shm
     }
+}
+
+/// The middle of a pixel.
+fn middle(x: u32, y: u32) -> Point<f64, Logical> {
+    (f64::from(x) + 0.5, f64::from(y) + 0.5).into()
 }
 
 impl SeatHandler for Compositor {

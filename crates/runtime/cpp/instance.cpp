@@ -300,8 +300,8 @@ void Instance::touch(const Touch& touch) const {
   state_->fabric->touch(touch);
 }
 
-void Instance::mouse(const MouseEvent& event) const {
-  state_->fabric->mouse(event);
+void Instance::pointer(const PointerEvent& event) const {
+  state_->fabric->pointer(event);
 }
 
 void Instance::focus_changed(int32_t tag, bool isFocused) const {

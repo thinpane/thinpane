@@ -10,6 +10,7 @@ mod delegate;
 mod development;
 mod downloads;
 mod filter;
+mod fingers;
 mod frames;
 mod gradient;
 mod image;
