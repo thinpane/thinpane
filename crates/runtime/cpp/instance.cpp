@@ -132,6 +132,16 @@ void reportErrors(jsi::Runtime& runtime, std::shared_ptr<rust::Box<Events>> even
       .call(runtime, listener);
 }
 
+// Returns whether they changed. The whole process has the same, like the desktop.
+bool setSystemColors(const Preferences& preferences) {
+  auto set = [](react::SystemColor color, uint32_t value) {
+    const auto to = static_cast<int32_t>(value);
+    return react::systemColors[static_cast<size_t>(color)].exchange(to) != to;
+  };
+  const auto isAccentNew = set(react::SystemColor::Accent, preferences.accent_color);
+  return set(react::SystemColor::AccentText, preferences.accent_text_color) || isAccentNew;
+}
+
 } // namespace
 
 Instance::Instance(
@@ -146,6 +156,7 @@ Instance::Instance(
     std::shared_ptr<Debugger> debugger)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
+  setSystemColors(preferences);
   state_->debugger = std::move(debugger);
   state_->events = std::make_shared<rust::Box<Events>>(std::move(boxedEvents));
   state_->thread = std::make_shared<JsThread>();
@@ -282,6 +293,9 @@ void Instance::set_focused(bool isFocused) const {
 
 void Instance::set_preferences(const Preferences& preferences) const {
   state_->environment->setPreferences(preferences);
+  if (setSystemColors(preferences)) {
+    state_->fabric->recolor();
+  }
 }
 
 void Instance::set_assisted(bool isAssisted) const {

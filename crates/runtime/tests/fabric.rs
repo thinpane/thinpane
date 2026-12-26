@@ -40,6 +40,8 @@ const PREFERENCES: Preferences = Preferences {
     color_scheme: ColorScheme::Light,
     reduced_motion: false,
     high_contrast: false,
+    accent_color: 0xff12_3456,
+    accent_text_color: 0xffff_ffff,
 };
 
 /// The app, bundled by Metro.
@@ -684,7 +686,11 @@ fn has_text_as_large_as_the_user_wants() {
     };
     let mut app = App::load_in(window(2.0));
     app.runtime.start_app("TextSizes");
-    app.update_until(is_mounted);
+    // JavaScript can say so before or after it's drawn.
+    app.log_until("text is 2 times larger");
+    if !is_mounted(&app.tree) {
+        app.update_until(is_mounted);
+    }
     let heights = |tree: &Tree| -> Vec<_> {
         let views = tree.views().into_iter();
         views.map(|view| view.frame.height).collect()
@@ -698,9 +704,7 @@ fn has_text_as_large_as_the_user_wants() {
     assert_eq!(style.letter_spacing, 2.0);
 
     // It can change while the app runs.
-    app.log_until("text is 2 times larger");
     app.runtime.resize(window(1.0));
-    // JavaScript can say so before or after it's drawn.
     let mut logged = false;
     while !logged || heights(&app.tree) != [20.0; 5] {
         match app.next() {

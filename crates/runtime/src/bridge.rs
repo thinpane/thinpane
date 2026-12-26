@@ -947,6 +947,10 @@ pub mod ffi {
         color_scheme: ColorScheme,
         reduced_motion: bool,
         high_contrast: bool,
+        /// 0xAARRGGBB.
+        accent_color: u32,
+        /// For what's on top of it.
+        accent_text_color: u32,
     }
 
     /// How the window is shown, which the app and the user can change.

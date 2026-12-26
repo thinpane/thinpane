@@ -258,6 +258,10 @@ TextParagraph toTextParagraph(
 TextLayouts::TextLayouts(rust::Box<TextContext> context)
     : TextLayoutManager(nullptr), context_(std::move(context)) {}
 
+void TextLayouts::forget() const {
+  version_++;
+}
+
 react::TextMeasurement TextLayouts::measure(
     const react::AttributedStringBox& text,
     const react::ParagraphAttributes& paragraph,
@@ -265,11 +269,12 @@ react::TextMeasurement TextLayouts::measure(
     const react::LayoutConstraints& constraints) const {
   const auto& string = text.getValue();
   const auto scale = context.pointScaleFactor;
-  auto layout = layOut(makeKey(string, paragraph, constraints, scale));
+  const auto version = version_.load();
+  auto layout = layOut({makeKey(string, paragraph, constraints, scale), version});
   const auto size = constraints.clamp({(*layout)->width(), (*layout)->height()});
 
   // Yoga gives text the size it measured, if there's nothing else to go by.
-  layouts_.get(makeKey(string, paragraph, size, scale), [&] { return layout; });
+  layouts_.get({makeKey(string, paragraph, size, scale), version}, [&] { return layout; });
 
   // React Native expects a frame for each view, also for those that were cut.
   const auto& fragments = string.getFragments();
@@ -297,7 +302,7 @@ react::LinesMeasurements TextLayouts::measureLines(
     const react::ParagraphAttributes& paragraph,
     const react::Size& size) const {
   // Lines don't depend on the scale, which React Native doesn't say here.
-  auto layout = layOut(makeKey(text.getValue(), paragraph, {size, size}, 1));
+  auto layout = layOut({makeKey(text.getValue(), paragraph, {size, size}, 1), version_});
   react::LinesMeasurements lines;
   for (const auto& line : (*layout)->lines()) {
     lines.emplace_back(
@@ -318,26 +323,26 @@ TextLayouts::Layout TextLayouts::get(
     const react::ParagraphAttributes& paragraph,
     const react::Size& size,
     float scale) const {
-  return layOut(makeKey(text, paragraph, size, scale));
+  return layOut({makeKey(text, paragraph, size, scale), version_});
 }
 
-TextLayouts::Layout TextLayouts::layOut(const react::PreparedTextCacheKey& key) const {
+TextLayouts::Layout TextLayouts::layOut(const TextLayoutKey& key) const {
   return layouts_.get(key, [&] {
-    const auto& text = key.attributedString;
-    const auto& [minimum, maximum, _] = key.layoutConstraints;
+    const auto& [text, paragraph, constraints, scale] = key.text;
+    const auto& [minimum, maximum, _] = constraints;
     std::vector<TextRun> runs;
     for (const auto& fragment : text.getFragments()) {
       runs.push_back(toTextRun(fragment));
     }
     return std::make_shared<const rust::Box<TextLayout>>(context_->layout(
         rust::Slice<const TextRun>(runs),
-        toTextParagraph(text, key.paragraphAttributes),
+        toTextParagraph(text, paragraph),
         TextBounds{
             .min_width = minimum.width,
             .max_width = maximum.width,
             .min_height = minimum.height,
             .max_height = maximum.height,
-            .scale = key.pointScaleFactor,
+            .scale = scale,
         }));
   });
 }

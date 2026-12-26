@@ -31,6 +31,7 @@ type Setting = (&'static str, &'static str);
 
 const COLOR_SCHEME: Setting = ("org.freedesktop.appearance", "color-scheme");
 const CONTRAST: Setting = ("org.freedesktop.appearance", "contrast");
+const ACCENT_COLOR: Setting = ("org.freedesktop.appearance", "accent-color");
 const REDUCED_MOTION: Setting = ("org.freedesktop.appearance", "reduced-motion");
 const MIDDLE_BUTTON_PASTES: Setting = ("org.gnome.desktop.interface", "gtk-enable-primary-paste");
 const TEXT_SIZE: Setting = ("org.gnome.desktop.interface", "text-scaling-factor");
@@ -128,6 +129,28 @@ fn follows_dark_mode() {
     app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
     app.click(50, 50);
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
+}
+
+#[test]
+fn follows_the_accent_color() {
+    let settings = [(ACCENT_COLOR, Value::from((1.0, 1.0, 0.0)))];
+    let (desktop, mut app) = Desktop::open("AccentColors", settings);
+    // A box, a text, a border, a field, what's readable on them, and a fallback.
+    const PLACES: [(u32, u32); 6] = [
+        (50, 20),
+        (120, 20),
+        (100, 50),
+        (20, 100),
+        (50, 140),
+        (50, 180),
+    ];
+    let shows = |picture: &Picture, accent, text| {
+        let colors = PLACES.map(|(x, y)| picture.pixel(x, y));
+        colors == [accent, accent, accent, accent, text, GREEN]
+    };
+    app.wait_for(|picture| shows(picture, YELLOW, [0; 3]));
+    desktop.change(ACCENT_COLOR, (0.0, 0.0, 1.0));
+    app.wait_for(|picture| shows(picture, BLUE, WHITE));
 }
 
 #[test]

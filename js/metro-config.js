@@ -52,6 +52,10 @@ const overrides = {
     'PlatformBaseViewConfig.js',
   ),
   'Libraries/ReactNative/renderApplication.js': path.join(OVERRIDES, 'renderApplication.js'),
+  'Libraries/StyleSheet/PlatformColorValueTypes.android.js': path.join(
+    OVERRIDES,
+    'PlatformColorValueTypes.js',
+  ),
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
   [`${SPECS}/NativeExceptionsManager.js`]: path.join(OVERRIDES, 'Unused.js'),

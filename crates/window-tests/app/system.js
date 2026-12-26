@@ -7,6 +7,7 @@ import {
   BackHandler,
   Dimensions,
   Linking,
+  PlatformColor,
   Pressable,
   Text,
   TextInput,
@@ -24,6 +25,28 @@ function ColorScheme() {
       onPress={() => Appearance.setColorScheme('light')}
       style={{flex: 1, backgroundColor}}
     />
+  );
+}
+
+// A box with the accent color on the left, and on the right a text whose lines and background
+// have it, then a border and a field. The other half has what's readable on it, and a
+// fallback for a color that no desktop has.
+function AccentColors() {
+  const accent = PlatformColor('systemBlue', 'AccentColor');
+  const text = {width: 100, height: 40, fontSize: 30, lineHeight: 40, color: accent};
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <View style={{flexDirection: 'row'}}>
+        <View style={{width: 100, height: 40, backgroundColor: accent}} />
+        <Text style={text}>████</Text>
+      </View>
+      <View style={{height: 40, borderWidth: 20, borderColor: accent}} />
+      <TextInput defaultValue="████" style={[text, {padding: 0}]} />
+      <View style={{height: 40, backgroundColor: PlatformColor('AccentColorText')}} />
+      <View
+        style={{height: 40, backgroundColor: PlatformColor('systemBlue', {fallback: '#00ff00'})}}
+      />
+    </View>
   );
 }
 
@@ -189,6 +212,7 @@ function CallsModule() {
 }
 
 AppRegistry.registerComponent('CallsModule', () => CallsModule);
+AppRegistry.registerComponent('AccentColors', () => AccentColors);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Focus', () => Focus);

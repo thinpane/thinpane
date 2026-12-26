@@ -83,6 +83,8 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
             color_scheme: ColorScheme::Light,
             reduced_motion: false,
             high_contrast: false,
+            accent_color: 0xff12_3456,
+            accent_text_color: 0xffff_ffff,
         },
         Vec::new(),
         None,

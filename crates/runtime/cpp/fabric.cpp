@@ -256,6 +256,12 @@ void Fabric::resize(const WindowMetrics& metrics) {
   }
 }
 
+void Fabric::recolor() {
+  textLayouts_->forget();
+  isRecolored_ = true;
+  (*events_)->transaction_ready();
+}
+
 void Fabric::stop() {
   for (const auto& surface : surfaces_) {
     surface->stop();
@@ -282,6 +288,13 @@ void Fabric::takeTransaction(Transaction& transaction) {
   }
   for (const auto& surface : surfaces_) {
     takeMutations(transaction, *surface);
+  }
+  if (std::exchange(isRecolored_, false)) {
+    // Any view can have them, in many of its properties.
+    for (const auto& [tag, view] : views_) {
+      transaction.update(tag, toViewData(view));
+      setContent(transaction, view);
+    }
   }
   for (auto tag : changed_) {
     if (auto view = views_.find(tag); view != views_.end()) {

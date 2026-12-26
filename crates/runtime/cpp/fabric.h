@@ -59,6 +59,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // Starts what shows errors, in front of the app. It outlives an app that breaks.
   void startErrors(const WindowMetrics& metrics);
   void resize(const WindowMetrics& metrics);
+  // Has to be called when the system's colors changed.
+  void recolor();
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
   void pointer(const PointerEvent& pointer);
@@ -162,6 +164,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // Changes transactions so that views move to where they should be.
   std::shared_ptr<facebook::react::LayoutAnimationDriver> layoutAnimations_;
   bool isLayoutAnimated_{};
+  // Whether the views still have the old colors.
+  bool isRecolored_{};
   facebook::react::Scheduler scheduler_;
   // The app's, and the one for errors once there were any.
   std::vector<std::unique_ptr<facebook::react::SurfaceHandler>> surfaces_;
