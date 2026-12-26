@@ -14,14 +14,26 @@ import {
 import {closeAlert, currentAlert, subscribe} from './Alert';
 import {ACCENT, FilledButton} from './Button';
 
-/** Shows the alerts, one at a time. */
+/** Shows the alerts, one at a time. What's behind them stays the same from one to the next. */
 export default function AlertDialogs() {
   const alert = useSyncExternalStore(subscribe, currentAlert);
-  return alert && <AlertDialog key={alert.id} alert={alert} />;
+  return (
+    alert && (
+      <Modal transparent animationType="fade" onRequestClose={() => requestClose(alert)}>
+        <Pressable
+          focusable={false}
+          accessible={false}
+          onPress={() => dismiss(alert)}
+          style={styles.backdrop}>
+          <AlertDialog key={alert.id} alert={alert} />
+        </Pressable>
+      </Modal>
+    )
+  );
 }
 
 function AlertDialog({alert}) {
-  const {title, message, type, defaultValue = '', keyboardType, options} = alert;
+  const {title, message, type, typed, keyboardType, options} = alert;
   const systemScheme = useColorScheme();
   const {userInterfaceStyle} = options;
   const isDark =
@@ -31,101 +43,103 @@ function AlertDialog({alert}) {
   const colors = isDark ? dark : light;
 
   const words = systemWords();
-  // Not in the state, because Enter can come before that's rendered.
-  const typed = useRef({text: defaultValue, password: ''});
   const passwordField = useRef(null);
   const hasLogin = type === 'login-password';
   const hasField = hasLogin || type === 'plain-text' || type === 'secure-text';
 
   const buttons = arrange(alert.buttons);
-  const cancel = buttons.find(button => button.style === 'cancel');
+  const cancel = cancelButton(buttons);
   const main = mainButton(alert.buttons);
-  const press = button =>
-    closeAlert(alert, () => {
-      if (hasField) {
-        const {text, password} = typed.current;
-        button.onPress?.(hasLogin ? {login: text, password} : text);
-      } else {
-        button.onPress?.();
-      }
-    });
-  const dismiss = () => {
-    if (options.cancelable) {
-      closeAlert(alert, options.onDismiss);
-    }
-  };
-  const requestClose = () => {
-    if (cancel) {
-      press(cancel);
-    } else if (options.cancelable || buttons.length > 1) {
-      dismiss();
-    } else {
-      press(buttons[0]);
-    }
-  };
-  const submit = () => main && press(main);
+  const submit = () => main && press(alert, main);
 
   const field = {
     placeholderTextColor: colors.placeholder,
     style: [styles.field, {color: colors.text, backgroundColor: colors.field}],
   };
   return (
-    <Modal transparent animationType="fade" onRequestClose={requestClose}>
-      <Pressable focusable={false} accessible={false} onPress={dismiss} style={styles.backdrop}>
-        <View
-          role="alertdialog"
-          aria-label={title || message}
-          onStartShouldSetResponder={() => true}
-          style={[styles.dialog, {backgroundColor: colors.dialog}]}>
-          {!!title && <Text style={[styles.title, {color: colors.text}]}>{title}</Text>}
-          {!!message && (
-            <ScrollView style={styles.message}>
-              <Text style={[styles.messageText, {color: colors.text}]}>{message}</Text>
-            </ScrollView>
-          )}
-          {hasField && (
-            <TextInput
-              {...field}
-              autoFocus
-              aria-label={hasLogin ? words.login : title || message}
-              placeholder={hasLogin ? words.login : undefined}
-              keyboardType={keyboardType}
-              secureTextEntry={type === 'secure-text'}
-              defaultValue={defaultValue}
-              onChangeText={text => (typed.current.text = text)}
-              onSubmitEditing={() => (hasLogin ? passwordField.current.focus() : submit())}
-              submitBehavior="submit"
-            />
-          )}
-          {hasLogin && (
-            <TextInput
-              {...field}
-              ref={passwordField}
-              aria-label={words.password}
-              placeholder={words.password}
-              secureTextEntry
-              onChangeText={password => (typed.current.password = password)}
-              onSubmitEditing={submit}
-              submitBehavior="submit"
-            />
-          )}
-          <View style={buttons.length > 2 ? styles.column : styles.row}>
-            {buttons.map((button, index) => (
-              <AlertButton
-                key={index}
-                button={button}
-                isMain={button === main}
-                hasFocus={!hasField && button === (main ?? cancel ?? buttons[0])}
-                isInRow={buttons.length <= 2}
-                colors={colors}
-                onPress={() => press(button)}
-              />
-            ))}
-          </View>
-        </View>
-      </Pressable>
-    </Modal>
+    <View
+      role="alertdialog"
+      aria-label={title || message}
+      onStartShouldSetResponder={() => true}
+      style={[styles.dialog, {backgroundColor: colors.dialog}]}>
+      {!!title && <Text style={[styles.title, {color: colors.text}]}>{title}</Text>}
+      {!!message && (
+        <ScrollView style={styles.message}>
+          <Text style={[styles.messageText, {color: colors.text}]}>{message}</Text>
+        </ScrollView>
+      )}
+      {hasField && (
+        <TextInput
+          {...field}
+          autoFocus
+          aria-label={hasLogin ? words.login : title || message}
+          placeholder={hasLogin ? words.login : undefined}
+          keyboardType={keyboardType}
+          secureTextEntry={type === 'secure-text'}
+          defaultValue={typed.text}
+          onChangeText={text => (typed.text = text)}
+          onSubmitEditing={() => (hasLogin ? passwordField.current.focus() : submit())}
+          submitBehavior="submit"
+        />
+      )}
+      {hasLogin && (
+        <TextInput
+          {...field}
+          ref={passwordField}
+          aria-label={words.password}
+          placeholder={words.password}
+          secureTextEntry
+          onChangeText={password => (typed.password = password)}
+          onSubmitEditing={submit}
+          submitBehavior="submit"
+        />
+      )}
+      <View style={buttons.length > 2 ? styles.column : styles.row}>
+        {buttons.map((button, index) => (
+          <AlertButton
+            key={index}
+            button={button}
+            isMain={button === main}
+            hasFocus={!hasField && button === (main ?? cancel ?? buttons[0])}
+            isInRow={buttons.length <= 2}
+            colors={colors}
+            onPress={() => press(alert, button)}
+          />
+        ))}
+      </View>
+    </View>
   );
+}
+
+function press(alert, button) {
+  const {type, typed} = alert;
+  closeAlert(alert, () => {
+    if (type === 'default') {
+      button.onPress?.();
+    } else {
+      button.onPress?.(
+        type === 'login-password' ? {login: typed.text, password: typed.password} : typed.text,
+      );
+    }
+  });
+}
+
+function dismiss(alert) {
+  if (alert.options.cancelable) {
+    closeAlert(alert, alert.options.onDismiss);
+  }
+}
+
+function requestClose(alert) {
+  const {buttons, options} = alert;
+  const cancel = cancelButton(buttons);
+  if (cancel) {
+    press(alert, cancel);
+  } else if (options.cancelable || buttons.length > 1) {
+    dismiss(alert);
+  } else {
+    press(alert, buttons[0]);
+  }
 }
 
 function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
@@ -161,6 +175,9 @@ function arrange(buttons) {
   const others = buttons.filter(button => !isCancel(button));
   return buttons.length > 2 ? [...others, ...cancel] : [...cancel, ...others];
 }
+
+/** What Escape does, if there's one. */
+const cancelButton = buttons => buttons.find(button => button.style === 'cancel');
 
 /** What Enter does. Nothing is destroyed with it, unless the app wants that. */
 function mainButton(buttons) {

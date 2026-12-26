@@ -56,7 +56,8 @@ export default class Alert {
       message,
       buttons,
       type,
-      defaultValue,
+      // What's in its fields, which the dialog keeps up to date.
+      typed: {text: defaultValue ?? '', password: ''},
       keyboardType,
       options: options ?? {},
     };

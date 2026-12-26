@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use test_compositor::{App, Key, Picture};
 
-use crate::{assert_picture, open};
+use crate::{assert_picture, open, wait};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -156,4 +156,26 @@ fn alerts() {
         );
         assert_picture(name, &last.unwrap());
     }
+}
+
+/// Behind both, the window stays as dark as it is.
+#[test]
+fn shows_the_next_alert_in_place() {
+    let mut app = open("Alerts", 400, 260);
+    let behind = |picture: &Picture| picture.pixel(5, 10)[0];
+    app.wait_for(|picture| behind(picture) == 255);
+    app.click(5, 110);
+    wait(&mut app, 300);
+    let first = app.wait_for(|picture| behind(picture) == 153);
+
+    let mut pictures = Vec::new();
+    app.press_key(&[], Key::Enter);
+    let look = |picture: &Picture| pictures.push(picture.clone());
+    app.watch(Duration::from_millis(400), 60, |_| {}, look);
+    let shades: Vec<_> = pictures.iter().map(behind).collect();
+    assert!(shades.iter().all(|shade| *shade == 153), "{shades:?}");
+    assert!(pictures.last() != Some(&first), "it's the same alert");
+
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| behind(picture) == 255);
 }
