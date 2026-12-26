@@ -7,7 +7,9 @@ use std::{
 
 use kurbo::{Affine, Point, Vec2};
 
-use super::{View, ViewTree, linear, placement, size};
+use runtime::{Scrolling, ViewData};
+
+use super::{View, ViewTree, linear, placement};
 
 /// How long it takes when the user turns the wheel or presses a key, and when the app
 /// asks for it.
@@ -88,20 +90,83 @@ pub(super) fn clamp(offset: Vec2, range: Vec2) -> Vec2 {
     Vec2::new(offset.x.clamp(0.0, range.x), offset.y.clamp(0.0, range.y))
 }
 
+/// The direction that a view scrolls, from where it starts.
+pub(super) struct Along {
+    is_horizontal: bool,
+    /// Where that is, if it's on the right.
+    right: Option<f64>,
+}
+
+impl Along {
+    pub(super) fn new(scrolling: &Scrolling) -> Self {
+        let is_horizontal = scrolling.horizontal;
+        Self {
+            is_horizontal,
+            right: (is_horizontal && scrolling.is_mirrored).then(|| scrolling.range.x.into()),
+        }
+    }
+
+    /// How far a view is from the start at an offset.
+    pub(super) fn position(&self, offset: Vec2) -> f64 {
+        self.right.unwrap_or_default() + self.distance(offset)
+    }
+
+    /// How much further something goes from there.
+    pub(super) fn distance(&self, delta: Vec2) -> f64 {
+        match (self.is_horizontal, self.right) {
+            (true, Some(_)) => -delta.x,
+            (true, None) => delta.x,
+            (false, _) => delta.y,
+        }
+    }
+
+    /// Changes an offset to be this far from the start.
+    pub(super) fn put(&self, offset: Vec2, position: f64) -> Vec2 {
+        if self.is_horizontal {
+            let x = self.right.map_or(position, |right| right - position);
+            Vec2::new(x, offset.y)
+        } else {
+            Vec2::new(offset.x, position)
+        }
+    }
+}
+
+/// What was in a view before its content changed.
+#[derive(Default)]
+pub(super) struct Kept {
+    /// How far it could scroll to the side.
+    range: f64,
+    /// The item that stays in place, and where it was.
+    item: Option<(i32, f64)>,
+}
+
+/// Where an item is in the content, from where that starts.
+fn item_start(scrolling: &Scrolling, content: &ViewData, item: &ViewData) -> f64 {
+    let frame = &item.frame;
+    let start = match (scrolling.horizontal, scrolling.is_mirrored) {
+        (true, true) => content.frame.width - (frame.x + frame.width),
+        (true, false) => frame.x,
+        (false, _) => frame.y,
+    };
+    start.into()
+}
+
 impl ViewTree {
+    /// What should stay in place in a view while its content changes.
+    pub(super) fn kept(&self, tag: i32) -> Kept {
+        let data = self.views[&tag].data.as_ref();
+        Kept {
+            range: data.map_or(0.0, |data| data.scrolling.range.x.into()),
+            item: self.kept_item(tag),
+        }
+    }
+
     /// The first item that's at least partly visible in a view that should keep
-    /// it in place, and where that is in the content.
-    pub(super) fn kept_item(&self, tag: i32) -> Option<(i32, Vec2)> {
+    /// it in place, and where that is.
+    fn kept_item(&self, tag: i32) -> Option<(i32, f64)> {
         let view = &self.views[&tag];
-        let data = view.data.as_ref()?;
-        let from = usize::try_from(data.scrolling.keeps_from).ok()?;
-        let along = |vector: Vec2| {
-            if data.scrolling.horizontal {
-                vector.x
-            } else {
-                vector.y
-            }
-        };
+        let scrolling = &view.data.as_ref()?.scrolling;
+        let from = usize::try_from(scrolling.keeps_from).ok()?;
         let content = self.views.get(view.children.first()?)?;
         let items: Vec<_> = content
             .children
@@ -109,21 +174,28 @@ impl ViewTree {
             .iter()
             .map(|&tag| {
                 let (_, data) = self.mounted(tag);
-                let start = Vec2::new(data.frame.x.into(), data.frame.y.into());
-                (tag, start, along(start + size(data).to_vec2()))
+                let start = item_start(scrolling, content.data.as_ref()?, data);
+                let length = if scrolling.horizontal {
+                    data.frame.width
+                } else {
+                    data.frame.height
+                };
+                Some((tag, start, start + f64::from(length)))
             })
-            .collect();
+            .collect::<Option<_>>()?;
+        let scrolled = Along::new(scrolling).position(view.scroll);
         // With `zIndex`, the order isn't that of their positions.
         let (tag, start, _) = items
             .iter()
-            .filter(|(_, _, end)| *end > along(view.scroll))
+            .filter(|(_, _, end)| *end > scrolled)
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .or(items.last())?;
         Some((*tag, *start))
     }
 
-    /// Moves the content along with an item, and back when there's less of it.
-    pub(super) fn keep_scroll(&mut self, tag: i32, item: Option<(i32, Vec2)>) {
+    /// Moves the content along with an item, and back when there's less of it. What starts on
+    /// the right stays as far from there.
+    pub(super) fn keep_scroll(&mut self, tag: i32, kept: &Kept) {
         let Some(View {
             data: Some(data),
             scroll,
@@ -133,23 +205,26 @@ impl ViewTree {
         else {
             return;
         };
+        let scrolling = &data.scrolling;
         let mut to = *scroll;
-        if let Some((item, start)) = item
+        if scrolling.is_mirrored {
+            to.x += f64::from(scrolling.range.x) - kept.range;
+        }
+        if let Some((item, start)) = kept.item
             && let Some(View {
                 data: Some(item),
-                parent,
+                parent: Some(parent),
                 ..
             }) = self.views.get(&item)
-            && *parent == children.first().copied()
+            && children.first() == Some(parent)
+            && let Some(content) = &self.views[parent].data
         {
-            let moved = Vec2::new(item.frame.x.into(), item.frame.y.into()) - start;
-            let is_near_start = |scroll: f64| scroll <= data.scrolling.follows_within.into();
-            if data.scrolling.horizontal {
-                let follows = moved.x != 0.0 && is_near_start(to.x);
-                to.x = if follows { 0.0 } else { to.x + moved.x };
-            } else {
-                let follows = moved.y != 0.0 && is_near_start(to.y);
-                to.y = if follows { 0.0 } else { to.y + moved.y };
+            let along = Along::new(scrolling);
+            let from = along.position(to);
+            let moved = item_start(scrolling, content, item) - start;
+            if moved != 0.0 {
+                let follows = from <= scrolling.follows_within.into();
+                to = along.put(to, if follows { 0.0 } else { from + moved });
             }
         }
         let moved = to - *scroll;

@@ -60,6 +60,8 @@ pub struct Content {
     /// How round its corners are, which bars stay out of.
     pub radius: f64,
     pub is_white: bool,
+    /// Whether the vertical one is on the left.
+    pub is_mirrored: bool,
 }
 
 impl Content {
@@ -88,13 +90,21 @@ impl Content {
             (start, (stop - end.max(corner)).max(start))
         };
         match axis {
+            Axis::Horizontal if self.is_mirrored => {
+                let (x1, x0) = along(-x1, -x0);
+                Rect::new(-x0, (y1 - space).max(y0), -x1, y1)
+            }
             Axis::Horizontal => {
                 let (x0, x1) = along(x0, x1);
                 Rect::new(x0, (y1 - space).max(y0), x1, y1)
             }
             Axis::Vertical => {
                 let (y0, y1) = along(y0, y1);
-                Rect::new((x1 - space).max(x0), y0, x1, y1)
+                if self.is_mirrored {
+                    Rect::new(x0, y0, (x0 + space).min(x1), y1)
+                } else {
+                    Rect::new((x1 - space).max(x0), y0, x1, y1)
+                }
             }
         }
     }
@@ -385,6 +395,7 @@ mod tests {
             range: Vec2::new(0.0, 200.0),
             radius: 0.0,
             is_white: false,
+            is_mirrored: false,
         }
     }
 

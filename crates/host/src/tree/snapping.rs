@@ -7,7 +7,7 @@ use runtime::Snapping;
 
 use super::{
     CALM, QUICK, ViewTree,
-    scrolling::{CLOSE, clamp},
+    scrolling::{Along, CLOSE, clamp},
 };
 
 /// How long a wheel can pause until turning it is about the next place again.
@@ -152,7 +152,7 @@ impl ViewTree {
         &self,
         tag: i32,
         offset: Vec2,
-        change: impl FnOnce(&Places, fn(Vec2) -> f64) -> f64,
+        change: impl FnOnce(&Places, &Along) -> f64,
     ) -> Option<Vec2> {
         let data = self.views.get(&tag)?.data.as_ref()?;
         let range = self.scroll_range(tag)?;
@@ -160,26 +160,21 @@ impl ViewTree {
         if snapping.interval <= 0.0 && snapping.offsets.is_empty() {
             return None;
         }
-        let along: fn(Vec2) -> f64 = if data.scrolling.horizontal {
-            |vector| vector.x
+        let range = if data.scrolling.horizontal {
+            range.x
         } else {
-            |vector| vector.y
+            range.y
         };
-        let places = Places {
-            snapping,
-            range: along(range),
-        };
-        let to = change(&places, along);
-        Some(if data.scrolling.horizontal {
-            Vec2::new(to, offset.y)
-        } else {
-            Vec2::new(offset.x, to)
-        })
+        let along = Along::new(&data.scrolling);
+        let to = change(&Places { snapping, range }, &along);
+        Some(along.put(offset, to))
     }
 
     pub(super) fn nearest_snap(&self, tag: i32) -> Option<Vec2> {
         let from = self.scroll_offset(tag)?;
-        self.snap(tag, from, |places, along| places.nearest(along(from)))
+        self.snap(tag, from, |places, along| {
+            places.nearest(along.position(from))
+        })
     }
 
     /// Where a view that snaps stops after a swipe.
@@ -192,17 +187,22 @@ impl ViewTree {
     ) -> Option<Vec2> {
         let end = clamp(to, self.scroll_range(tag)?);
         self.snap(tag, end, |places, along| {
-            places.after_throw(along(from), along(to), along(velocity))
+            places.after_throw(
+                along.position(from),
+                along.position(to),
+                along.distance(velocity),
+            )
         })
     }
 
     /// Where a view that snaps stops on the way to an offset, if it goes there quickly.
     fn snap_on_the_way(&self, tag: i32, from: Vec2, to: Vec2) -> Option<Vec2> {
         self.snap(tag, to, |places, along| {
-            if along(from) == along(to) {
-                along(to)
+            let (from, to) = (along.position(from), along.position(to));
+            if from == to {
+                to
             } else {
-                places.on_the_way(along(from), along(to))
+                places.on_the_way(from, to)
             }
         })
     }
@@ -401,6 +401,25 @@ mod tests {
         assert!(!tree.move_glides(start + CALM * 3));
         assert_eq!(destination(&tree), 100.0);
         assert!(tree.throw(POINT, Vec2::ZERO, start).is_empty());
+    }
+
+    #[test]
+    fn counts_from_the_right() {
+        let mut tree = ViewTree::new();
+        let mut data = view(0.0, 0.0, 100.0, 100.0);
+        data.scrolling.range = Offset { x: 1000.0, y: 0.0 };
+        data.scrolling.horizontal = true;
+        data.scrolling.is_mirrored = true;
+        data.snapping = every(300.0);
+        insert(&mut tree, TAG, ROOT_TAG, 0, data);
+        let mut turn = |x, time| {
+            tree.scroll(POINT, Vec2::new(x, 0.0), Some(time));
+            tree.destination(TAG).unwrap().x
+        };
+        let start = Instant::now();
+        assert_eq!(turn(-50.0, start), 700.0);
+        assert_eq!(turn(-50.0, start + PAUSE * 3), 400.0);
+        assert_eq!(turn(50.0, start + PAUSE * 6), 700.0);
     }
 
     #[test]

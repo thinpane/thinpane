@@ -6,7 +6,6 @@
 #include <react/renderer/animations/LayoutAnimationDriver.h>
 #include <react/renderer/componentregistry/componentNameByReactViewName.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
-#include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
 #include <react/renderer/components/text/TextComponentDescriptor.h>
@@ -51,10 +50,10 @@ const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
       react::concreteComponentDescriptorProvider<react::ImageComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>(),
-      react::concreteComponentDescriptorProvider<react::ScrollViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::TextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<ModalComponentDescriptor>(),
+      react::concreteComponentDescriptorProvider<ScrollViewComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<SelectableTextComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<TextInputComponentDescriptor>(),
   };
@@ -522,7 +521,7 @@ void Fabric::scrolled(react::Tag tag, const Offset& offset) {
     return;
   }
   const auto& view = entry->second;
-  using State = react::ScrollViewShadowNode::ConcreteState;
+  using State = ScrollViewShadowNode::ConcreteState;
   static_cast<const State&>(*view.state)
       .updateState([offset = react::Point{.x = offset.x, .y = offset.y}](const State::Data& old) {
         auto data = std::make_shared<State::Data>(old);

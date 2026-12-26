@@ -90,6 +90,7 @@ impl ViewTree {
             KeyScroll::All { is_backwards } => (range.dot(axis), is_backwards),
         };
         let is_flipped = (from_window * axis.to_point()).to_vec2().dot(axis) < 0.0;
+        let is_flipped = is_flipped != (data.scrolling.is_mirrored && axis.x > 0.0);
         let sign = if is_backwards != is_flipped {
             -1.0
         } else {

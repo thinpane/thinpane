@@ -66,6 +66,8 @@ pub struct Look {
     pub font_scale: f32,
     /// How many physical pixels a logical one is.
     pub scale: f64,
+    /// Whether it goes from right to left.
+    pub is_mirrored: bool,
 }
 
 pub struct Menu {
@@ -77,6 +79,7 @@ pub struct Menu {
     area: Rect,
     row: f64,
     colors: &'static Colors,
+    is_mirrored: bool,
     /// Where the mouse went since it opened, if it did and is still in the window.
     pub mouse: Option<Point>,
 }
@@ -141,10 +144,13 @@ impl Menu {
         let row = largest(TextLayout::height) + 2.0 * PADDING.y;
         let width = (largest(TextLayout::width) + 2.0 * PADDING.x).max(MIN_WIDTH);
         let size = Size::new(width, row * items.len() as f64) + Size::new(MARGIN, MARGIN) * 2.0;
-        let origin = Point::new(
-            place(at.x, size.width, window.width),
-            place(at.y, size.height, window.height),
-        );
+        let x = if look.is_mirrored {
+            // The same from the other side.
+            window.width - size.width - place(window.width - at.x, size.width, window.width)
+        } else {
+            place(at.x, size.width, window.width)
+        };
+        let origin = Point::new(x, place(at.y, size.height, window.height));
         // On whole pixels, so that it's sharp.
         let origin = (origin.to_vec2() * look.scale).round() / look.scale;
         Self {
@@ -154,6 +160,7 @@ impl Menu {
             area: Rect::from_origin_size(origin.to_point(), size),
             row,
             colors,
+            is_mirrored: look.is_mirrored,
             mouse: None,
         }
     }
@@ -263,7 +270,10 @@ impl Menu {
                 let color = self.colors.highlight;
                 scene.fill(Fill::NonZero, transform, color, None, &shape, smooth);
             }
-            let start = area.origin() + PADDING;
+            let mut start = area.origin() + PADDING;
+            if self.is_mirrored {
+                start.x = area.x1 - PADDING.x - f64::from(item.label.width());
+            }
             let transform = transform * Affine::translate(start.to_vec2());
             item.label.draw(scene, transform, None);
         }

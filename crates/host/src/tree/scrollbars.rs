@@ -30,6 +30,7 @@ impl ViewTree {
             scroll: view.scroll,
             range: Vec2::ZERO,
             is_white: data.scrolling.has_white_bars,
+            is_mirrored: data.scrolling.is_mirrored,
         };
         if let Some(field) = &view.input {
             if field.is_multiline() {

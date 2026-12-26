@@ -147,10 +147,10 @@ impl ViewTree {
     }
 
     pub fn apply(&mut self, transaction: Vec<MountOperation>) {
-        let before: Vec<_> = self
+        let mut before: HashMap<_, _> = self
             .scrollable
             .iter()
-            .map(|&tag| (tag, self.kept_item(tag)))
+            .map(|&tag| (tag, self.kept(tag)))
             .collect();
         let focused = self.close_modals(&transaction);
         let modals = self.modals.len();
@@ -158,8 +158,8 @@ impl ViewTree {
         while let Some(operation) = operations.next_if(|operation| !is_command(operation)) {
             self.apply_one(operation);
         }
-        for (tag, item) in before {
-            self.keep_scroll(tag, item);
+        for tag in self.scrollable.clone() {
+            self.keep_scroll(tag, &before.remove(&tag).unwrap_or_default());
         }
         self.open_modals(modals, &focused);
         operations.for_each(|operation| self.apply_one(operation));
@@ -247,10 +247,10 @@ impl ViewTree {
                 }) = self.views.get(&tag)
                 {
                     // Wherever that is once it gets there.
-                    let end = if data.scrolling.horizontal {
-                        Vec2::new(f64::MAX, 0.0)
-                    } else {
-                        Vec2::new(0.0, f64::MAX)
+                    let end = match (data.scrolling.horizontal, data.scrolling.is_mirrored) {
+                        (true, false) => Vec2::new(f64::MAX, 0.0),
+                        (true, true) => Vec2::new(f64::MIN, 0.0),
+                        (false, _) => Vec2::new(0.0, f64::MAX),
                     };
                     self.follow_app(tag, end, animated);
                 }
@@ -784,6 +784,7 @@ mod tests {
             scrolling: Scrolling {
                 range: Offset { x: 0.0, y: 0.0 },
                 horizontal: false,
+                is_mirrored: false,
                 enabled: true,
                 keeps_from: -1,
                 follows_within: -1.0,
@@ -1291,6 +1292,49 @@ mod tests {
         // Close to the start, the new item is shown instead.
         assert_eq!(scroll_after_adding_an_item(10.0, 10.0), 0.0);
         assert_eq!(scroll_after_adding_an_item(11.0, 10.0), 61.0);
+    }
+
+    #[test]
+    fn stays_as_far_from_the_right() {
+        let mut tree = ViewTree::new();
+        let scroll_view = |range| {
+            let mut view = view(0.0, 0.0, 100.0, 100.0);
+            view.scrolling.range.x = range;
+            view.scrolling.horizontal = true;
+            view.scrolling.is_mirrored = true;
+            view.scrolling.keeps_from = 0;
+            view
+        };
+        // It starts there, and one item of 50 after another is on the left.
+        insert(&mut tree, 2, ROOT_TAG, 0, scroll_view(50.0));
+        insert(&mut tree, 4, 2, 0, view(0.0, 0.0, 150.0, 100.0));
+        insert(&mut tree, 6, 4, 0, view(100.0, 0.0, 50.0, 100.0));
+        let scroll = |tree: &ViewTree| tree.scroll_offset(2).unwrap().x;
+        assert_eq!(scroll(&tree), 50.0);
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(-20.0, 0.0), None);
+        let mut change = |range, item| {
+            tree.apply(vec![
+                MountOperation::Update {
+                    tag: 2,
+                    view: scroll_view(range),
+                },
+                MountOperation::Update {
+                    tag: 4,
+                    view: view(0.0, 0.0, range + 100.0, 100.0),
+                },
+                MountOperation::Update {
+                    tag: 6,
+                    view: view(item, 0.0, 50.0, 100.0),
+                },
+            ]);
+            scroll(&tree)
+        };
+        // Another item at the end.
+        assert_eq!(change(100.0, 150.0), 80.0);
+        // And one at the start, which moves the first one along.
+        assert_eq!(change(150.0, 150.0), 80.0);
+        // There's less than before.
+        assert_eq!(change(20.0, 70.0), 0.0);
     }
 
     #[test]

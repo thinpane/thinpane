@@ -224,6 +224,8 @@ pub mod ffi {
         range: Offset,
         /// Which way items and the end of the content are looked for.
         horizontal: bool,
+        /// Whether it starts on the right, though its offset is still from the left.
+        is_mirrored: bool,
         /// Whether the user can scroll it.
         enabled: bool,
         /// From which item on what's visible stays in place when items before it
@@ -241,7 +243,7 @@ pub mod ffi {
         deceleration_rate: f32,
     }
 
-    /// Where a `ScrollView` stops, in the direction it scrolls. It can always stop at the
+    /// Where a `ScrollView` stops, from where it starts. It can always stop at the
     /// start and the end too, unless it scrolls freely there.
     #[derive(Debug, Clone, PartialEq)]
     struct Snapping {

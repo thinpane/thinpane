@@ -314,6 +314,7 @@ bool facesAway(const react::Transform& transform) {
 
 Scrolling toScrolling(const react::ShadowView& view) {
   Scrolling scrolling{
+      .is_mirrored = isMirrored(view.layoutMetrics),
       .enabled = false,
       .keeps_from = -1,
       .follows_within = -1,
@@ -323,15 +324,8 @@ Scrolling toScrolling(const react::ShadowView& view) {
   if (!isScrollView(view)) {
     return scrolling;
   }
-  // The content starts after the border on one side, and stops at the other.
-  const auto& content = scrollViewState(view).contentBoundingRect;
-  const auto& metrics = view.layoutMetrics;
-  scrolling.range = {
-      .x = std::max(
-          content.getMaxX() - (metrics.frame.size.width - metrics.borderWidth.right), 0.0f),
-      .y = std::max(
-          content.getMaxY() - (metrics.frame.size.height - metrics.borderWidth.bottom), 0.0f),
-  };
+  const auto range = scrollRange(view);
+  scrolling.range = {.x = range.x, .y = range.y};
   const auto& props = scrollViewProps(view);
   scrolling.horizontal = props.horizontal;
   scrolling.enabled = props.scrollEnabled;

@@ -1,7 +1,7 @@
 //! Opening and using the menu of a text.
 
 use kurbo::{Point, Size};
-use runtime::ColorScheme;
+use runtime::{ColorScheme, LayoutDirection};
 use winit::{dpi::LogicalSize, event::MouseButton};
 
 use super::OpenWindow;
@@ -19,6 +19,7 @@ impl OpenWindow {
                 is_dark: self.color_scheme.unwrap_or(self.system_color_scheme) == ColorScheme::Dark,
                 font_scale: self.metrics.font_scale,
                 scale,
+                is_mirrored: self.metrics.direction != LayoutDirection::LeftToRight,
             };
             let size = Size::new(size.width, size.height);
             self.menu = Some(Menu::new(text, at, size, offer, self.runtime.text(), look));
