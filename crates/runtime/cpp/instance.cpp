@@ -304,6 +304,10 @@ void Instance::pointer(const PointerEvent& event) const {
   state_->fabric->pointer(event);
 }
 
+int32_t Instance::scroll_blocker() const {
+  return state_->fabric->scrollBlocker();
+}
+
 void Instance::focus_changed(int32_t tag, bool isFocused) const {
   state_->fabric->focusChanged(tag, isFocused);
 }

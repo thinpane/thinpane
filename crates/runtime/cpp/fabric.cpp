@@ -675,6 +675,19 @@ react::SharedTouchEventEmitter Fabric::outermostEmitter() const {
   return emitter;
 }
 
+void Fabric::schedulerDidSetIsJSResponder(
+    const react::ShadowView& view, bool isResponder, bool blocksScrolling) {
+  if (isResponder) {
+    scrollBlocker_ = blocksScrolling ? view.tag : 0;
+  } else if (scrollBlocker_ == view.tag) {
+    scrollBlocker_ = 0;
+  }
+}
+
+react::Tag Fabric::scrollBlocker() const {
+  return scrollBlocker_;
+}
+
 void Fabric::pointer(const PointerEvent& pointer) {
   if (pointer.finger == 0) {
     // Mice move up to a thousand times a second, so don't wake JavaScript for what

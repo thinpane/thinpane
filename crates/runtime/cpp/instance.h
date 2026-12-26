@@ -54,6 +54,7 @@ class Instance {
   void take_transaction(Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void pointer(const PointerEvent& event) const;
+  int32_t scroll_blocker() const;
   void focus_changed(int32_t tag, bool is_focused) const;
   void press(int32_t tag) const;
   void request_close(int32_t tag) const;

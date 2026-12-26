@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {AppRegistry, PanResponder, Pressable, View} from 'react-native';
+import {AppRegistry, PanResponder, Pressable, ScrollView, View} from 'react-native';
 
 // Two buttons side by side, which are green while pressed. Each press makes the bar
 // below longer.
@@ -45,5 +45,34 @@ function Pinched() {
   );
 }
 
+// A list that begins with a square, which is blue while it's dragged and then moves
+// instead of the list.
+function DraggedInList() {
+  const [distance, setDistance] = useState(null);
+  const [responder] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => setDistance(0),
+      onPanResponderMove: (_, {dy}) => setDistance(dy),
+      onPanResponderEnd: () => setDistance(null),
+    }),
+  );
+  return (
+    <ScrollView style={{backgroundColor: '#ffffff'}}>
+      <View
+        {...responder.panHandlers}
+        style={{
+          width: 50,
+          height: 50,
+          top: distance ?? 0,
+          backgroundColor: distance == null ? '#ff0000' : '#0000ff',
+        }}
+      />
+      <View style={{height: 400}} />
+    </ScrollView>
+  );
+}
+
+AppRegistry.registerComponent('DraggedInList', () => DraggedInList);
 AppRegistry.registerComponent('Pinched', () => Pinched);
 AppRegistry.registerComponent('TwoButtons', () => TwoButtons);

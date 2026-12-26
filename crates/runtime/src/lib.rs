@@ -190,6 +190,12 @@ impl Runtime {
         self.instance.pointer(&event);
     }
 
+    /// The view that uses fingers itself, like a slider. Nothing around it should scroll
+    /// with them then.
+    pub fn scroll_blocker(&self) -> Option<i32> {
+        Some(self.instance.scroll_blocker()).filter(|tag| *tag != 0)
+    }
+
     /// Tells the app that a view got the focus or lost it.
     pub fn focus_changed(&self, tag: i32, is_focused: bool) {
         self.instance.focus_changed(tag, is_focused);

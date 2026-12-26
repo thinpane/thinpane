@@ -57,7 +57,7 @@ use crate::{
     shortcuts::Shortcuts,
     swipe::Swipe,
     text_size,
-    tree::{Request, ViewTree},
+    tree::{Request, Throw, ViewTree},
 };
 
 /// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
@@ -579,6 +579,11 @@ impl OpenWindow {
         let thrown = self.pointer.position().map_or_else(Vec::new, |position| {
             self.tree.throw(position, velocity, now)
         });
+        self.report_swipe_end(tag, &thrown);
+    }
+
+    /// Has to be called with the first view that a swipe scrolled, and those that go on.
+    fn report_swipe_end(&mut self, tag: i32, thrown: &[Throw]) {
         self.report_scrolling();
         if let Some(scroll) = self.tree.scroll_offset(tag) {
             let (velocity, target) = thrown
@@ -593,7 +598,7 @@ impl OpenWindow {
                 offset(target),
             );
         }
-        for throw in &thrown {
+        for throw in thrown {
             self.report_scroll_phase(throw.tag, ScrollPhase::MomentumStart);
             self.window.request_redraw();
         }
@@ -982,9 +987,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     open.tree.release_scrollbar();
                     // The release may never come.
                     open.pointer.cancel(&open.tree, &open.runtime);
-                    let modifiers = open.pointer.modifiers();
-                    open.fingers
-                        .cancel_all(modifiers, &open.tree, &open.runtime);
+                    open.cancel_fingers();
                     open.shortcut_keys.clear();
                 }
                 open.runtime.set_focused(is_focused);

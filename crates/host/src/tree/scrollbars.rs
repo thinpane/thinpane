@@ -49,7 +49,7 @@ impl ViewTree {
     }
 
     /// Whether the user can scroll it.
-    fn is_usable(view: &View, data: &ViewData) -> bool {
+    pub(super) fn is_usable(view: &View, data: &ViewData) -> bool {
         view.input.is_some() || data.scrolling.enabled
     }
 

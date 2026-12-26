@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -60,7 +61,9 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void resize(const WindowMetrics& metrics);
   void takeTransaction(Transaction& transaction);
   void touch(const Touch& touch);
-  void pointer(const PointerEvent& mouse);
+  void pointer(const PointerEvent& pointer);
+  // The view that wants fingers for itself, or zero.
+  facebook::react::Tag scrollBlocker() const;
   void focusChanged(facebook::react::Tag tag, bool isFocused);
   void press(facebook::react::Tag tag);
   // Tells a modal that the user wants to close it.
@@ -131,10 +134,14 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void schedulerDidFinishTransaction(
       const std::shared_ptr<const facebook::react::MountingCoordinator>&) override {}
 
+  void schedulerDidSetIsJSResponder(
+      const facebook::react::ShadowView& view,
+      bool isResponder,
+      bool blocksScrolling) override;
+
   // These belong to features that are off, or that no component uses yet.
   void schedulerShouldMergeReactRevision(facebook::react::SurfaceId) override {}
   void schedulerDidRequestPreliminaryViewAllocation(const facebook::react::ShadowNode&) override {}
-  void schedulerDidSetIsJSResponder(const facebook::react::ShadowView&, bool, bool) override {}
   void schedulerDidUpdateShadowTree(
       const std::unordered_map<facebook::react::Tag, folly::dynamic>&) override {}
   void schedulerDidCaptureViewSnapshot(
@@ -187,6 +194,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   };
   // By finger.
   std::map<int32_t, ActiveTouch> touches_;
+  // JavaScript changes it on its own thread.
+  std::atomic<facebook::react::Tag> scrollBlocker_{0};
 };
 
 } // namespace host

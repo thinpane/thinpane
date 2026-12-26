@@ -37,8 +37,8 @@ pub use accessibility::{ROOT, Request};
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
 use modals::{Modal, stand_in, stand_in_view};
-pub use scrolling::QUICK;
 use scrolling::{CALM, Glide};
+pub use scrolling::{QUICK, Throw};
 use selection::Selection;
 use snapping::Turn;
 

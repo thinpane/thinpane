@@ -1174,6 +1174,7 @@ pub mod ffi {
         fn take_transaction(&self, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn pointer(&self, event: &PointerEvent);
+        fn scroll_blocker(&self) -> i32;
         fn focus_changed(&self, tag: i32, is_focused: bool);
         fn press(&self, tag: i32);
         fn request_close(&self, tag: i32);

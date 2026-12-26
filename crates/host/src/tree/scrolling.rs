@@ -350,8 +350,9 @@ impl ViewTree {
     }
 
     /// Lets what's at a point in the window go on by itself after a swipe, at a velocity in
-    /// logical pixels a second, which can be zero. Those that snap do that in any case. In a direction that a view can't scroll any further, it's
-    /// for the one around it. Returns those that move.
+    /// logical pixels a second, which can be zero. Those that snap do that in any case. In a
+    /// direction that a view can't scroll any further, it's for the one around it. Returns
+    /// those that move.
     pub fn throw(&mut self, point: Point, mut velocity: Vec2, start: Instant) -> Vec<Throw> {
         let mut thrown = Vec::new();
         let Some(target) = self.hit_test(point) else {
@@ -366,57 +367,113 @@ impl ViewTree {
             };
             let to_parent = linear(placement(data));
             next = view.parent;
-            if (view.input.is_some() || data.scrolling.enabled)
-                && let Some((from, range)) = self.position(tag).zip(self.scroll_range(tag))
-            {
-                // At 1 it would never stop.
-                let rate = f64::from(data.scrolling.deceleration_rate).clamp(0.0, 0.9999);
-                let friction = -rate.ln() * 1000.0;
-                let wanted = delta_in(from_window, velocity);
-                let can_move = |wanted: f64, from: f64, range: f64| {
-                    (wanted > 0.0 && from < range) || (wanted < 0.0 && from > 0.0)
-                };
-                let mut taken = Vec2::ZERO;
-                if can_move(wanted.x, from.x, range.x) {
-                    taken.x = wanted.x;
-                }
-                if can_move(wanted.y, from.y, range.y) {
-                    taken.y = wanted.y;
-                }
-                velocity = (from_window.inverse() * (wanted - taken).to_point()).to_vec2();
-                let one_at_a_time = data.snapping.one_at_a_time;
-                let free = from + taken / friction;
-                let (to, pace) = match self.snap_after_throw(tag, from, free, taken) {
-                    Some(to) => {
-                        let needed = taken.hypot() / (to - from).hypot();
-                        let is_natural = !one_at_a_time && needed >= friction / 2.0;
-                        let friction = if is_natural {
-                            needed
-                        } else {
-                            needed.max(SNAP_FRICTION)
-                        };
-                        (to, Pace::Snapping(friction))
-                    }
-                    None => (free, Pace::Slowing(friction)),
-                };
-                let is_far = match pace {
-                    Pace::Snapping(_) => to != from,
-                    _ => (to - from).hypot() >= CLOSE,
-                };
-                // Then something else moves it.
-                let is_busy = taken == Vec2::ZERO && self.glides.contains_key(&tag);
-                if is_far && !is_busy {
-                    self.throw_to(tag, to, pace, start);
-                    thrown.push(Throw {
-                        tag,
-                        velocity: taken,
-                        target: clamp(to, range),
-                    });
-                }
-            }
+            let wanted = delta_in(from_window, velocity);
+            let (taken, throw) = self.throw_view(tag, wanted, start);
+            velocity = (from_window.inverse() * (wanted - taken).to_point()).to_vec2();
+            thrown.extend(throw);
             from_window = to_parent * from_window;
         }
         thrown
+    }
+
+    /// Does it for one view, with a velocity in its own coordinates. Returns how much of that
+    /// is in directions it can scroll.
+    fn throw_view(&mut self, tag: i32, wanted: Vec2, start: Instant) -> (Vec2, Option<Throw>) {
+        let mut taken = Vec2::ZERO;
+        let (view, data) = self.mounted(tag);
+        let Some((from, range)) = self
+            .position(tag)
+            .zip(self.scroll_range(tag))
+            .filter(|_| Self::is_usable(view, data))
+        else {
+            return (taken, None);
+        };
+        // At 1 it would never stop.
+        let rate = f64::from(data.scrolling.deceleration_rate).clamp(0.0, 0.9999);
+        let friction = -rate.ln() * 1000.0;
+        let can_move = |wanted: f64, from: f64, range: f64| {
+            (wanted > 0.0 && from < range) || (wanted < 0.0 && from > 0.0)
+        };
+        if can_move(wanted.x, from.x, range.x) {
+            taken.x = wanted.x;
+        }
+        if can_move(wanted.y, from.y, range.y) {
+            taken.y = wanted.y;
+        }
+        let one_at_a_time = data.snapping.one_at_a_time;
+        let free = from + taken / friction;
+        let (to, pace) = match self.snap_after_throw(tag, from, free, taken) {
+            Some(to) => {
+                let needed = taken.hypot() / (to - from).hypot();
+                let is_natural = !one_at_a_time && needed >= friction / 2.0;
+                let friction = if is_natural {
+                    needed
+                } else {
+                    needed.max(SNAP_FRICTION)
+                };
+                (to, Pace::Snapping(friction))
+            }
+            None => (free, Pace::Slowing(friction)),
+        };
+        let is_far = match pace {
+            Pace::Snapping(_) => to != from,
+            _ => (to - from).hypot() >= CLOSE,
+        };
+        // Then something else moves it.
+        let is_busy = taken == Vec2::ZERO && self.glides.contains_key(&tag);
+        if !is_far || is_busy {
+            return (taken, None);
+        }
+        self.throw_to(tag, to, pace, start);
+        let throw = Throw {
+            tag,
+            velocity: taken,
+            target: clamp(to, range),
+        };
+        (taken, Some(throw))
+    }
+
+    /// The innermost view that a finger can scroll by a distance in the window, from the one
+    /// it's on up to one that wants fingers for itself.
+    pub fn find_scrollable(&self, tag: i32, delta: Vec2, blocker: Option<i32>) -> Option<i32> {
+        let mut next = Some(tag);
+        while let Some(tag) = next.filter(|_| next != blocker) {
+            let view = self.views.get(&tag)?;
+            let data = view.data.as_ref()?;
+            if Self::is_usable(view, data)
+                && let Some(delta) = self.delta_inside(tag, delta)
+                && let Some((from, range)) = self.position(tag).zip(self.scroll_range(tag))
+                && (clamp(from + delta, range) - from).hypot() >= CLOSE
+            {
+                return Some(tag);
+            }
+            next = view.parent;
+        }
+        None
+    }
+
+    /// Scrolls a view by a distance in the window that a finger moved.
+    pub fn drag(&mut self, tag: i32, delta: Vec2) {
+        if let Some(delta) = self.delta_inside(tag, delta)
+            && let Some(from) = self.position(tag)
+        {
+            self.scroll_to(tag, from + delta);
+            self.bars.show(tag);
+        }
+    }
+
+    /// Lets a view go on by itself after a finger scrolled it, like [`ViewTree::throw`].
+    pub fn let_go(&mut self, tag: i32, velocity: Vec2, start: Instant) -> Option<Throw> {
+        let velocity = self.delta_inside(tag, velocity)?;
+        self.throw_view(tag, velocity, start).1
+    }
+
+    /// The same distance in a view's own coordinates, if it's still there.
+    fn delta_inside(&self, tag: i32, delta: Vec2) -> Option<Vec2> {
+        self.views.get(&tag)?.data.as_ref()?;
+        let to_window = linear(self.to_window(tag));
+        // A view scaled down to nothing has none.
+        (to_window.determinant() != 0.0).then(|| delta_in(to_window.inverse(), delta))
     }
 
     /// Stops what was thrown and is at a point in the window, unless it's about to snap.

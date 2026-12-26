@@ -1,4 +1,4 @@
-//! Fingers that scroll on a touchpad, and how fast they were when they let go.
+//! Fingers that scroll on a touchpad or a touchscreen, and how fast they were when they let go.
 
 use std::{
     collections::VecDeque,

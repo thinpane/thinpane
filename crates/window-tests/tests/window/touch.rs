@@ -1,6 +1,8 @@
 //! Checks how views respond to fingers on a touchscreen.
 
-use test_compositor::Picture;
+use std::time::Duration;
+
+use test_compositor::{App, Picture};
 
 use crate::open;
 
@@ -82,4 +84,117 @@ fn hovers_nothing_after_a_tap() {
     app.wait_for(|picture| picture.pixel(50, 350) == WHITE && picture.pixel(50, 50) == RED);
     app.tap(50, 150);
     app.wait_for(|picture| picture.pixel(50, 150) == RED);
+}
+
+/// Runs the app for a time, in milliseconds.
+fn wait(app: &mut App, duration: u64) {
+    app.watch(Duration::from_millis(duration), 60, |_| {}, |_| {});
+}
+
+/// Each row is 4 high, and as dark as its number. A press would scroll to number 100.
+#[test]
+fn scrolls_with_a_finger() {
+    let mut app = open("Glides", 100, 200);
+    let shows = |row: u8| move |picture: &Picture| picture.pixel(50, 10) == [255 - row; 3];
+    app.wait_for(shows(2));
+    app.put_finger(0, 50, 150);
+    // It only starts after 8 pixels, and never sideways.
+    app.move_finger(0, 50, 145);
+    app.move_finger(0, 90, 145);
+    app.move_finger(0, 50, 102);
+    app.wait_for(shows(12));
+    app.move_finger(0, 50, 122);
+    app.wait_for(shows(7));
+
+    // Another finger changes nothing until the first is gone, and presses nothing.
+    app.put_finger(1, 30, 150);
+    app.move_finger(1, 30, 110);
+    app.move_finger(0, 50, 102);
+    app.wait_for(shows(12));
+    app.lift_finger(0);
+    app.move_finger(1, 30, 70);
+    app.wait_for(shows(22));
+    // Fingers that stop first throw nothing.
+    wait(&mut app, 200);
+    app.lift_finger(1);
+    wait(&mut app, 200);
+    app.tap(99, 199);
+    app.wait_for(shows(22));
+
+    app.tap(50, 150);
+    app.wait_for(shows(102));
+}
+
+#[test]
+fn throws_and_catches_with_a_finger() {
+    let mut app = open("Glides", 100, 200);
+    app.wait_for(|picture| picture.pixel(50, 10) == [253; 3]);
+    let mut flick = |tap_at: u32| {
+        let mut places = Vec::new();
+        let mut frame = 0;
+        app.watch(
+            Duration::from_millis(1500),
+            60,
+            |app| {
+                frame += 1;
+                match frame {
+                    1 => app.put_finger(0, 50, 150),
+                    2..=8 => app.move_finger(0, 50, 150 - (frame - 1) * 8),
+                    9 => app.lift_finger(0),
+                    _ if frame == tap_at => app.tap(50, 150),
+                    _ => {}
+                }
+            },
+            |picture| places.push(255 - picture.pixel(50, 10)[0]),
+        );
+        assert!(places.is_sorted(), "{places:?}");
+        places[places.len() - 1]
+    };
+    // The finger moves it by 12 rows.
+    let end = flick(0);
+    assert!((20..90).contains(&end), "{end}");
+    // A tap stops it, and isn't for the rows.
+    let caught = flick(20);
+    assert!(caught > end + 6 && caught < end + 50, "{end} {caught}");
+}
+
+#[test]
+fn turns_pages_with_a_finger() {
+    let mut app = open("Pages", 460, 240);
+    app.wait_for(|picture| picture.pixel(60, 120) == RED);
+    app.put_finger(0, 60, 200);
+    for step in 1..=5 {
+        app.move_finger(0, 60, 200 - step * 10);
+        wait(&mut app, 16);
+    }
+    app.lift_finger(0);
+    let is_second = |picture: &Picture| {
+        picture.pixel(60, 21) == [255, 170, 0] && picture.pixel(60, 218) == [255, 170, 0]
+    };
+    app.wait_for(is_second);
+}
+
+#[test]
+fn leaves_fingers_to_the_app() {
+    let mut app = open("DraggedInList", 100, 200);
+    app.wait_for(|picture| picture.pixel(25, 5) == RED);
+    app.put_finger(0, 25, 40);
+    // The app needs some time to say that it wants the finger.
+    app.move_finger(0, 25, 36);
+    app.wait_for(|picture| picture.pixel(25, 5) == BLUE);
+    app.move_finger(0, 25, 60);
+    app.wait_for(|picture| {
+        picture.pixel(25, 15) == WHITE
+            && picture.pixel(25, 30) == BLUE
+            && picture.pixel(25, 69) == BLUE
+    });
+    app.move_finger(0, 25, 20);
+    app.wait_for(|picture| picture.pixel(25, 25) == BLUE && picture.pixel(25, 35) == WHITE);
+    app.lift_finger(0);
+    app.wait_for(|picture| picture.pixel(25, 5) == RED && picture.pixel(25, 45) == RED);
+
+    // Next to it, the list scrolls.
+    app.put_finger(0, 75, 150);
+    app.move_finger(0, 75, 122);
+    app.wait_for(|picture| picture.pixel(25, 25) == RED && picture.pixel(25, 35) == WHITE);
 }
