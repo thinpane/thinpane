@@ -1910,6 +1910,7 @@ dependencies = [
  "text",
  "unicode-segmentation",
  "url",
+ "windows",
  "winit",
  "zbus",
 ]

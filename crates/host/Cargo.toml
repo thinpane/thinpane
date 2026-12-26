@@ -50,3 +50,6 @@ zbus = { version = "5.19", default-features = false, features = [
     "blocking-api",
     "tokio",
 ] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
