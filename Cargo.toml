@@ -27,3 +27,7 @@ png.opt-level = 3
 sha2.opt-level = 3
 zune-core.opt-level = 3
 zune-jpeg.opt-level = 3
+
+# See patches/README.md.
+[patch.crates-io]
+winit = { git = "https://github.com/melix99/winit", rev = "7ed312a153759b5aa7bf30e1e1116d417b58c9f7" }

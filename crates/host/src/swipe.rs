@@ -29,33 +29,35 @@ impl Swipe {
     }
 
     pub fn move_by(&mut self, delta: Vec2, now: Instant) {
-        self.forget_old(now);
         self.moves.push_back((now, delta));
+        // One that's older tells when the first recent one began.
+        while self.moves.len() > 2 && now.saturating_duration_since(self.moves[1].0) > RECENT {
+            self.moves.pop_front();
+        }
     }
 
     /// How fast it is when it ends, in logical pixels a second.
-    pub fn velocity(mut self, now: Instant) -> Vec2 {
-        self.forget_old(now);
-        // How long the first one took isn't known.
-        let Some((start, _)) = self.moves.pop_front() else {
+    pub fn velocity(self, now: Instant) -> Vec2 {
+        let is_old = |(time, _): &(Instant, Vec2)| now.saturating_duration_since(*time) > RECENT;
+        let moves = Vec::from(self.moves);
+        let recent = moves.partition_point(is_old);
+        let Some((first, _)) = moves.get(recent) else {
             return Vec2::ZERO;
         };
-        let distance: Vec2 = self.moves.iter().map(|(_, delta)| *delta).sum();
-        let passed = now.saturating_duration_since(start).as_secs_f64();
+        // The first one began with the one before it, or else how long it took isn't known. After
+        // a pause it isn't either.
+        let start = recent
+            .checked_sub(1)
+            .filter(|before| first.saturating_duration_since(moves[*before].0) <= RECENT)
+            .unwrap_or(recent);
+        let distance: Vec2 = moves[start + 1..].iter().map(|(_, delta)| *delta).sum();
+        let passed = now.saturating_duration_since(moves[start].0).as_secs_f64();
         let speed = distance.hypot() / passed;
         // It's not a number without any distance or time.
         if speed >= MIN_SPEED {
             distance.normalize() * speed.min(MAX_SPEED)
         } else {
             Vec2::ZERO
-        }
-    }
-
-    fn forget_old(&mut self, now: Instant) {
-        while let Some((time, _)) = self.moves.front()
-            && now.saturating_duration_since(*time) > RECENT
-        {
-            self.moves.pop_front();
         }
     }
 }
@@ -91,5 +93,23 @@ mod tests {
         assert_eq!(velocity(&[100.0], 0), 0.0);
         assert_eq!(velocity(&[0.4; 5], 0), 0.0);
         assert_eq!(velocity(&[500.0; 5], 0), MAX_SPEED);
+    }
+
+    #[test]
+    fn counts_what_arrives_late() {
+        let start = Instant::now();
+        let after = |milliseconds| start + Duration::from_millis(milliseconds);
+        let velocity = |first, end| {
+            let mut swipe = Swipe::new(1);
+            swipe.move_by(Vec2::ZERO, start);
+            swipe.move_by(Vec2::new(0.0, 75.0), after(first));
+            swipe.velocity(after(end)).y.round()
+        };
+        assert_eq!(velocity(70, 75), 1000.0);
+        // It began too long ago to be recent itself.
+        assert_eq!(velocity(90, 150), 500.0);
+        // After a pause, it isn't known when it began.
+        assert_eq!(velocity(500, 510), 0.0);
+        assert_eq!(velocity(50, 200), 0.0);
     }
 }

@@ -145,6 +145,8 @@ struct OpenWindow {
     shortcut_keys: HashSet<PhysicalKey>,
     /// While fingers on a touchpad scroll.
     swipe: Option<Swipe>,
+    /// When fingers on a touchpad started to move, if that came before how far they did.
+    swipe_start: Option<Instant>,
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     title: String,
@@ -220,6 +222,7 @@ impl Host<'_> {
             shortcuts: app.shortcuts,
             shortcut_keys: HashSet::new(),
             swipe: None,
+            swipe_start: None,
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
@@ -276,6 +279,7 @@ impl Host<'_> {
             shortcuts: app.shortcuts,
             shortcut_keys,
             swipe: None,
+            swipe_start: None,
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
@@ -557,6 +561,9 @@ impl OpenWindow {
             }
         };
         let now = Instant::now();
+        if phase == TouchPhase::Started {
+            self.swipe_start = (delta == Vec2::ZERO).then_some(now);
+        }
         // A finger moves it directly, but a wheel jumps.
         let start = (!is_drag).then_some(now);
         // It says how the content moves, which is the other way.
@@ -566,7 +573,11 @@ impl OpenWindow {
             .and_then(|position| self.tree.scroll(position, -delta, start))
         {
             if is_drag && self.swipe.is_none() {
-                self.swipe = Some(Swipe::new(tag));
+                let mut swipe = Swipe::new(tag);
+                if let Some(start) = self.swipe_start.take() {
+                    swipe.move_by(Vec2::ZERO, start);
+                }
+                self.swipe = Some(swipe);
                 // It may have stopped something.
                 self.report_scrolling();
                 self.report_scroll_phase(tag, ScrollPhase::DragStart);
