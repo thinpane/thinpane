@@ -31,14 +31,24 @@ pub mod ffi {
         column: i32,
     }
 
-    /// A window's size in logical pixels, how many physical pixels each is, and how much
-    /// larger than usual the user wants text.
+    /// Where an app's layout starts.
+    #[derive(Debug)]
+    enum LayoutDirection {
+        LeftToRight,
+        RightToLeft,
+        /// The same, and what styles call left is on the right too.
+        Mirrored,
+    }
+
+    /// A window's size in logical pixels, how many physical pixels each is, how much
+    /// larger than usual the user wants text, and the app's direction.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct WindowMetrics {
         width: f32,
         height: f32,
         scale: f32,
         font_scale: f32,
+        direction: LayoutDirection,
     }
 
     /// What a view needs to be drawn, and found under the pointer.

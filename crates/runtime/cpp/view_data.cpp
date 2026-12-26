@@ -517,6 +517,8 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   const auto isReadOnly = isInput && !textInputProps(shadowView).editable;
   const auto borders = props.resolveBorderMetrics(shadowView.layoutMetrics);
   const auto& radii = borders.borderRadii;
+  // Those above aren't mirrored along with their colors.
+  const auto& widths = shadowView.layoutMetrics.borderWidth;
   auto toRadius = [](const react::CornerRadii& radius) {
     return CornerRadius{.horizontal = radius.horizontal, .vertical = radius.vertical};
   };
@@ -577,10 +579,10 @@ ViewData toViewData(const react::ShadowView& shadowView) {
           },
       .border_widths =
           Edges{
-              .left = toLineWidth(borders.borderWidths.left),
-              .top = toLineWidth(borders.borderWidths.top),
-              .right = toLineWidth(borders.borderWidths.right),
-              .bottom = toLineWidth(borders.borderWidths.bottom),
+              .left = toLineWidth(widths.left),
+              .top = toLineWidth(widths.top),
+              .right = toLineWidth(widths.right),
+              .bottom = toLineWidth(widths.bottom),
           },
       .border_colors =
           EdgeColors{

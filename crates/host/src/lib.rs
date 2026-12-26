@@ -8,6 +8,7 @@ mod clipboard;
 mod colors;
 mod delegate;
 mod development;
+mod direction;
 mod downloads;
 mod filter;
 mod fingers;

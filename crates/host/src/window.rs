@@ -6,6 +6,7 @@ mod menu;
 
 use std::{
     collections::HashSet,
+    iter,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -17,8 +18,8 @@ use cache::Cache;
 use kurbo::{Affine, Point, Size, Vec2};
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Modifiers, Offset, Preferences, Runtime,
-    ScrollPhase, WindowMetrics, WindowRequest, WindowState,
+    ClipboardRequest, ColorScheme, Debugger, ImageRequest, LayoutDirection, Modifiers, Offset,
+    Preferences, Runtime, ScrollPhase, WindowMetrics, WindowRequest, WindowState,
 };
 use text::{FontFile, Unit};
 use url::Url;
@@ -44,6 +45,7 @@ use crate::{
     clipboard::{Board, Clipboard},
     delegate::{HostDelegate, Place, Wake},
     development::DevServer,
+    direction,
     downloads::Progress,
     fingers::Fingers,
     frames::Frames,
@@ -166,6 +168,7 @@ struct OpenWindow {
 
 struct StartedApp {
     runtime: Runtime,
+    metrics: WindowMetrics,
     images: ImageLoader,
     shortcuts: Arc<Mutex<Shortcuts>>,
     failure: Arc<OnceLock<String>>,
@@ -193,8 +196,7 @@ impl Host<'_> {
         let window = Arc::new(window);
 
         // The app starts on its own thread while the renderer does on this one.
-        let metrics = metrics(&window, self.font_scale);
-        let app = self.start_app(script, metrics);
+        let app = self.start_app(script, &window);
 
         let size = window.inner_size();
         let mut renderer = SkiaWindowRenderer::new();
@@ -207,7 +209,7 @@ impl Host<'_> {
             failure: app.failure,
             problem: None,
             paused: None,
-            metrics,
+            metrics: app.metrics,
             tree: self.tree(),
             images: app.images,
             pointer: Pointer::default(),
@@ -257,14 +259,13 @@ impl Host<'_> {
         window.set_title(self.app.title);
         window.set_theme(appearance::theme(self.preferences.color_scheme, None));
 
-        let metrics = metrics(&window, self.font_scale);
-        let app = self.start_app(script, metrics);
+        let app = self.start_app(script, &window);
         let mut open = OpenWindow {
             runtime: app.runtime,
             failure: app.failure,
             problem: None,
             paused: None,
-            metrics,
+            metrics: app.metrics,
             tree: self.tree(),
             images: app.images,
             pointer: pointer.for_new_app(),
@@ -302,7 +303,9 @@ impl Host<'_> {
         tree
     }
 
-    fn start_app(&self, script: Option<&[u8]>, metrics: WindowMetrics) -> StartedApp {
+    fn start_app(&self, script: Option<&[u8]>, window: &Window) -> StartedApp {
+        let (direction, i18n_manager) = direction::start(self.app.id);
+        let metrics = metrics(window, self.font_scale, direction);
         let client = Arc::new(Client::default());
         let shortcuts = Arc::default();
         let failure = Arc::default();
@@ -312,13 +315,14 @@ impl Host<'_> {
             shortcuts: Arc::clone(&shortcuts),
             failure: Arc::clone(&failure),
         };
+        let modules = self.app.modules.iter().map(|make| make());
         let runtime = Runtime::new(
             delegate,
             client.clone(),
             self.fonts,
             metrics,
             self.preferences,
-            self.app.modules.iter().map(|make| make()).collect(),
+            iter::once(i18n_manager).chain(modules).collect(),
             self.debugger.as_ref(),
         );
         if let Some(script) = script {
@@ -346,6 +350,7 @@ impl Host<'_> {
         });
         StartedApp {
             runtime,
+            metrics,
             images,
             shortcuts,
             failure,
@@ -374,7 +379,7 @@ impl OpenWindow {
     fn resize(&mut self, font_scale: f32) {
         self.close_menu();
         self.frames.forget();
-        let metrics = metrics(&self.window, font_scale);
+        let metrics = metrics(&self.window, font_scale, self.metrics.direction);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
             self.metrics = metrics;
@@ -691,7 +696,7 @@ fn offset(scroll: Vec2) -> Offset {
     }
 }
 
-fn metrics(window: &Window, font_scale: f32) -> WindowMetrics {
+fn metrics(window: &Window, font_scale: f32, direction: LayoutDirection) -> WindowMetrics {
     let scale = window.scale_factor();
     let size: LogicalSize<f32> = window.inner_size().to_logical(scale);
     WindowMetrics {
@@ -699,6 +704,7 @@ fn metrics(window: &Window, font_scale: f32) -> WindowMetrics {
         height: size.height,
         scale: scale as f32,
         font_scale,
+        direction,
     }
 }
 

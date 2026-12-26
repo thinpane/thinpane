@@ -8,6 +8,7 @@ mod clipboard;
 #[cfg(debug_assertions)]
 mod debugger;
 mod development;
+mod direction;
 mod input;
 mod input_method;
 mod list;

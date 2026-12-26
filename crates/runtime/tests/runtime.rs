@@ -7,8 +7,8 @@ use std::{
 };
 
 use runtime::{
-    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
-    Preferences, Runtime, WindowMetrics, WindowRequest,
+    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
+    LogLevel, Preferences, Runtime, WindowMetrics, WindowRequest,
 };
 
 enum Event {
@@ -70,6 +70,7 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
         height: 300.0,
         scale: 1.0,
         font_scale: 1.0,
+        direction: LayoutDirection::LeftToRight,
     };
     let runtime = Runtime::new(
         Recorder(sender),

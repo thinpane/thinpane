@@ -3,6 +3,7 @@
 import './accessibility';
 import './animation';
 import './clipboard';
+import './direction';
 import './input';
 import './list';
 import './modal';

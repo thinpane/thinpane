@@ -146,12 +146,18 @@ react::LayoutConstraints toConstraints(const WindowMetrics& metrics) {
   return {
       .minimumSize = size,
       .maximumSize = size,
-      .layoutDirection = react::LayoutDirection::LeftToRight,
+      .layoutDirection = metrics.direction == LayoutDirection::LeftToRight
+          ? react::LayoutDirection::LeftToRight
+          : react::LayoutDirection::RightToLeft,
   };
 }
 
 react::LayoutContext toContext(const WindowMetrics& metrics) {
-  return {.pointScaleFactor = metrics.scale, .fontSizeMultiplier = metrics.font_scale};
+  return {
+      .pointScaleFactor = metrics.scale,
+      .swapLeftAndRightInRTL = metrics.direction == LayoutDirection::Mirrored,
+      .fontSizeMultiplier = metrics.font_scale,
+  };
 }
 
 Offset toOffset(const react::Point& point) {

@@ -1,5 +1,5 @@
 import {useEffect, useRef} from 'react';
-import {AccessibilityInfo, Animated, Pressable, StyleSheet, useAnimatedValue} from 'react-native';
+import {AccessibilityInfo, Animated, I18nManager, Pressable, StyleSheet, useAnimatedValue} from 'react-native';
 
 const DURATION = 150;
 
@@ -49,7 +49,7 @@ export default function Switch({
           styles.thumb,
           {
             backgroundColor: thumbColor ?? '#ffffff',
-            transform: [{translateX: Animated.multiply(position, WIDTH - HEIGHT)}],
+            transform: [{translateX: Animated.multiply(position, DISTANCE)}],
           },
         ]}
       />
@@ -80,6 +80,8 @@ function useSlide(isOn) {
 const WIDTH = 44;
 const HEIGHT = 24;
 const SPACE = 2;
+// From off to on.
+const DISTANCE = I18nManager.isRTL ? HEIGHT - WIDTH : WIDTH - HEIGHT;
 
 const styles = StyleSheet.create({
   switch: {width: WIDTH, height: HEIGHT, borderRadius: HEIGHT / 2, alignSelf: 'flex-start'},
@@ -94,7 +96,7 @@ const styles = StyleSheet.create({
   thumb: {
     position: 'absolute',
     top: SPACE,
-    left: SPACE,
+    start: SPACE,
     width: HEIGHT - 2 * SPACE,
     height: HEIGHT - 2 * SPACE,
     borderRadius: HEIGHT / 2 - SPACE,
