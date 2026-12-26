@@ -62,8 +62,11 @@ use crate::{
     words,
 };
 
-/// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
+/// How far an arrow key scrolls, in logical pixels.
 const SCROLL_STEP: f64 = 50.0;
+
+/// How far one click of a mouse wheel does. On Windows, that's as in Chromium.
+const WHEEL_STEP: f64 = if cfg!(windows) { 100.0 } else { 50.0 };
 
 /// How much space images from the web can take on disk.
 const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
@@ -546,7 +549,7 @@ impl OpenWindow {
         }
         let (delta, is_drag) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
-                (Vec2::new(x.into(), y.into()) * SCROLL_STEP, false)
+                (Vec2::new(x.into(), y.into()) * WHEEL_STEP, false)
             }
             MouseScrollDelta::PixelDelta(delta) => {
                 let delta = delta.to_logical::<f64>(self.window.scale_factor());
