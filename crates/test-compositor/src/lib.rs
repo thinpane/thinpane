@@ -534,6 +534,12 @@ impl App {
         self.compositor.maximize_window(is_maximized);
     }
 
+    /// Moves the window to the other screen, which is 500 by 200 instead of 400 by 300, or
+    /// back.
+    pub fn change_screen(&mut self) {
+        self.compositor.change_screen();
+    }
+
     /// Waits until the app has minimized its window.
     #[track_caller]
     pub fn wait_until_minimized(&mut self) {

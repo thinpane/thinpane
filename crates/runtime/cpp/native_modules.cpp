@@ -29,10 +29,12 @@ namespace react = facebook::react;
 namespace {
 
 folly::dynamic toDynamic(const WindowMetrics& metrics) {
-  return folly::dynamic::object(
-      "window",
-      folly::dynamic::object("width", metrics.width)("height", metrics.height)(
-          "scale", metrics.scale)("fontScale", metrics.font_scale));
+  auto toDisplay = [&](float width, float height) {
+    return folly::dynamic::object("width", width)("height", height)("scale", metrics.scale)(
+        "fontScale", metrics.font_scale);
+  };
+  return folly::dynamic::object("window", toDisplay(metrics.width, metrics.height))(
+      "screen", toDisplay(metrics.screen_width, metrics.screen_height));
 }
 
 class DeviceInfo final : public react::NativeDeviceInfoCxxSpec<DeviceInfo> {

@@ -5,6 +5,7 @@ import {
   AppRegistry,
   AppState,
   BackHandler,
+  Dimensions,
   Linking,
   Pressable,
   Text,
@@ -150,6 +151,23 @@ function WindowButtons() {
   );
 }
 
+// A tenth as large as the screen, on yellow as large as the window.
+function ScreenSize() {
+  const [{window, screen}, setDimensions] = useState({
+    window: Dimensions.get('window'),
+    screen: Dimensions.get('screen'),
+  });
+  useEffect(() => {
+    Dimensions.addEventListener('change', setDimensions);
+  }, []);
+  const box = {width: screen.width / 10, height: screen.height / 10, backgroundColor: '#0000ff'};
+  return (
+    <View style={{width: window.width, height: window.height, backgroundColor: '#ffff00'}}>
+      <View style={box} />
+    </View>
+  );
+}
+
 // Gets stuck when pressed.
 function Stuck({asks}) {
   const loop = () => {
@@ -174,6 +192,7 @@ AppRegistry.registerComponent('CallsModule', () => CallsModule);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Focus', () => Focus);
+AppRegistry.registerComponent('ScreenSize', () => ScreenSize);
 AppRegistry.registerComponent('Links', () => Links);
 AppRegistry.registerComponent('Titles', () => Titles);
 AppRegistry.registerComponent('Unsaved', () => Unsaved);

@@ -17,10 +17,11 @@ use crate::{
     BUNDLE,
     bus::{self, Address},
     clipboard::has_length,
-    open, output,
+    open, open_scaled, output,
 };
 
 const RED: [u8; 3] = [255, 0, 0];
+const YELLOW: [u8; 3] = [255, 255, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -349,6 +350,31 @@ fn changes_how_the_window_is_shown() {
     app.wait_until_minimized();
     app.click(175, 50);
     assert!(app.wait_until_ended().success());
+}
+
+#[test]
+fn knows_the_size_of_the_screen() {
+    for scale in [1.0, 1.5] {
+        let mut app = open_scaled("ScreenSize", 100, 80, scale);
+        let wait = |app: &mut App, width: u32, height: u32| {
+            app.wait_for(|picture| {
+                let pixel = |x, y| {
+                    let physical = |position| (f64::from(position) * scale) as u32;
+                    picture.pixel(physical(x), physical(y))
+                };
+                pixel(width - 2, height - 2) == BLUE
+                    && pixel(width + 2, 2) == YELLOW
+                    && pixel(2, height + 2) == YELLOW
+                    && pixel(98, 78) == YELLOW
+            });
+        };
+        wait(&mut app, 40, 30);
+        // Wayland apps only find out with the next frame, or when they get the keyboard.
+        app.change_screen();
+        app.focus(false);
+        app.focus(true);
+        wait(&mut app, 50, 20);
+    }
 }
 
 #[test]

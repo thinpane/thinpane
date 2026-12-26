@@ -379,15 +379,21 @@ impl OpenWindow {
     fn resize(&mut self, font_scale: f32) {
         self.close_menu();
         self.frames.forget();
+        self.report_metrics(font_scale);
+        self.report_visibility();
+        self.report_state();
+        self.window.request_redraw();
+    }
+
+    /// There's no event for another screen, so it's also called when the window may have
+    /// moved to one.
+    fn report_metrics(&mut self, font_scale: f32) {
         let metrics = metrics(&self.window, font_scale, self.metrics.direction);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
             self.metrics = metrics;
             self.runtime.resize(metrics);
         }
-        self.report_visibility();
-        self.report_state();
-        self.window.request_redraw();
     }
 
     fn report_state(&mut self) {
@@ -699,9 +705,16 @@ fn offset(scroll: Vec2) -> Offset {
 fn metrics(window: &Window, font_scale: f32, direction: LayoutDirection) -> WindowMetrics {
     let scale = window.scale_factor();
     let size: LogicalSize<f32> = window.inner_size().to_logical(scale);
+    // Wayland only tells which one it is once the window is shown.
+    let screen = window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())
+        .map_or(size, |monitor| monitor.size().to_logical(scale));
     WindowMetrics {
         width: size.width,
         height: size.height,
+        screen_width: screen.width,
+        screen_height: screen.height,
         scale: scale as f32,
         font_scale,
         direction,
@@ -856,6 +869,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 open.resize(self.font_scale)
             }
+            WindowEvent::Moved(_) => open.report_metrics(self.font_scale),
             // Frames aren't drawn while the window is hidden, so one is needed
             // when it shows again.
             WindowEvent::Occluded(is_occluded) => {
@@ -868,10 +882,12 @@ impl ApplicationHandler<Wake> for Host<'_> {
             }
             WindowEvent::RedrawRequested => {
                 // Its size may be the same as before, and then this is all that Wayland
-                // causes. It's not for X11, where the server has to be asked.
+                // causes. It doesn't say when the window moves either. It's not for X11,
+                // where the server has to be asked.
                 #[cfg(target_os = "linux")]
                 if event_loop.is_wayland() {
                     open.report_state();
+                    open.report_metrics(self.font_scale);
                 }
                 open.draw();
             }
@@ -998,6 +1014,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 }
                 open.runtime.set_focused(is_focused);
                 open.is_focused = is_focused;
+                open.report_metrics(self.font_scale);
                 if open.tree.cursor().is_some() {
                     open.window.request_redraw();
                 }

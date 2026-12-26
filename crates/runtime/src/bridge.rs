@@ -41,11 +41,14 @@ pub mod ffi {
     }
 
     /// A window's size in logical pixels, how many physical pixels each is, how much
-    /// larger than usual the user wants text, and the app's direction.
+    /// larger than usual the user wants text, and the app's direction. The screen is the
+    /// one that the window is on, in the same pixels.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct WindowMetrics {
         width: f32,
         height: f32,
+        screen_width: f32,
+        screen_height: f32,
         scale: f32,
         font_scale: f32,
         direction: LayoutDirection,

@@ -29,6 +29,8 @@ use text::TextLayout;
 const WINDOW: WindowMetrics = WindowMetrics {
     width: 400.0,
     height: 300.0,
+    screen_width: 800.0,
+    screen_height: 600.0,
     scale: 1.0,
     font_scale: 1.0,
     direction: LayoutDirection::LeftToRight,

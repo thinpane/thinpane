@@ -18,14 +18,15 @@ use smithay::{
         renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
     },
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
-    delegate_fractional_scale, delegate_primary_selection, delegate_seat, delegate_shm,
-    delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_fractional_scale, delegate_output, delegate_primary_selection, delegate_seat,
+    delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
         pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
         touch::{self, TouchHandle},
     },
+    output::{Mode as ScreenMode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         wayland_protocols::{
             wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
@@ -43,7 +44,7 @@ use smithay::{
             },
         },
     },
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size, Transform},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -58,6 +59,7 @@ use smithay::{
         fractional_scale::{
             FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
         },
+        output::OutputHandler,
         selection::{
             SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
@@ -88,8 +90,9 @@ pub const MAIN_BUTTON: u32 = 0x110;
 pub const RIGHT_BUTTON: u32 = 0x111;
 pub const MIDDLE_BUTTON: u32 = 0x112;
 
-/// The size of a window that's maximized or full screen.
+/// The screen the window opens on, whose size it has when it's maximized or full screen.
 const SCREEN: (i32, i32) = (400, 300);
+const OTHER_SCREEN: (i32, i32) = (500, 200);
 
 /// The kind of text that apps copy.
 const TEXT: &str = "text/plain;charset=utf-8";
@@ -109,7 +112,9 @@ pub struct Compositor {
     /// The same when it's neither maximized nor full screen.
     usual_size: Option<Size<i32, Logical>>,
     pub is_minimized: bool,
-    /// How many pixels the screen has for each of those.
+    /// The one with the window is the first.
+    screens: [Output; 2],
+    /// How many pixels a screen has for each of those.
     scale: f64,
     started: Instant,
     window: Option<ToplevelSurface>,
@@ -152,6 +157,8 @@ impl Compositor {
 
         // How apps learn the scale, and say that they drew for it.
         FractionalScaleManagerState::new::<Self>(display);
+        let screens = [("first", SCREEN), ("other", OTHER_SCREEN)]
+            .map(|(name, size)| add_screen(display, name, size.into(), scale));
         ViewporterState::new::<Self>(display);
         // Apps say which cursor they want, instead of drawing it.
         CursorShapeManagerState::new::<Self>(display);
@@ -179,6 +186,7 @@ impl Compositor {
             size,
             usual_size: size,
             is_minimized: false,
+            screens,
             scale,
             started: Instant::now(),
             window: None,
@@ -404,6 +412,12 @@ impl Compositor {
         window.send_configure();
     }
 
+    pub fn change_screen(&mut self) {
+        self.screens[0].leave(self.window().wl_surface());
+        self.screens.swap(0, 1);
+        self.screens[0].enter(self.window().wl_surface());
+    }
+
     pub fn min_size(&self) -> Size<i32, Logical> {
         with_states(self.window().wl_surface(), |states| {
             let mut state = states.cached_state.get::<SurfaceCachedState>();
@@ -463,6 +477,25 @@ impl Compositor {
             .expect("failed to read the app's frame");
         Picture::new(texture.width(), texture.height(), pixels.to_vec())
     }
+}
+
+fn add_screen(display: &DisplayHandle, name: &str, size: Size<i32, Logical>, scale: f64) -> Output {
+    let properties = PhysicalProperties {
+        size: (0, 0).into(),
+        subpixel: Subpixel::Unknown,
+        make: "test".to_owned(),
+        model: name.to_owned(),
+    };
+    let screen = Output::new(name.to_owned(), properties);
+    let mode = ScreenMode {
+        size: size.to_f64().to_physical(scale).to_i32_round(),
+        refresh: 60_000,
+    };
+    let scale = Scale::Fractional(scale);
+    screen.change_current_state(Some(mode), Some(Transform::Normal), Some(scale), None);
+    screen.set_preferred(mode);
+    screen.create_global::<Compositor>(display);
+    screen
 }
 
 /// Opens the first real GPU, with no screen attached, and returns its device
@@ -567,6 +600,7 @@ impl XdgShellHandler for Compositor {
             state.size = self.size;
             state.states.set(xdg_toplevel::State::Activated);
         });
+        self.screens[0].enter(window.wl_surface());
         self.window = Some(window);
         self.opened_windows += 1;
     }
@@ -646,6 +680,8 @@ impl FractionalScaleHandler for Compositor {
         });
     }
 }
+
+impl OutputHandler for Compositor {}
 
 impl ShmHandler for Compositor {
     fn shm_state(&self) -> &ShmState {
@@ -737,6 +773,7 @@ delegate_cursor_shape!(Compositor);
 delegate_data_device!(Compositor);
 delegate_dmabuf!(Compositor);
 delegate_fractional_scale!(Compositor);
+delegate_output!(Compositor);
 delegate_primary_selection!(Compositor);
 delegate_seat!(Compositor);
 delegate_shm!(Compositor);
