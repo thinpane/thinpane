@@ -78,6 +78,8 @@ fn chats_grow_at_both_ends() {
     app.watch(Duration::from_secs(1), 60, scroll, |_| {});
     app.wait_for(|picture| row(picture, 50, 0).is_some_and(|row| row < 980));
 
+    // The last swipes can still be on their way.
+    app.watch(Duration::from_millis(300), 60, |_| {}, |_| {});
     let column = |picture: &Picture| -> Vec<_> { (0..200).map(|y| row(picture, 50, y)).collect() };
     let before = app.wait_for(|picture| column(picture).iter().all(Option::is_some));
     app.click(125, 100);
