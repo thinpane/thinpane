@@ -372,6 +372,10 @@ void Instance::scroll_let_go(int32_t tag, Offset offset, Offset velocity, Offset
   state_->fabric->scrollLetGo(tag, offset, velocity, target);
 }
 
+void Instance::pulled(int32_t tag, float distance, bool is_over) const {
+  state_->fabric->pulled(tag, distance, is_over);
+}
+
 void Instance::image_loading(int32_t tag) const {
   state_->fabric->imageLoading(tag);
 }

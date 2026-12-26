@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use test_compositor::{App, Key, Picture};
 
-use crate::{assert_picture, open};
+use crate::{assert_picture, open, wait};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -315,11 +315,82 @@ fn drags_scrollbars() {
     app.wait_for(has_moved);
 }
 
+/// The circle is around the middle of the first row.
+#[test]
+fn pulls_to_refresh_with_a_touchpad() {
+    let mut app = open("Pulled", 100, 220);
+    let has_circle = |picture: &Picture| picture.pixel(50, 14) == WHITE;
+    let has_none = |picture: &Picture| (0..60).all(|y| picture.pixel(50, y) == RED);
+    let refreshes = |count: u32| {
+        move |picture: &Picture| {
+            let is_blue = |index: u32| picture.pixel(index * 20 + 10, 210) == BLUE;
+            (0..count).all(is_blue) && !is_blue(count)
+        }
+    };
+    app.wait_for(has_none);
+    app.move_mouse(50, 100);
+
+    // Not far enough.
+    app.move_fingers(0.0, -60.0);
+    app.wait_for(|picture| !has_none(picture));
+    app.lift_fingers();
+    app.wait_for(has_none);
+    // Back and forth, which scrolls nothing.
+    app.move_fingers(0.0, -160.0);
+    app.wait_for(has_circle);
+    app.move_fingers(0.0, 300.0);
+    app.wait_for(has_none);
+    app.lift_fingers();
+    // Mostly to the side, and with the wheel.
+    app.swipe(-200.0, -150.0);
+    app.turn_wheel(-10);
+    wait(&mut app, 200);
+    let picture = app.wait_for(has_none);
+    assert!(refreshes(0)(&picture));
+
+    for count in 1..=2 {
+        app.move_fingers(0.0, -20.0);
+        app.move_fingers(0.0, -140.0);
+        let picture = app.wait_for(has_circle);
+        assert!(refreshes(count - 1)(&picture));
+        app.lift_fingers();
+        // It stays until the app is done, and pulling again does nothing.
+        app.wait_for(refreshes(count));
+        wait(&mut app, 200);
+        app.swipe(0.0, -200.0);
+        wait(&mut app, 200);
+        let picture = app.wait_for(refreshes(count));
+        assert!(has_circle(&picture));
+        app.click(90, 210);
+        app.move_mouse(50, 100);
+        app.wait_for(has_none);
+    }
+
+    // Lower in the list, a swipe only scrolls back to the start.
+    app.move_fingers(0.0, 30.0);
+    app.lift_fingers();
+    app.wait_for(|picture| picture.pixel(50, 40) != RED);
+    wait(&mut app, 500);
+    app.move_fingers(0.0, -100.0);
+    app.move_fingers(0.0, -200.0);
+    app.lift_fingers();
+    app.wait_for(has_none);
+    wait(&mut app, 200);
+    let picture = app.wait_for(has_none);
+    assert!(refreshes(2)(&picture));
+}
+
 #[test]
 fn shows_that_it_refreshes() {
     const DARK: [u8; 3] = [32, 32, 32];
     let mut app = open("Refreshing", 300, 200);
     app.wait_for(|picture| picture.pixel(40, 28) == RED && picture.pixel(255, 66) != WHITE);
+
+    // The second doesn't want to be pulled.
+    app.move_mouse(145, 100);
+    app.swipe(0.0, -160.0);
+    let stays = |picture: &Picture| assert_eq!(picture.pixel(145, 28), RED);
+    app.watch(Duration::from_millis(200), 60, |_| {}, stays);
 
     // Between each circle's edge and its ring, and in the ring's middle.
     app.click(40, 80);

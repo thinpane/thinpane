@@ -67,6 +67,7 @@ class Instance {
   void scrolled(int32_t tag, Offset offset) const;
   void scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const;
   void scroll_let_go(int32_t tag, Offset offset, Offset velocity, Offset target) const;
+  void pulled(int32_t tag, float distance, bool is_over) const;
   void image_loading(int32_t tag) const;
   void image_progressed(int32_t tag, uint64_t loaded, uint64_t total) const;
   void image_loaded(int32_t tag, uint32_t width, uint32_t height) const;

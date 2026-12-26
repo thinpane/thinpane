@@ -90,6 +90,8 @@ pub mod ffi {
         cursor: Cursor,
         /// Whether the keyboard can go to it.
         focusable: bool,
+        /// Whether fingers on a touchpad can pull it down to refresh what's in it.
+        can_be_pulled: bool,
         scrolling: Scrolling,
         snapping: Snapping,
     }
@@ -1204,6 +1206,7 @@ pub mod ffi {
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);
         fn scroll_let_go(&self, tag: i32, offset: Offset, velocity: Offset, target: Offset);
+        fn pulled(&self, tag: i32, distance: f32, is_over: bool);
         fn image_loading(&self, tag: i32);
         fn image_progressed(&self, tag: i32, loaded: u64, total: u64);
         fn image_loaded(&self, tag: i32, width: u32, height: u32);

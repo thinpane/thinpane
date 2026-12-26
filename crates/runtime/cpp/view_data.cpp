@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include <react/renderer/components/FBReactNativeSpec/ShadowNodes.h>
 #include <react/renderer/components/view/BaseViewProps.h>
 
 #include "image_view.h"
@@ -502,6 +503,14 @@ ImageSource toImageSource(const react::ImageSource& source) {
   return result;
 }
 
+bool canBePulled(const react::ShadowView& view) {
+  if (view.componentHandle != react::AndroidSwipeRefreshLayoutShadowNode::Handle()) {
+    return false;
+  }
+  const auto& props = static_cast<const react::AndroidSwipeRefreshLayoutProps&>(*view.props);
+  return props.enabled && !props.refreshing;
+}
+
 } // namespace
 
 ViewData toViewData(const react::ShadowView& shadowView) {
@@ -608,6 +617,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
           : toCursor(props.cursor),
       // As on Android, disabled ones can't.
       .focusable = props.focusable && !isReadOnly && !(state && state->disabled),
+      .can_be_pulled = canBePulled(shadowView),
       .scrolling = toScrolling(shadowView),
       .snapping = toSnapping(shadowView),
   };

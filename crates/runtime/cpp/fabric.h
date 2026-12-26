@@ -89,6 +89,9 @@ class Fabric final : facebook::react::SchedulerDelegate,
       const Offset& velocity,
       const Offset& target);
 
+  // Tells a `RefreshControl` how far it's pulled down.
+  void pulled(facebook::react::Tag tag, float distance, bool isOver);
+
   // Unmounts the app. Has to be called before the JavaScript thread stops.
   void stop();
 

@@ -254,6 +254,12 @@ impl Runtime {
         self.instance.scroll_let_go(tag, offset, velocity, target);
     }
 
+    /// Tells the app how far fingers on a touchpad pulled a `RefreshControl` down, in logical
+    /// pixels, and whether they were lifted there.
+    pub fn pulled(&self, tag: i32, distance: f32, is_over: bool) {
+        self.instance.pulled(tag, distance, is_over);
+    }
+
     /// Tells the app that an `Image` starts to load.
     pub fn image_loading(&self, tag: i32) {
         self.instance.image_loading(tag);

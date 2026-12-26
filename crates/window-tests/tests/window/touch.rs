@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use test_compositor::{App, Board, Key, Picture};
+use test_compositor::{Board, Key, Picture};
 
-use crate::{assert_picture, clipboard, open};
+use crate::{assert_picture, clipboard, open, wait};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -93,11 +93,6 @@ fn hovers_nothing_after_a_tap() {
     app.wait_for(|picture| picture.pixel(50, 350) == WHITE && picture.pixel(50, 50) == RED);
     app.tap(50, 150);
     app.wait_for(|picture| picture.pixel(50, 150) == RED);
-}
-
-/// Runs the app for a time, in milliseconds.
-fn wait(app: &mut App, duration: u64) {
-    app.watch(Duration::from_millis(duration), 60, |_| {}, |_| {});
 }
 
 /// Each row is 4 high, and as dark as its number. A press would scroll to number 100.

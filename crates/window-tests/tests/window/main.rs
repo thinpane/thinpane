@@ -27,6 +27,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::LazyLock,
+    time::Duration,
 };
 
 use test_compositor::{App, Picture};
@@ -124,4 +125,9 @@ fn assert_picture(name: &str, picture: &Picture) {
         actual_path.display(),
         difference_path.display()
     );
+}
+
+/// Runs the app for a time, in milliseconds.
+fn wait(app: &mut App, duration: u64) {
+    app.watch(Duration::from_millis(duration), 60, |_| {}, |_| {});
 }

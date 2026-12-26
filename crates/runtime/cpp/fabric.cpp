@@ -5,6 +5,7 @@
 
 #include <react/renderer/animations/LayoutAnimationDriver.h>
 #include <react/renderer/componentregistry/componentNameByReactViewName.h>
+#include <react/renderer/components/FBReactNativeSpec/ComponentDescriptors.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
@@ -47,6 +48,8 @@ class ImmediateEventBeat final : public react::EventBeat {
 
 const std::vector<react::ComponentDescriptorProvider>& supportedComponents() {
   static const std::vector components = {
+      react::concreteComponentDescriptorProvider<
+          react::AndroidSwipeRefreshLayoutComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ImageComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::ParagraphComponentDescriptor>(),
       react::concreteComponentDescriptorProvider<react::RawTextComponentDescriptor>(),
@@ -570,6 +573,16 @@ void Fabric::scrollLetGo(
   event.velocity = {.x = velocity.x, .y = velocity.y};
   event.targetContentOffset = {.x = target.x, .y = target.y};
   scrollViewEmitter(entry->second).onScrollEndDrag(event);
+}
+
+void Fabric::pulled(react::Tag tag, float distance, bool isOver) {
+  if (auto view = views_.find(tag); view != views_.end()) {
+    using Category = react::RawEvent::Category;
+    view->second.eventEmitter->dispatchEvent(
+        "pull",
+        folly::dynamic::object("distance", distance)("isOver", isOver),
+        isOver ? Category::Discrete : Category::Continuous);
+  }
 }
 
 const react::ShadowView* Fabric::findImage(react::Tag tag) const {

@@ -1,10 +1,19 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, StyleSheet, useAnimatedValue, View} from 'react-native';
+import * as NativeComponentRegistry from '#react-native/Libraries/NativeComponent/NativeComponentRegistry';
 
 import {ACCENT} from './Button';
 
+// The one that React Native has for Android, which also says how far a touchpad pulls it.
+const NativeRefreshControl = NativeComponentRegistry.get('AndroidSwipeRefreshLayout', () => ({
+  uiViewClassName: 'AndroidSwipeRefreshLayout',
+  directEventTypes: {topPull: {registrationName: 'onPull'}},
+  validAttributes: {enabled: true, refreshing: true},
+}));
+
 /**
- * Around a `ScrollView`, as on Android. Only fingers can pull to refresh.
+ * Around a `ScrollView`, as on Android. Only fingers can pull to refresh, on a touchscreen or
+ * a touchpad.
  */
 export default function RefreshControl({
   children,
@@ -30,7 +39,13 @@ export default function RefreshControl({
   const translateY = progress.interpolate({inputRange: [0, 1], outputRange: [-40, 0]});
   const pulled = {opacity: progress, transform: [{translateY}]};
   return (
-    <View ref={ref} testID={testID} style={style} {...handlers}>
+    <NativeRefreshControl
+      ref={ref}
+      testID={testID}
+      style={style}
+      enabled={enabled && onRefresh != null}
+      refreshing={refreshing}
+      {...handlers}>
       {children}
       {(refreshing || isPulled) && (
         <Animated.View
@@ -51,16 +66,19 @@ export default function RefreshControl({
           </View>
         </Animated.View>
       )}
-    </View>
+    </NativeRefreshControl>
   );
 }
 
 /**
- * Follows a finger that pulls down where nothing scrolls. Where something does, the finger
- * is taken from the app after 8 pixels, so this waits for a little more.
+ * Follows fingers that pull down where nothing scrolls. Where something does, one on a
+ * touchscreen is taken from the app after 8 pixels, so this waits for a little more. For a
+ * touchpad, the window finds that out.
  */
 function usePull(onRefresh, refreshing) {
   const start = useRef(null);
+  // From 0 to 1, which is far enough.
+  const pull = useRef(0);
   const [isPulled, setPulled] = useState(false);
   const [isFarEnough, setFarEnough] = useState(false);
   const progress = useAnimatedValue(refreshing ? 1 : 0);
@@ -72,20 +90,44 @@ function usePull(onRefresh, refreshing) {
   }
   useLayoutEffect(() => {
     if (refreshing) {
+      pull.current = 0;
       progress.setValue(1);
     }
   }, [refreshing, progress]);
 
+  const pullTo = distance => {
+    if (refreshing) {
+      return;
+    }
+    pull.current = Math.min(Math.max(distance / DISTANCE, 0), 1);
+    progress.setValue(pull.current);
+    setPulled(true);
+    setFarEnough(pull.current === 1);
+  };
   const goBack = () => {
     if (refreshing) {
       return;
     }
+    pull.current = 0;
     setFarEnough(false);
     Animated.timing(progress, {toValue: 0, duration: 150, useNativeDriver: true}).start(
       ({finished}) => finished && setPulled(false),
     );
   };
+  const letGo = () => {
+    const wasFarEnough = pull.current === 1;
+    goBack();
+    if (wasFarEnough) {
+      onRefresh?.();
+    }
+  };
   const handlers = {
+    onPull({nativeEvent: {distance, isOver}}) {
+      pullTo(distance);
+      if (isOver) {
+        letGo();
+      }
+    },
     onStartShouldSetResponderCapture({nativeEvent: {pageX, pageY, touches}}) {
       if (touches.length === 1) {
         start.current = {x: pageX, y: pageY};
@@ -100,24 +142,14 @@ function usePull(onRefresh, refreshing) {
       return onRefresh != null && !refreshing && isFinger && isDown;
     },
     onResponderGrant() {
-      progress.setValue(0);
-      setPulled(true);
+      pullTo(0);
       // Nothing scrolls until the finger is lifted.
       return true;
     },
     onResponderMove({nativeEvent: {pageY}}) {
-      const pull = Math.min(Math.max((pageY - start.current.y - START) / DISTANCE, 0), 1);
-      if (!refreshing) {
-        progress.setValue(pull);
-        setFarEnough(pull === 1);
-      }
+      pullTo(pageY - start.current.y - START);
     },
-    onResponderRelease() {
-      goBack();
-      if (isFarEnough) {
-        onRefresh?.();
-      }
-    },
+    onResponderRelease: letGo,
     onResponderTerminate: goBack,
     onResponderTerminationRequest: () => false,
   };

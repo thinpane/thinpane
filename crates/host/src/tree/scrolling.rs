@@ -532,6 +532,19 @@ impl ViewTree {
         found
     }
 
+    /// The innermost view at a point in the window that can be pulled down to refresh it.
+    pub fn find_pullable(&self, point: Point) -> Option<i32> {
+        let mut next = self.hit_test(point).map(|target| target.tag);
+        while let Some(tag) = next {
+            let view = self.views.get(&tag)?;
+            if view.data.as_ref().is_some_and(|data| data.can_be_pulled) {
+                return Some(tag);
+            }
+            next = view.parent;
+        }
+        None
+    }
+
     /// Scrolls a view by a distance in the window that a finger moved.
     pub fn drag(&mut self, tag: i32, delta: Vec2) {
         if let Some(delta) = self.delta_inside(tag, delta)

@@ -3,6 +3,7 @@ mod editing;
 mod fingers;
 mod keyboard;
 mod menu;
+mod pull;
 
 use std::{
     collections::HashSet,
@@ -35,6 +36,7 @@ use winit::{
 };
 
 use closing::{Answer, Closing};
+use pull::Pull;
 
 use crate::{
     App,
@@ -147,6 +149,8 @@ struct OpenWindow {
     swipe: Option<Swipe>,
     /// When fingers on a touchpad started to move, if that came before how far they did.
     swipe_start: Option<Instant>,
+    /// While they do, unless they already scrolled something.
+    pull: Option<Pull>,
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     title: String,
@@ -223,6 +227,7 @@ impl Host<'_> {
             shortcut_keys: HashSet::new(),
             swipe: None,
             swipe_start: None,
+            pull: None,
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
@@ -280,6 +285,7 @@ impl Host<'_> {
             shortcut_keys,
             swipe: None,
             swipe_start: None,
+            pull: None,
             renderer,
             accessibility,
             title: self.app.title.to_owned(),
@@ -548,9 +554,6 @@ impl OpenWindow {
     }
 
     fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
-        if self.menu.is_some() {
-            return;
-        }
         let (delta, is_drag) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
                 (Vec2::new(x.into(), y.into()) * WHEEL_STEP, false)
@@ -560,6 +563,10 @@ impl OpenWindow {
                 (Vec2::new(delta.x, delta.y), true)
             }
         };
+        let is_pull = is_drag && self.move_pull(delta, phase);
+        if is_pull || self.menu.is_some() {
+            return;
+        }
         let now = Instant::now();
         if phase == TouchPhase::Started {
             self.swipe_start = (delta == Vec2::ZERO).then_some(now);
@@ -588,6 +595,9 @@ impl OpenWindow {
         }
         if is_drag && let Some(swipe) = &mut self.swipe {
             swipe.move_by(-delta, now);
+            self.pull = None;
+        } else if is_drag {
+            self.start_pull(delta);
         }
         if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled)
             && let Some(swipe) = self.swipe.take()
@@ -931,6 +941,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 {
                     open.window.request_redraw();
                 }
+                open.cancel_pull();
                 open.pointer.leave(&open.tree, &open.runtime);
                 open.touch_scrollbars();
             }

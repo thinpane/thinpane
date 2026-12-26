@@ -780,6 +780,7 @@ mod tests {
             pointer_events: PointerEvents::Auto,
             cursor: Cursor::Auto,
             focusable: false,
+            can_be_pulled: false,
             hit_slop: none,
             scrolling: Scrolling {
                 range: Offset { x: 0.0, y: 0.0 },
