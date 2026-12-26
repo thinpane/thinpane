@@ -190,8 +190,8 @@ impl Runtime {
         self.instance.pointer(&event);
     }
 
-    /// The view that uses fingers itself, like a slider. Nothing around it should scroll
-    /// with them then.
+    /// The view that uses fingers itself, like a slider. Fingers on it shouldn't scroll
+    /// anything then.
     pub fn scroll_blocker(&self) -> Option<i32> {
         Some(self.instance.scroll_blocker()).filter(|tag| *tag != 0)
     }

@@ -433,23 +433,28 @@ impl ViewTree {
         (taken, Some(throw))
     }
 
-    /// The innermost view that a finger can scroll by a distance in the window, from the one
-    /// it's on up to one that wants fingers for itself.
+    /// The innermost view that a finger can scroll by a distance in the window, starting at
+    /// the one it's on. There's none if that's in a view that wants fingers for itself.
     pub fn find_scrollable(&self, tag: i32, delta: Vec2, blocker: Option<i32>) -> Option<i32> {
+        let mut found = None;
         let mut next = Some(tag);
-        while let Some(tag) = next.filter(|_| next != blocker) {
+        while let Some(tag) = next {
+            if next == blocker {
+                return None;
+            }
             let view = self.views.get(&tag)?;
-            let data = view.data.as_ref()?;
-            if Self::is_usable(view, data)
+            if found.is_none()
+                && let Some(data) = &view.data
+                && Self::is_usable(view, data)
                 && let Some(delta) = self.delta_inside(tag, delta)
                 && let Some((from, range)) = self.position(tag).zip(self.scroll_range(tag))
                 && (clamp(from + delta, range) - from).hypot() >= CLOSE
             {
-                return Some(tag);
+                found = Some(tag);
             }
             next = view.parent;
         }
-        None
+        found
     }
 
     /// Scrolls a view by a distance in the window that a finger moved.

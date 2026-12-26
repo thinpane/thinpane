@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use test_compositor::{App, Picture};
 
-use crate::open;
+use crate::{assert_picture, open};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const RED: [u8; 3] = [255, 0, 0];
@@ -197,4 +197,73 @@ fn leaves_fingers_to_the_app() {
     app.put_finger(0, 75, 150);
     app.move_finger(0, 75, 122);
     app.wait_for(|picture| picture.pixel(25, 25) == RED && picture.pixel(25, 35) == WHITE);
+}
+
+/// The circle is around the middle of the first row, whose edges stay red.
+#[test]
+fn pulls_to_refresh() {
+    let mut app = open("Pulled", 100, 220);
+    let has_circle = |picture: &Picture| picture.pixel(50, 14) == WHITE;
+    let has_none = |picture: &Picture| (0..60).all(|y| picture.pixel(50, y) == RED);
+    let refreshes = |count: u32| {
+        move |picture: &Picture| {
+            let is_blue = |index: u32| picture.pixel(index * 20 + 10, 210) == BLUE;
+            (0..count).all(is_blue) && !is_blue(count)
+        }
+    };
+    app.wait_for(has_none);
+
+    // Not far enough. The rows aren't pressed either.
+    app.put_finger(0, 50, 30);
+    app.move_finger(0, 50, 45);
+    app.move_finger(0, 50, 110);
+    app.wait_for(|picture| !has_none(picture));
+    app.lift_finger(0);
+    app.wait_for(has_none);
+
+    // Back and forth, which scrolls nothing, and then far enough.
+    app.put_finger(0, 50, 30);
+    app.move_finger(0, 50, 45);
+    app.move_finger(0, 50, 180);
+    let picture = app.wait_for(has_circle);
+    assert!(refreshes(0)(&picture));
+    assert_picture("PulledToRefresh", &picture);
+    app.move_finger(0, 50, 20);
+    app.wait_for(has_none);
+    for count in 1..=2 {
+        app.move_finger(0, 50, 180);
+        app.wait_for(has_circle);
+        app.lift_finger(0);
+        // It stays until the app is done.
+        app.wait_for(refreshes(count));
+        wait(&mut app, 300);
+        let picture = app.wait_for(refreshes(count));
+        assert!(has_circle(&picture));
+        app.tap(90, 210);
+        app.wait_for(has_none);
+        app.put_finger(0, 50, 30);
+        app.move_finger(0, 50, 45);
+    }
+    app.lift_finger(0);
+
+    // Lower in the list this only scrolls, and a mouse doesn't pull.
+    app.put_finger(0, 10, 150);
+    app.move_finger(0, 10, 82);
+    app.wait_for(|picture| picture.pixel(50, 5) != RED);
+    wait(&mut app, 200);
+    app.lift_finger(0);
+    app.put_finger(0, 10, 30);
+    app.move_finger(0, 10, 45);
+    app.move_finger(0, 10, 190);
+    app.lift_finger(0);
+    app.wait_for(has_none);
+    app.move_mouse(10, 30);
+    app.press();
+    app.move_mouse(10, 45);
+    app.move_mouse(10, 190);
+    app.release();
+    wait(&mut app, 200);
+    app.tap(10, 30);
+    let picture = app.wait_for(|picture| picture.pixel(10, 30) == GREEN);
+    assert!(refreshes(2)(&picture));
 }

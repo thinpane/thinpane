@@ -164,6 +164,39 @@ function Pages() {
   );
 }
 
+// A list with rows that go green when pressed, and a bar that gets longer each time it
+// refreshes, which goes on until the bar is pressed. It starts a moment later each time.
+function Pulled() {
+  const [refreshes, setRefreshes] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pressed, setPressed] = useState(null);
+  const refresh = () => {
+    setRefreshes(count => count + 1);
+    setTimeout(() => setRefreshing(true), refreshes * 50);
+  };
+  const row = ({item}) => (
+    <Pressable
+      onPress={() => setPressed(item)}
+      style={{height: 60, backgroundColor: pressed === item ? '#00ff00' : item}}
+    />
+  );
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <FlatList
+        data={RAINBOW}
+        extraData={pressed}
+        keyExtractor={color => color}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        renderItem={row}
+      />
+      <Pressable onPress={() => setRefreshing(false)} style={{height: 20}}>
+        <View style={{width: refreshes * 20, height: 20, backgroundColor: '#0000ff'}} />
+      </Pressable>
+    </View>
+  );
+}
+
 // Lists that refresh in different ways. Pressing a row starts or stops it. The second has
 // only iOS's color, and the last an animated style.
 function Refreshing() {
@@ -204,4 +237,5 @@ AppRegistry.registerComponent('Glides', () => Glides);
 AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
 AppRegistry.registerComponent('Scrolling', () => Scrolling);
 AppRegistry.registerComponent('History', () => History);
+AppRegistry.registerComponent('Pulled', () => Pulled);
 AppRegistry.registerComponent('Refreshing', () => Refreshing);
