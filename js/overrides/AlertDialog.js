@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TurboModuleRegistry,
   useColorScheme,
   View,
 } from 'react-native';
@@ -29,6 +30,7 @@ function AlertDialog({alert}) {
       : systemScheme) === 'dark';
   const colors = isDark ? dark : light;
 
+  const words = systemWords();
   // Not in the state, because Enter can come before that's rendered.
   const typed = useRef({text: defaultValue, password: ''});
   const passwordField = useRef(null);
@@ -85,8 +87,8 @@ function AlertDialog({alert}) {
             <TextInput
               {...field}
               autoFocus
-              aria-label={hasLogin ? 'Login' : title || message}
-              placeholder={hasLogin ? 'Login' : undefined}
+              aria-label={hasLogin ? words.login : title || message}
+              placeholder={hasLogin ? words.login : undefined}
               keyboardType={keyboardType}
               secureTextEntry={type === 'secure-text'}
               defaultValue={defaultValue}
@@ -99,8 +101,8 @@ function AlertDialog({alert}) {
             <TextInput
               {...field}
               ref={passwordField}
-              aria-label="Password"
-              placeholder="Password"
+              aria-label={words.password}
+              placeholder={words.password}
               secureTextEntry
               onChangeText={password => (typed.current.password = password)}
               onSubmitEditing={submit}
@@ -127,6 +129,7 @@ function AlertDialog({alert}) {
 }
 
 function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
+  const words = systemWords();
   const ref = useRef(null);
   // For Enter.
   useEffect(() => {
@@ -138,7 +141,7 @@ function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
   return (
     <FilledButton
       ref={ref}
-      title={button.text || 'OK'}
+      title={button.text || (button.style === 'cancel' ? words.cancel : words.ok)}
       color={isMain ? (isDestructive ? DESTRUCTIVE : ACCENT) : colors.button}
       textColor={isMain ? '#ffffff' : isDestructive ? colors.destructive : colors.text}
       shade={colors.shade}
@@ -147,6 +150,9 @@ function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
     />
   );
 }
+
+/** What isn't up to the app, in the user's language. */
+const systemWords = () => TurboModuleRegistry.getEnforcing('SystemWords').getConstants();
 
 /** Where iOS has them: to cancel is on the left of two, and at the bottom of more. */
 function arrange(buttons) {

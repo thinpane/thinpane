@@ -6,7 +6,6 @@ mod menu;
 
 use std::{
     collections::HashSet,
-    iter,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -60,6 +59,7 @@ use crate::{
     swipe::Swipe,
     text_size,
     tree::{Request, Throw, ViewTree},
+    words,
 };
 
 /// How far one click of a mouse wheel or an arrow key scrolls, in logical pixels.
@@ -322,7 +322,10 @@ impl Host<'_> {
             self.fonts,
             metrics,
             self.preferences,
-            iter::once(i18n_manager).chain(modules).collect(),
+            [i18n_manager, words::module()]
+                .into_iter()
+                .chain(modules)
+                .collect(),
             self.debugger.as_ref(),
         );
         if let Some(script) = script {

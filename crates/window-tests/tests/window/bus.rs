@@ -34,8 +34,14 @@ impl Address {
 
     /// Opens an app of a desktop that has this bus.
     pub fn open(&self, app: &str, width: i32, height: i32) -> App {
+        self.open_in("en_US", app, width, height)
+    }
+
+    /// The same for a user with another language.
+    pub fn open_in(&self, language: &str, app: &str, width: i32, height: i32) -> App {
         let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
         command.arg(&*BUNDLE).arg(app);
+        command.env("LANGUAGE", language);
         command.env("DBUS_SESSION_BUS_ADDRESS", self.to_string());
         App::launch(command, width, height, 1.0)
     }

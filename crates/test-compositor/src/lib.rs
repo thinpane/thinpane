@@ -138,6 +138,11 @@ impl App {
         if !command.get_envs().any(|(name, _)| name == SETTINGS) {
             command.env(SETTINGS, "disabled:");
         }
+        // The same for the user's language.
+        const LANGUAGE: &str = "LANGUAGE";
+        if !command.get_envs().any(|(name, _)| name == LANGUAGE) {
+            command.env(LANGUAGE, "en_US");
+        }
         let process = command
             .stdin(OwnedFd::from(theirs))
             .env("WAYLAND_SOCKET", "0")

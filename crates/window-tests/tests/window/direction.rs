@@ -186,7 +186,8 @@ fn scrolls_mirrored_apps() {
 #[test]
 fn mirrors_the_menu() {
     let settings = output("mirrors_the_menu");
-    let mut app = open("AlignedTexts", "ar_EG", &settings, (260, 330));
+    // Without translations, as the font has no letters for them.
+    let mut app = open("AlignedTexts", "ur_PK", &settings, (260, 330));
     app.wait_for(|picture| !picture.is_blank());
     app.right_click(240, 185);
     let picture = app.wait_for(|picture| picture.pixel(150, 200) == [255; 3]);

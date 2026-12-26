@@ -98,6 +98,10 @@ struct Desktop {
 
 impl Desktop {
     fn open(app: &str, has_screen_reader: bool) -> (Self, App) {
+        Self::open_in("en_US", app, has_screen_reader)
+    }
+
+    fn open_in(language: &str, app: &str, has_screen_reader: bool) -> (Self, App) {
         let desktop = Address::new(app);
         let accessibility = Address::new(app);
         let runtime = Runtime::new().unwrap();
@@ -138,7 +142,7 @@ impl Desktop {
                 let _ = sender.send((connection, announced));
             }
         });
-        (this, desktop.open(app, 200, 500))
+        (this, desktop.open_in(language, app, 200, 500))
     }
 
     /// Waits until the app tells the screen reader that it's there.
@@ -662,6 +666,30 @@ fn screen_readers_can_use_menus() {
         || reader.text("First").is_ok_and(|text| text == "a"),
         || "nothing was typed".to_owned(),
     );
+}
+
+#[test]
+fn menus_and_alerts_have_the_users_language() {
+    let (mut desktop, mut app) = Desktop::open_in("it_IT", "MenuFields", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "field \"First\" focused");
+    app.press_key(&[], Key::Menu);
+    reader.wait_for_line(&mut app, "menu item \"Incolla\" focused");
+
+    let (mut desktop, mut app) = Desktop::open_in("it_IT", "Alerts", true);
+    let reader = desktop.wait(&mut app);
+    reader.wait_for_line(&mut app, "text \"Nothing\"");
+    reader.act("Alert 4", Act::Press).unwrap();
+    let shown = r#"window "Alerts"
+  dialog "" modal
+    alert "Sign in"
+      text "Sign in"
+      field "Nome utente" focused
+      password "Password"
+      button "Annulla"
+      button "OK"
+"#;
+    reader.wait_for(&mut app, shown);
 }
 
 #[test]

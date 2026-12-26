@@ -11,7 +11,7 @@ use runtime::TextContext;
 use text::{Style, TextLayout};
 use winit::keyboard::NamedKey;
 
-use crate::keys::Edit;
+use crate::{keys::Edit, words::WORDS};
 
 const FONT_SIZE: f32 = 14.0;
 /// Between the menu's edge and its items.
@@ -111,11 +111,11 @@ impl Menu {
     ) -> Self {
         let colors = if look.is_dark { &DARK } else { &LIGHT };
         let items = [
-            ("Cut", Edit::Cut, offer.copies),
-            ("Copy", Edit::Copy, offer.copies),
+            (WORDS.cut, Edit::Cut, offer.copies),
+            (WORDS.copy, Edit::Copy, offer.copies),
             // Only other apps know whether there's something to paste.
-            ("Paste", Edit::Paste, true),
-            ("Select All", Edit::SelectAll, offer.selects),
+            (WORDS.paste, Edit::Paste, true),
+            (WORDS.select_all, Edit::SelectAll, offer.selects),
         ];
         let items = items
             .into_iter()

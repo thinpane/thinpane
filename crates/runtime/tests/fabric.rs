@@ -278,6 +278,12 @@ fn test_module() -> Module {
         })
 }
 
+/// The host has the module with them.
+fn system_words() -> Module {
+    let words = BTreeMap::from([("ok", "OK"), ("cancel", "Cancel")]);
+    Module::new("SystemWords").function("getConstants", move || Ok(words.clone()))
+}
+
 struct App {
     runtime: Runtime,
     events: Receiver<Event>,
@@ -301,7 +307,7 @@ impl App {
             &[],
             window,
             PREFERENCES,
-            vec![module],
+            vec![module, system_words()],
             None,
         );
         runtime.load_script(&BUNDLE, "file:///app/index.js");

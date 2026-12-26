@@ -45,9 +45,9 @@ export default class Alert {
     let buttons = callbackOrButtons;
     if (typeof callbackOrButtons === 'function' || !callbackOrButtons?.length) {
       const onPress = typeof callbackOrButtons === 'function' ? callbackOrButtons : undefined;
-      buttons = [{text: 'OK', onPress}];
+      buttons = [{onPress}];
       if (type !== 'default') {
-        buttons.unshift({text: 'Cancel', style: 'cancel'});
+        buttons.unshift({style: 'cancel'});
       }
     }
     const alert = {

@@ -32,6 +32,7 @@ mod text_styles;
 mod tree;
 mod visibility;
 mod window;
+mod words;
 mod workers;
 
 use std::{
