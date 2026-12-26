@@ -10,10 +10,8 @@ set(HERMES_ENABLE_TEST_SUITE OFF)
 # React Native's option for what its debugger needs. Releases are smaller and faster without.
 set(HERMES_ENABLE_DEBUGGER ${REACT_NATIVE_DEBUG_OPTIMIZED})
 set(HERMES_MEMORY_INSTRUMENTATION ${REACT_NATIVE_DEBUG_OPTIMIZED})
-# JavaScript's `Intl`. It hasn't been tried with Windows' own ICU yet.
-if(NOT WIN32)
-  set(HERMES_ENABLE_INTL ON)
-endif()
+# JavaScript's `Intl`.
+set(HERMES_ENABLE_INTL ON)
 
 # Boost has assembly for Clang on Windows, but doesn't select it by itself.
 if(WIN32)

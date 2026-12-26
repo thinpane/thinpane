@@ -1,3 +1,31 @@
+diff --git a/include/hermes/Platform/Unicode/icu.h b/include/hermes/Platform/Unicode/icu.h
+index b1f54f6a..eebc4a07 100644
+--- a/include/hermes/Platform/Unicode/icu.h
++++ b/include/hermes/Platform/Unicode/icu.h
+@@ -23,21 +23,8 @@
+ #include "unicode/unorm2.h"
+ #include "unicode/ustring.h"
+ #elif defined(USE_WIN10_ICU)
+-#define U_DISABLE_RENAMING 1
+-#define U_SHOW_CPLUSPLUS_API 0
+-#define U_DEFAULT_SHOW_DRAFT 0
+-#define U_HIDE_DRAFT_API 1
+-#define U_HIDE_DEPRECATED_API 1
+-#define U_HIDE_OBSOLETE_API 1
+-#define U_HIDE_INTERNAL_API 1
+-#define U_NO_DEFAULT_INCLUDE_UTF_HEADERS 1
+-#include "unicode/ucnv.h"
+-#include "unicode/ucol.h"
+-#include "unicode/udat.h"
+-#include "unicode/uloc.h"
+-#include "unicode/uniset.h"
+-#include "unicode/unorm2.h"
+-#include "unicode/ustring.h"
++/// The Windows SDK has all of ICU in one header.
++#include <icu.h>
+ #elif defined(__ANDROID__) && defined(HERMES_FACEBOOK_BUILD)
+ #include <unicode/ucnv.h>
+ #include <unicode/uloc.h>
 diff --git a/lib/Platform/Intl/CMakeLists.txt b/lib/Platform/Intl/CMakeLists.txt
 index 0503bc18..56b46b69 100644
 --- a/lib/Platform/Intl/CMakeLists.txt
@@ -11,11 +39,14 @@ index 0503bc18..56b46b69 100644
          LINK_OBJLIBS
          hermesBCP47Parser
 diff --git a/lib/Platform/Intl/PlatformIntlICU.cpp b/lib/Platform/Intl/PlatformIntlICU.cpp
-index ccdc133e..e223d24b 100644
+index ccdc133e..d5111f5b 100644
 --- a/lib/Platform/Intl/PlatformIntlICU.cpp
 +++ b/lib/Platform/Intl/PlatformIntlICU.cpp
-@@ -11,7 +11,9 @@
+@@ -9,28 +9,18 @@
+ #include "hermes/Platform/Intl/PlatformIntl.h"
+ #include "hermes/Platform/Intl/PlatformIntlShared.h"
  #include "impl_icu/Collator.h"
++#include "impl_icu/IntlICU.h"
  #include "impl_icu/IntlUtils.h"
  #include "impl_icu/LocaleBCP47Object.h"
 +#include "impl_icu/LocaleConverter.h"
@@ -24,26 +55,26 @@ index ccdc133e..e223d24b 100644
  #include "impl_icu/OptionHelpers.h"
  
  #include <shared_mutex>
-@@ -23,13 +25,12 @@
- // UCHAR_TYPE so UChar isn't platform dependent.
- #define UCHAR_TYPE char16_t
+ #include <string>
+ #include <unordered_map>
  
+-// ICU changed the default UChar type on version 59, but we still need to
+-// support 52+ However, ICU allows us to manually set a type for UChar using
+-// UCHAR_TYPE so UChar isn't platform dependent.
+-#define UCHAR_TYPE char16_t
+-
 -#include "unicode/dtptngen.h"
 -#include "unicode/strenum.h"
 -#include "unicode/timezone.h"
-+#include "unicode/ucal.h"
- #include "unicode/udat.h"
+-#include "unicode/udat.h"
 -#include "unicode/unistr.h"
 -
 -using namespace U_ICU_NAMESPACE;
-+#include "unicode/udatpg.h"
-+#include "unicode/uenum.h"
-+#include "unicode/ufieldpositer.h"
-+#include "unicode/ustring.h"
- 
+-
  namespace hermes {
  namespace platform_intl {
-@@ -38,19 +39,17 @@ namespace {
+ namespace {
+@@ -38,19 +28,17 @@ namespace {
  /// Thread safe management of time zone names map.
  class TimeZoneNames {
   public:
@@ -71,7 +102,7 @@ index ccdc133e..e223d24b 100644
    }
  
    /// Check if \p tz is a valid time zone name.
-@@ -104,12 +103,26 @@ static bool isValidTimeZoneName(std::u16string_view tz) {
+@@ -104,12 +92,26 @@ static bool isValidTimeZoneName(std::u16string_view tz) {
    return validTimeZoneNames().contains(tz);
  }
  
@@ -102,7 +133,7 @@ index ccdc133e..e223d24b 100644
    validTimeZoneNames().update(tz);
    return tz;
  }
-@@ -151,21 +164,47 @@ vm::CallResult<std::unique_ptr<BaseT>> createInstance(
+@@ -151,21 +153,47 @@ vm::CallResult<std::unique_ptr<BaseT>> createInstance(
    return std::move(instance);
  }
  
@@ -154,7 +185,7 @@ index ccdc133e..e223d24b 100644
  }
  
  Collator::Collator() = default;
-@@ -197,13 +236,131 @@ double Collator::compare(
+@@ -197,13 +225,131 @@ double Collator::compare(
  }
  
  namespace {
@@ -287,7 +318,7 @@ index ccdc133e..e223d24b 100644
    };
  
    vm::ExecutionStatus initialize(
-@@ -213,10 +370,14 @@ struct DateTimeFormatICU : DateTimeFormat {
+@@ -213,10 +359,14 @@ struct DateTimeFormatICU : DateTimeFormat {
    Options resolvedOptions() noexcept;
  
    std::u16string format(double jsTimeValue) noexcept;
@@ -304,7 +335,7 @@ index ccdc133e..e223d24b 100644
  
    /// https://402.ecma-international.org/8.0/#sec-properties-of-intl-datetimeformat-instances
    /// Intl.DateTimeFormat instances have an [[InitializedDateTimeFormat]]
-@@ -229,9 +390,10 @@ struct DateTimeFormatICU : DateTimeFormat {
+@@ -229,9 +379,10 @@ struct DateTimeFormatICU : DateTimeFormat {
    std::u16string locale_;
    /// [[Calendar]] is a String value with the "type" given in Unicode Technical
    /// Standard 35 for the calendar used for formatting.
@@ -316,7 +347,7 @@ index ccdc133e..e223d24b 100644
    /// [[TimeZone]] is a String value with the IANA time zone name of the time
    /// zone used for formatting.
    std::u16string timeZone_;
-@@ -265,10 +427,10 @@ struct DateTimeFormatICU : DateTimeFormat {
+@@ -265,10 +416,10 @@ struct DateTimeFormatICU : DateTimeFormat {
    /// with values "full", "long", "medium", or "short".
    std::optional<std::u16string> dateStyle_;
    std::optional<std::u16string> timeStyle_;
@@ -330,7 +361,7 @@ index ccdc133e..e223d24b 100644
  };
  } // namespace
  
-@@ -335,7 +497,17 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
+@@ -335,7 +486,17 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
    // a. If numberingSystem does not match the Unicode Locale Identifier
    // type nonterminal, throw a RangeError exception.
    // 11. Set opt.[[nu]] to numberingSystem.
@@ -349,7 +380,7 @@ index ccdc133e..e223d24b 100644
    // 12. Let hour12 be ? GetOption(options, "hour12", "boolean",
    // undefined, undefined).
    auto hour12 = impl_icu::getBoolOption(options, u"hour12", {});
-@@ -368,24 +540,42 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
+@@ -368,24 +529,42 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
        *requestedLocalesRes,
        opt,
        relevantExtensionKeys,
@@ -400,7 +431,7 @@ index ccdc133e..e223d24b 100644
    // 23. Let dataLocale be r.[[dataLocale]].
    // 24. Let timeZone be ? Get(options, "timeZone").
    auto timeZoneIt = options.find(u"timeZone");
-@@ -557,7 +747,7 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
+@@ -557,7 +736,7 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
    // ii. Set dateTimeFormat's internal slot whose name is the Internal
    // Slot column of the row to p.
    // 39. If dateTimeFormat.[[Hour]] is undefined, then
@@ -409,7 +440,7 @@ index ccdc133e..e223d24b 100644
      // a. Set dateTimeFormat.[[HourCycle]] to undefined.
      hourCycle_ = std::nullopt;
      // b. Let pattern be bestFormat.[[pattern]].
-@@ -573,30 +763,19 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
+@@ -573,30 +752,19 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
        // i. Set hc to hcDefault.
        hc = hcDefault;
      // d. If hour12 is not undefined, then
@@ -451,7 +482,7 @@ index ccdc133e..e223d24b 100644
        }
      }
      // e. Set dateTimeFormat.[[HourCycle]] to hc.
-@@ -611,277 +790,189 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
+@@ -611,277 +779,189 @@ vm::ExecutionStatus DateTimeFormatICU::initialize(
    // 41. Set dateTimeFormat.[[Pattern]] to pattern.
    // 42. Set dateTimeFormat.[[RangePatterns]] to rangePatterns.
    // 43. Return dateTimeFormat.
@@ -898,7 +929,7 @@ index ccdc133e..e223d24b 100644
  }
  
  vm::CallResult<std::unique_ptr<DateTimeFormat>> DateTimeFormat::create(
-@@ -903,8 +994,8 @@ Options DateTimeFormatICU::resolvedOptions() noexcept {
+@@ -903,8 +983,8 @@ Options DateTimeFormatICU::resolvedOptions() noexcept {
    Options options;
    options.emplace(u"locale", Option(locale_));
    options.emplace(u"timeZone", Option(timeZone_));
@@ -909,7 +940,7 @@ index ccdc133e..e223d24b 100644
    if (hourCycle_.has_value()) {
      options.emplace(u"hourCycle", *hourCycle_);
      options.emplace(u"hour12", hourCycle_ == u"h11" || hourCycle_ == u"h12");
-@@ -919,12 +1010,18 @@ Options DateTimeFormatICU::resolvedOptions() noexcept {
+@@ -919,12 +999,18 @@ Options DateTimeFormatICU::resolvedOptions() noexcept {
      options.emplace(u"month", *month_);
    if (day_.has_value())
      options.emplace(u"day", *day_);
@@ -928,7 +959,7 @@ index ccdc133e..e223d24b 100644
    if (timeZoneName_.has_value())
      options.emplace(u"timeZoneName", *timeZoneName_);
    if (dateStyle_.has_value())
-@@ -939,51 +1036,88 @@ Options DateTimeFormat::resolvedOptions() noexcept {
+@@ -939,51 +1025,89 @@ Options DateTimeFormat::resolvedOptions() noexcept {
  }
  
  std::u16string DateTimeFormatICU::format(double jsTimeValue) noexcept {
@@ -988,7 +1019,8 @@ index ccdc133e..e223d24b 100644
 +      return u"year";
 +    case UDAT_YEAR_NAME_FIELD:
 +      return u"yearName";
-+    case UDAT_RELATED_YEAR_FIELD:
++    // UDAT_RELATED_YEAR_FIELD, which Windows' header leaves out as it's internal.
++    case 34:
 +      return u"relatedYear";
 +    case UDAT_MONTH_FIELD:
 +    case UDAT_STANDALONE_MONTH_FIELD:
@@ -1053,7 +1085,7 @@ index ccdc133e..e223d24b 100644
  NumberFormat::NumberFormat() = default;
  NumberFormat::~NumberFormat() = default;
  
-@@ -991,37 +1125,27 @@ vm::CallResult<std::vector<std::u16string>> NumberFormat::supportedLocalesOf(
+@@ -991,37 +1115,27 @@ vm::CallResult<std::vector<std::u16string>> NumberFormat::supportedLocalesOf(
      vm::Runtime &runtime,
      const std::vector<std::u16string> &locales,
      const Options &options) noexcept {
@@ -1177,6 +1209,37 @@ index 8b2716eb..4ff0cc95 100644
    std::u16string resolvedCollationValue_;
    bool resolvedNumericValue_ = false;
    std::u16string resolvedCaseFirstValue_;
+diff --git a/lib/Platform/Intl/impl_icu/IntlICU.h b/lib/Platform/Intl/impl_icu/IntlICU.h
+new file mode 100644
+index 00000000..4c3a4b42
+--- /dev/null
++++ b/lib/Platform/Intl/impl_icu/IntlICU.h
+@@ -0,0 +1,25 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ */
++
++#ifndef HERMES_PLATFORMINTL_IMPLICU_INTLICU_H
++#define HERMES_PLATFORMINTL_IMPLICU_INTLICU_H
++
++#include "hermes/Platform/Unicode/icu.h"
++
++/// The parts of ICU that only Intl needs. On Windows, the header above has them.
++#ifndef USE_WIN10_ICU
++#include <unicode/ucal.h>
++#include <unicode/ucurr.h>
++#include <unicode/udatpg.h>
++#include <unicode/uenum.h>
++#include <unicode/ufieldpositer.h>
++#include <unicode/unum.h>
++#include <unicode/unumberformatter.h>
++#include <unicode/unumsys.h>
++#endif
++
++#endif // HERMES_PLATFORMINTL_IMPLICU_INTLICU_H
 diff --git a/lib/Platform/Intl/impl_icu/IntlUtils.cpp b/lib/Platform/Intl/impl_icu/IntlUtils.cpp
 index 889f0bd3..dbde4ebc 100644
 --- a/lib/Platform/Intl/impl_icu/IntlUtils.cpp
@@ -1248,19 +1311,23 @@ index 9a40f4f1..34bd9084 100644
  } // namespace platform_intl
  } // namespace hermes
 diff --git a/lib/Platform/Intl/impl_icu/LocaleResolver.cpp b/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
-index 844a3148..212ee8d3 100644
+index 844a3148..bccc4416 100644
 --- a/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
 +++ b/lib/Platform/Intl/impl_icu/LocaleResolver.cpp
-@@ -14,6 +14,8 @@
- #include "OptionHelpers.h"
- #include "hermes/Platform/Unicode/icu.h"
+@@ -8,11 +8,11 @@
+ #include "LocaleResolver.h"
  
-+#include <unicode/unumsys.h>
-+
+ #include "Constants.h"
++#include "IntlICU.h"
+ #include "IntlUtils.h"
+ #include "LocaleBCP47Object.h"
+ #include "LocaleConverter.h"
+ #include "OptionHelpers.h"
+-#include "hermes/Platform/Unicode/icu.h"
+ 
  #include <unordered_set>
  
- namespace hermes {
-@@ -161,6 +163,13 @@ LocaleBCP47Object lookupMatcher(
+@@ -161,6 +161,13 @@ LocaleBCP47Object lookupMatcher(
   */
  std::string bestFitBestAvailableLocale(
      const LocaleBCP47Object &localeBCP47Object) {
@@ -1274,7 +1341,7 @@ index 844a3148..212ee8d3 100644
    UErrorCode status = U_ZERO_ERROR;
    char result[ULOC_FULLNAME_CAPACITY + 1]; // +1 for null terminator
    UAcceptResult outResult = ULOC_ACCEPT_VALID;
-@@ -254,6 +263,29 @@ std::map<std::u16string, std::u16string> getSupportedExtensions(
+@@ -254,6 +261,29 @@ std::map<std::u16string, std::u16string> getSupportedExtensions(
  
  } // namespace
  
@@ -1328,10 +1395,10 @@ index 939f2b8b..c907db9d 100644
  } // namespace hermes
 diff --git a/lib/Platform/Intl/impl_icu/NumberFormat.cpp b/lib/Platform/Intl/impl_icu/NumberFormat.cpp
 new file mode 100644
-index 00000000..c9190883
+index 00000000..76288242
 --- /dev/null
 +++ b/lib/Platform/Intl/impl_icu/NumberFormat.cpp
-@@ -0,0 +1,646 @@
+@@ -0,0 +1,642 @@
 +/*
 + * Copyright (c) Meta Platforms, Inc. and affiliates.
 + *
@@ -1349,10 +1416,6 @@ index 00000000..c9190883
 +#include "OptionHelpers.h"
 +#include "hermes/Platform/Intl/BCP47Parser.h"
 +#include "hermes/Platform/Intl/PlatformIntlShared.h"
-+
-+#include <unicode/ucurr.h>
-+#include <unicode/ufieldpositer.h>
-+#include <unicode/unum.h>
 +
 +#include <algorithm>
 +#include <cmath>
@@ -1980,10 +2043,10 @@ index 00000000..c9190883
 +} // namespace hermes
 diff --git a/lib/Platform/Intl/impl_icu/NumberFormat.h b/lib/Platform/Intl/impl_icu/NumberFormat.h
 new file mode 100644
-index 00000000..a457b735
+index 00000000..b8012347
 --- /dev/null
 +++ b/lib/Platform/Intl/impl_icu/NumberFormat.h
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,136 @@
 +/*
 + * Copyright (c) Meta Platforms, Inc. and affiliates.
 + *
@@ -1994,11 +2057,9 @@ index 00000000..a457b735
 +#ifndef HERMES_PLATFORMINTL_IMPLICU_NUMBERFORMAT_H
 +#define HERMES_PLATFORMINTL_IMPLICU_NUMBERFORMAT_H
 +
++#include "IntlICU.h"
 +#include "LocaleBCP47Object.h"
 +#include "hermes/Platform/Intl/PlatformIntl.h"
-+#include "hermes/Platform/Unicode/icu.h"
-+
-+#include <unicode/unumberformatter.h>
 +
 +#include <optional>
 +#include <string>

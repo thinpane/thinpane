@@ -124,8 +124,6 @@ fn passes_unicode_through() {
     assert_eq!(next_log(&events), "ciào 👋 \u{fffd}");
 }
 
-// Windows doesn't have `Intl` yet.
-#[cfg(not(windows))]
 #[test]
 fn formats_for_languages() {
     let (_runtime, events) = run(r"
@@ -163,7 +161,9 @@ fn formats_for_languages() {
         "aäz",
         "azä",
     ] {
-        assert_eq!(next_log(&events), expected);
+        // Older versions of ICU, like the one in Windows, have a comma there.
+        let text = next_log(&events).replace("Tue, ", "Tue ");
+        assert_eq!(text, expected);
     }
 }
 

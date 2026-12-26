@@ -4,7 +4,7 @@ Fixes to upstream code, carried here until they land.
 
 | Patch | Fix | Upstream |
 |---|---|---|
-| `hermes` | Except on Android, macOS and iOS, `Intl.NumberFormat`, `Intl.DateTimeFormat`'s `formatToParts`, `toLocaleUpperCase` and `toLocaleLowerCase` are only placeholders, `Intl.DateTimeFormat` ignores some options, like `hour12` with `timeStyle`, and naming a language takes a slow search each time | Not proposed yet |
+| `hermes` | Except on Android, macOS and iOS, `Intl.NumberFormat`, `Intl.DateTimeFormat`'s `formatToParts`, `toLocaleUpperCase` and `toLocaleLowerCase` are only placeholders, `Intl.DateTimeFormat` ignores some options, like `hour12` with `timeStyle`, naming a language takes a slow search each time, and on Windows `Intl` doesn't compile, as the copies of ICU's headers there are incomplete | Not proposed yet |
 | `react-native@0.89.1` | Two headers use fixed-width integers without including `<cstdint>`, which fails with GCC 16's standard library | Not proposed yet |
 | `react-native@0.89.1` | JavaScript's garbage collector doesn't know how much memory native views take, so it lets too many old ones pile up | [Merged, #59702](https://github.com/react/react-native/pull/59702) |
 | `react-native@0.89.1` | Views inside text are a physical pixel too wide and too tall, which blurs images | Not proposed yet |
