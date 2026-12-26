@@ -1,14 +1,16 @@
 import {useEffect, useRef, useState} from 'react';
-import {AppRegistry, Image, View} from 'react-native';
+import {AppRegistry, Image, TurboModuleRegistry, View} from 'react-native';
 
 import {Expect, LARGE, MeasuredImage, WatchedImage} from './images';
 import {styles} from './styles';
 
-// Fills the window with the color that the server at `global.server` answers with.
+const SERVER = TurboModuleRegistry.getEnforcing('Server').address();
+
+// Fills the window with the color that the server at `SERVER` answers with.
 function Fetching() {
   const [backgroundColor, setColor] = useState('#ffffff');
   useEffect(() => {
-    fetch(global.server)
+    fetch(SERVER)
       .then(response => response.json())
       .then(({color}) => setColor(color));
   }, []);
@@ -16,13 +18,13 @@ function Fetching() {
 }
 
 function WebImage() {
-  return <Image source={{uri: `${global.server}/image`}} style={{flex: 1}} />;
+  return <Image source={{uri: `${SERVER}/image`}} style={{flex: 1}} />;
 }
 
 // Downloads images before it shows them.
 function CachedImages() {
   const [isReady, setIsReady] = useState(false);
-  const uri = path => global.server + path;
+  const uri = path => SERVER + path;
   const loaded = ['onLoadStart', 'onLoad 64x48', 'onLoadEnd'];
   const image = (events, path, cache, after) => (
     <Expect events={events}>
@@ -61,7 +63,7 @@ function ManyWebImages() {
       {[...Array(10).keys()].map(index => (
         <Image
           key={index}
-          source={{uri: `${global.server}/${index}`}}
+          source={{uri: `${SERVER}/${index}`}}
           style={{height: 100, marginTop: 10, flexShrink: 0}}
         />
       ))}
@@ -72,7 +74,7 @@ function ManyWebImages() {
 function PrefetchedImages({report, query, onDone}) {
   const latest = useRef(report);
   useEffect(() => {
-    const prefetch = path => Image.prefetch(global.server + path).catch(() => 'failed');
+    const prefetch = path => Image.prefetch(SERVER + path).catch(() => 'failed');
     Promise.all(['/kept', '/old', '/private', '/missing'].map(prefetch))
       .then(results => latest.current(results.join()))
       .then(() => query(['/kept', '/old', '/private'], latest.current))
@@ -84,15 +86,15 @@ function PrefetchedImages({report, query, onDone}) {
 function WebImages() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   useEffect(() => {
-    fetch(`${global.server}/login`).then(() => setIsLoggedIn(true));
+    fetch(`${SERVER}/login`).then(() => setIsLoggedIn(true));
   }, []);
   const loaded = ['onLoadStart', 'onLoad 64x48', 'onLoadEnd'];
   const failed = reason => ['onLoadStart', `onError ${reason}`, 'onLoadEnd'];
   // To the app it's another server.
-  const slow = `${global.server.replace('127.0.0.1', 'localhost')}/never`;
+  const slow = `${SERVER.replace('127.0.0.1', 'localhost')}/never`;
   const web = (events, path, headers) => (
     <Expect events={events}>
-      {report => <WatchedImage report={report} source={{uri: global.server + path, headers}} />}
+      {report => <WatchedImage report={report} source={{uri: SERVER + path, headers}} />}
     </Expect>
   );
   return (
@@ -115,15 +117,15 @@ function WebImages() {
         </Expect>
       )}
       <Expect events={['64x48']}>
-        {report => <MeasuredImage report={report} uri={`${global.server}/picture`} />}
+        {report => <MeasuredImage report={report} uri={`${SERVER}/picture`} />}
       </Expect>
       <Expect events={['64x48']}>
         {report => (
-          <MeasuredImage report={report} uri={`${global.server}/token`} headers={NEW_TOKEN} />
+          <MeasuredImage report={report} uri={`${SERVER}/token`} headers={NEW_TOKEN} />
         )}
       </Expect>
       <Expect events={['missing']}>
-        {report => <MeasuredImage report={report} uri={`${global.server}/missing`} />}
+        {report => <MeasuredImage report={report} uri={`${SERVER}/missing`} />}
       </Expect>
       <Expect events={['0.5 of 1000', '1 of 1000']}>
         {report => <ProgressingImage report={report} />}
@@ -133,7 +135,7 @@ function WebImages() {
       </Expect>
       <Image
         source={{uri: `${slow}/last`}}
-        defaultSource={{uri: `${global.server}/picture`}}
+        defaultSource={{uri: `${SERVER}/picture`}}
         style={styles.square}
       />
     </View>
@@ -145,7 +147,7 @@ function BlobImage({report}) {
   const [blob, setBlob] = useState(null);
   const [isLoaded, setIsLoaded] = useState(false);
   useEffect(() => {
-    fetch(`${global.server}/picture`)
+    fetch(`${SERVER}/picture`)
       .then(response => response.blob())
       .then(setBlob);
   }, []);
@@ -170,7 +172,7 @@ const NEW_TOKEN = {Authorization: 'new'};
 function ProgressingImage({report}) {
   const onProgress = ({nativeEvent: {progress, loaded, total}}) =>
     report(loaded === progress * total ? `${progress} of ${total}` : 'wrong');
-  const source = {uri: `${global.server}/halves`};
+  const source = {uri: `${SERVER}/halves`};
   return <Image source={source} onProgress={onProgress} style={styles.tiny} />;
 }
 
@@ -183,7 +185,7 @@ function RenewedImage({report}) {
       setToken('new');
     }
   };
-  const source = {uri: `${global.server}/token`, headers: {Authorization: token}};
+  const source = {uri: `${SERVER}/token`, headers: {Authorization: token}};
   return <WatchedImage report={watch} source={source} />;
 }
 

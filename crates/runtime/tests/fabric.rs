@@ -41,7 +41,7 @@ const PREFERENCES: Preferences = Preferences {
 
 /// The app, bundled by Metro.
 static BUNDLE: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("app.js");
+    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("app.bundle");
     test_bundle::bundle("crates/runtime/tests/app/index.js", &bundle);
     fs::read(bundle).unwrap()
 });
@@ -690,11 +690,22 @@ fn has_text_as_large_as_the_user_wants() {
     // It can change while the app runs.
     app.log_until("text is 2 times larger");
     app.runtime.resize(window(1.0));
-    app.update_until(|tree| heights(tree) == [20.0; 5]);
+    // JavaScript can say so before or after it's drawn.
+    let mut logged = false;
+    while !logged || heights(&app.tree) != [20.0; 5] {
+        match app.next() {
+            Event::TransactionReady => {
+                for operation in app.runtime.take_transaction() {
+                    app.tree.apply(&operation);
+                }
+            }
+            Event::Log(message) => logged |= message == "text is 1 times larger",
+            Event::Error(error) => panic!("{error:?}"),
+        }
+    }
     let field = input(&app.tree);
     assert_eq!(field.style.font_size, 10.0);
     assert_eq!(field.runs[0].font_size, 10.0);
-    app.log_until("text is 1 times larger");
 }
 
 #[test]
@@ -1508,6 +1519,35 @@ fn starts_in_dark_mode() {
     let log = app.log_until("initial link: null");
     assert!(log.contains(&"looks dark".to_owned()), "{log:?}");
     assert!(!log.contains(&"looks light".to_owned()), "{log:?}");
+}
+
+#[test]
+fn rejects_apps_compiled_for_another_hermes() {
+    let mut script = BUNDLE.clone();
+    // The version follows the eight bytes all compiled files start with.
+    script[8] += 1;
+    let (sender, events) = channel();
+    let runtime = Runtime::new(
+        Recorder(sender),
+        Arc::default(),
+        &[],
+        WINDOW,
+        PREFERENCES,
+        Vec::new(),
+        None,
+    );
+    runtime.load_script(&script, "file:///app/index.js");
+    runtime.start_app("App");
+    let error = loop {
+        if let Event::Error(error) = events.recv_timeout(Duration::from_secs(10)).unwrap() {
+            break error;
+        }
+    };
+    assert!(error.is_fatal);
+    assert!(
+        error.message.contains("Wrong bytecode version"),
+        "{error:?}"
+    );
 }
 
 #[test]

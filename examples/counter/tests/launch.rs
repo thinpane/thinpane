@@ -25,7 +25,7 @@ fn buttons(picture: &Picture) -> Vec<(u32, u32)> {
 #[test]
 fn counts_clicks() {
     let outputs = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let bundle = outputs.join("counter.js");
+    let bundle = outputs.join("counter.bundle");
     test_bundle::bundle("examples/counter/index.js", &bundle);
     let mut counter = Command::new(env!("CARGO_BIN_EXE_counter"));
     counter.arg(bundle);

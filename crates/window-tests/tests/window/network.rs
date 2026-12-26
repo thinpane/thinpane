@@ -38,17 +38,10 @@ fn serve(answer: impl Fn(&str, TcpStream) + Clone + Send + 'static) -> String {
     format!("http://{address}")
 }
 
-/// Opens an app that finds the server's address in `global.server`.
+/// Opens an app that uses the server.
 fn open(name: &str, width: i32, height: i32, server: &str) -> App {
-    let bundle = output(&format!("{name}.js"));
-    let script = fs::read_to_string(&*BUNDLE).unwrap();
-    fs::write(
-        &bundle,
-        format!("globalThis.server = '{server}';\n{script}"),
-    )
-    .unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-    command.arg(&bundle).arg(name);
+    command.arg(&*BUNDLE).arg(name).env("SERVER", server);
     // Its images stay out of the user's folder.
     command.env("XDG_CACHE_HOME", output(&format!("{name}-cache")));
     App::launch(command, width, height, 1.0)

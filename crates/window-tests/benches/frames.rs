@@ -22,7 +22,7 @@ mod linux {
     use test_compositor::{App, Picture};
 
     pub fn main() {
-        let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames.js");
+        let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames.bundle");
         test_bundle::bundle("crates/window-tests/benches/app/index.js", &bundle);
         save_photo(&bundle.with_file_name("photo.jpg"));
         let open = |app: &str, (width, height)| {

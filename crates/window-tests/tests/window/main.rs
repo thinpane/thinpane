@@ -34,7 +34,7 @@ use test_compositor::{App, Picture};
 const TOLERANCE: u8 = 16;
 
 static BUNDLE: LazyLock<PathBuf> = LazyLock::new(|| {
-    let bundle = output("window-tests.js");
+    let bundle = output("window-tests.bundle");
     test_bundle::bundle("crates/window-tests/app/index.js", &bundle);
     bundle
 });

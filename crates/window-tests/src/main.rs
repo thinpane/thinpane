@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
-        modules: &[greetings],
+        modules: &[greetings, server],
     })
 }
 
@@ -31,4 +31,9 @@ fn greetings() -> Module {
     Module::new("Greetings")
         .function("hello", |name: String| Ok(format!("Hello, {name}")))
         .task("goodbye", |name: String| Ok(format!("Goodbye, {name}")))
+}
+
+/// Tells apps where the server of a test is.
+fn server() -> Module {
+    Module::new("Server").function("address", || Ok(env::var("SERVER").ok()))
 }

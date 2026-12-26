@@ -24,7 +24,7 @@ const LONG: Duration = Duration::from_secs(20);
 
 /// Any app sets up `XMLHttpRequest`.
 static BUNDLE: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("networking.js");
+    let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("networking.bundle");
     test_bundle::bundle("crates/runtime/tests/app/index.js", &bundle);
     fs::read(bundle).unwrap()
 });
@@ -953,9 +953,9 @@ fn frees_blobs_nobody_has() {
         &serve_files(),
         &format!(
             "{READ}
-            const kept = {{}};
+            globalThis.kept = {{}};
             // Copies that don't keep the data.
-            const copies = [];
+            globalThis.copies = [];
             function copy({{data: {{blobId, offset, size}}}}) {{
                 copies.push({{data: {{blobId, offset, size}}}});
             }}
@@ -966,14 +966,19 @@ fn frees_blobs_nobody_has() {
                 copy(await (await fetch(`${{server}}/text`)).blob());
                 copy(new Blob(['made']));
             }}
-            load().then(() => setTimeout(() => {{
-                gc();
-                copies.forEach(blob => read(blob));
-            }}, 50));"
+            load().then(() => console.log('loaded'));"
         ),
     );
+    assert_eq!(app.next(), "loaded");
+    // Nothing says how many collections it takes.
+    for index in [1, 2] {
+        let is_freed = (0..100).any(|_| {
+            app.then(&format!("gc(); read(copies[{index}]);"));
+            app.next() == "error: The blob is closed or invalid."
+        });
+        assert!(is_freed);
+    }
     // A slice keeps all of the data.
+    app.then("read(copies[0]);");
     assert_eq!(app.next(), "ciào 👋");
-    assert_eq!(app.next(), "error: The blob is closed or invalid.");
-    assert_eq!(app.next(), "error: The blob is closed or invalid.");
 }

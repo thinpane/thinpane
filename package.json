@@ -1,8 +1,8 @@
 {
   "private": true,
   "scripts": {
-    "start": "node js/start.js examples/counter/index.js cargo run --bin counter target/counter/index.js",
-    "counter": "node js/bundle.js examples/counter/index.js target/counter/index.js && cargo run --bin counter target/counter/index.js"
+    "start": "node js/start.js examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
+    "counter": "node js/bundle.js examples/counter/index.js target/counter/index.bundle && cargo run --bin counter target/counter/index.bundle"
   },
   "dependencies": {
     "react": "19.3.1",
