@@ -198,12 +198,10 @@ pub fn change_runs(runs: &[String], text: &str) -> Vec<String> {
 fn to_paragraph(paragraph: &TextParagraph, min_scale: f32) -> Paragraph {
     Paragraph {
         alignment: match paragraph.alignment {
-            TextAlignment::End => Alignment::End,
-            TextAlignment::Left => Alignment::Left,
             TextAlignment::Center => Alignment::Center,
             TextAlignment::Right => Alignment::Right,
             TextAlignment::Justified => Alignment::Justify,
-            _ => Alignment::Start,
+            _ => Alignment::Left,
         },
         vertical_alignment: match paragraph.vertical_alignment {
             TextAlignmentVertical::Center => VerticalAlignment::Center,

@@ -121,7 +121,7 @@ function TextLayouts() {
         <Text onPress={() => console.log('pressed')}>one</Text>
         <View style={{width: 10, height: 10, backgroundColor: '#ff0000'}} />
       </Text>
-      <Text style={{width: 100, writingDirection: 'rtl'}}>one</Text>
+      <Text style={{width: 100, direction: 'rtl'}}>one</Text>
     </>
   );
 }

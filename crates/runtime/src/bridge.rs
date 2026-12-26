@@ -857,8 +857,6 @@ pub mod ffi {
 
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum TextAlignment {
-        Start,
-        End,
         Left,
         Center,
         Right,

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {AppRegistry, I18nManager, Pressable, StyleSheet, Switch, Text, View} from 'react-native';
+import {AppRegistry, I18nManager, Pressable, StyleSheet, Switch, Text, TextInput, View} from 'react-native';
 
 // Things that have a left and a right side.
 function Sides() {
@@ -17,6 +17,33 @@ function Sides() {
         <Switch value />
       </View>
       <View style={styles.corner} />
+    </View>
+  );
+}
+
+// Texts and inputs in both directions, first in the app's and then in the other one.
+function AlignedTexts() {
+  const texts = ['Hello', 'مرحبا', 'שלום\nHello'];
+  const alignments = [undefined, 'left', 'right', 'center'];
+  return (
+    <View style={styles.texts}>
+      {[undefined, I18nManager.isRTL ? 'ltr' : 'rtl'].map((direction, index) => (
+        <View key={index} style={{flex: 1, direction, gap: 5}}>
+          {texts.map(text => (
+            <Text key={text} style={styles.text}>
+              {text}
+            </Text>
+          ))}
+          {alignments.map(textAlign => (
+            <Text key={textAlign} style={[styles.text, {textAlign}]}>
+              {textAlign ?? 'none'}
+            </Text>
+          ))}
+          <TextInput defaultValue="Hello" style={styles.text} />
+          <TextInput defaultValue="שלום" style={styles.text} />
+          <TextInput placeholder="Name" multiline style={styles.text} />
+        </View>
+      ))}
     </View>
   );
 }
@@ -73,8 +100,11 @@ const styles = StyleSheet.create({
     height: 15,
     backgroundColor: '#ffaa00',
   },
+  texts: {flex: 1, flexDirection: 'row', gap: 10, padding: 5, backgroundColor: '#ffffff'},
+  text: {backgroundColor: '#dddddd', padding: 0},
   mark: {position: 'absolute', width: 20, height: 20, backgroundColor: '#ff0000'},
 });
 
 AppRegistry.registerComponent('Sides', () => Sides);
+AppRegistry.registerComponent('AlignedTexts', () => AlignedTexts);
 AppRegistry.registerComponent('Directions', () => Directions);

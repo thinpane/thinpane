@@ -30,7 +30,7 @@ react::PreparedTextCacheKey makeKey(
     constraints.minimumSize.height = 0;
     constraints.maximumSize.height = std::numeric_limits<float>::infinity();
   }
-  // The direction comes from the text.
+  // The text has it too.
   constraints.layoutDirection = react::LayoutDirection::Undefined;
   return {
       .attributedString = text,
@@ -53,20 +53,20 @@ react::PreparedTextCacheKey makeKey(
       text, paragraph, react::LayoutConstraints{.minimumSize = rounded, .maximumSize = rounded}, scale);
 }
 
-TextAlignment toAlignment(const react::AttributedString& text) {
-  switch (text.getFragments().front().textAttributes.alignment.value_or(
-      react::TextAlignment::Natural)) {
+// It follows the layout and not the text's language, like on iOS and Android. There, left
+// and right are also mirrored in any layout from right to left.
+TextAlignment toAlignment(const react::TextAttributes& attributes) {
+  const auto isMirrored = attributes.layoutDirection == react::LayoutDirection::RightToLeft;
+  switch (attributes.alignment.value_or(react::TextAlignment::Natural)) {
     case react::TextAlignment::Natural:
     case react::TextAlignment::Start:
-      return TextAlignment::Start;
-    case react::TextAlignment::End:
-      return TextAlignment::End;
     case react::TextAlignment::Left:
-      return TextAlignment::Left;
+      return isMirrored ? TextAlignment::Right : TextAlignment::Left;
+    case react::TextAlignment::End:
+    case react::TextAlignment::Right:
+      return isMirrored ? TextAlignment::Left : TextAlignment::Right;
     case react::TextAlignment::Center:
       return TextAlignment::Center;
-    case react::TextAlignment::Right:
-      return TextAlignment::Right;
     case react::TextAlignment::Justified:
       return TextAlignment::Justified;
   }
@@ -236,13 +236,13 @@ TextRun toTextRun(const react::AttributedString::Fragment& fragment) {
 TextParagraph toTextParagraph(
     const react::AttributedString& text, const react::ParagraphAttributes& paragraph) {
   // A paragraph has a single style for these.
-  auto direction = text.isEmpty()
-      ? std::nullopt
-      : text.getFragments().front().textAttributes.baseWritingDirection;
+  const auto& attributes =
+      text.isEmpty() ? text.getBaseTextAttributes() : text.getFragments().front().textAttributes;
+  auto direction = attributes.baseWritingDirection;
   auto hasMinimumSize = !std::isnan(paragraph.minimumFontSize);
   auto hasMinimumScale = !hasMinimumSize && !std::isnan(paragraph.minimumFontScale);
   return {
-      .alignment = text.isEmpty() ? TextAlignment::Start : toAlignment(text),
+      .alignment = toAlignment(attributes),
       .max_lines = static_cast<size_t>(std::max(paragraph.maximumNumberOfLines, 0)),
       .ellipsize_mode = toEllipsizeMode(paragraph.ellipsizeMode),
       .vertical_alignment = toVerticalAlignment(

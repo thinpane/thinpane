@@ -125,7 +125,8 @@ void TextInputComponentDescriptor::adopt(react::ShadowNode& node) const {
 TextInput toTextInput(const react::ShadowView& view) {
   const auto& props = textInputProps(view);
   const auto& state = static_cast<const State&>(*view.state).getData();
-  const auto attributes = props.getEffectiveTextAttributes(view.layoutMetrics.fontSizeMultiplier);
+  auto attributes = props.getEffectiveTextAttributes(view.layoutMetrics.fontSizeMultiplier);
+  attributes.layoutDirection = view.layoutMetrics.layoutDirection;
   const auto style = inStyle(attributes, " ");
   auto paragraph = toTextParagraph(style, props.paragraphAttributes);
   if (!props.multiline && !props.paragraphAttributes.textAlignVertical) {

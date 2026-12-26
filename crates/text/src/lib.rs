@@ -498,13 +498,16 @@ impl TextContext {
             .max(bounds.min_width);
         // Lines are aligned within the width they were broken at. Breaking them
         // again at the final width gives the same lines.
-        let is_start = paragraph.alignment == Alignment::Start;
         let mut height = 0.0;
         for Block {
             layout, breaks, y, ..
         } in &mut blocks
         {
-            let is_moved = !is_start || layout.is_rtl();
+            let is_moved = match paragraph.alignment {
+                Alignment::Left => false,
+                Alignment::Start => layout.is_rtl(),
+                _ => true,
+            };
             if is_moved && (width != bounds.max_width || matches!(breaks, Breaks::Never)) {
                 break_lines(layout, *breaks, width);
             }
