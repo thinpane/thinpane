@@ -1,6 +1,7 @@
 //! Rust functions that apps can call from JavaScript.
 
 mod deserialize;
+mod emitter;
 mod serialize;
 mod value;
 
@@ -13,12 +14,14 @@ use std::{
 
 use serde::{Serialize, de::DeserializeOwned};
 
+pub use bytes::Bytes;
+pub use emitter::{Emitter, Event};
 pub use value::Value;
 
 /// Why a function failed. Most errors turn into it with `?`, and so do texts.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
-/// Functions that JavaScript finds under a name, with
+/// Functions and events that JavaScript finds under a name, with
 /// `TurboModuleRegistry.getEnforcing('Name')`:
 ///
 /// ```
@@ -35,9 +38,16 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// They can take up to six arguments of any type that `serde` can deserialize, and return
 /// any it can serialize. Arguments that JavaScript leaves out are like `null`, which is
 /// `None` in Rust. When one fails, JavaScript gets an `Error` with its message.
+///
+/// Binary data is an `ArrayBuffer` in JavaScript and [`Bytes`] in Rust, while a `Vec<u8>`
+/// is an array of numbers. Typed arrays, like `Uint8Array`, can be arguments too.
+///
+/// What the functions own is dropped when the app ends or reloads, once no task needs it.
+/// A reloaded app gets a new module only after that, unless a task still runs.
 pub struct Module {
     name: &'static str,
     functions: BTreeMap<&'static str, Function>,
+    events: BTreeMap<&'static str, Arc<Event>>,
 }
 
 impl Module {
@@ -46,6 +56,7 @@ impl Module {
         Self {
             name,
             functions: BTreeMap::new(),
+            events: BTreeMap::new(),
         }
     }
 
@@ -64,24 +75,36 @@ impl Module {
         self.add(name, function, true)
     }
 
+    /// Adds an event, which JavaScript listens to by calling this name with a function.
+    /// It's usually like `onChange`.
+    pub fn event<T>(mut self, name: &'static str, emitter: &Emitter<T>) -> Self {
+        self.assert_free(name);
+        self.events.insert(name, emitter.event());
+        self
+    }
+
     fn add<Arguments>(
         mut self,
         name: &'static str,
         function: impl Callable<Arguments>,
         is_task: bool,
     ) -> Self {
+        self.assert_free(name);
         let function = Function {
             name: format!("{}.{name}", self.name),
             run: Arc::new(move |arguments| function.call(arguments)),
             is_task,
         };
-        let old = self.functions.insert(name, function);
+        self.functions.insert(name, function);
+        self
+    }
+
+    fn assert_free(&self, name: &str) {
         assert!(
-            old.is_none(),
-            "there are two functions {}.{name}",
+            !self.functions.contains_key(name) && !self.events.contains_key(name),
+            "{} has two of {name}",
             self.name
         );
-        self
     }
 
     pub fn name(&self) -> &'static str {
@@ -91,6 +114,11 @@ impl Module {
     /// By name.
     pub fn functions(&self) -> &BTreeMap<&'static str, Function> {
         &self.functions
+    }
+
+    /// By name.
+    pub fn events(&self) -> &BTreeMap<&'static str, Arc<Event>> {
+        &self.events
     }
 }
 

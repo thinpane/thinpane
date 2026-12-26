@@ -40,7 +40,7 @@ use std::{
 use text::FontFile;
 use url::Url;
 
-pub use modules::{Error as ModuleError, Module};
+pub use modules::{Bytes, Emitter, Error as ModuleError, Module};
 
 /// An app from a bundle made by Metro.
 pub struct App<'a> {

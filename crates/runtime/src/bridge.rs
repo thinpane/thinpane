@@ -3,7 +3,7 @@
 #![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
 
 use crate::{
-    app_modules::AppModules,
+    app_modules::{AppModules, copy_bytes},
     blobs::Blobs,
     debugger::DebuggerEvents,
     delegate::Events,
@@ -944,6 +944,7 @@ pub mod ffi {
         /// Or 1 if it's `true`.
         number: f64,
         text: String,
+        bytes: Vec<u8>,
         /// How many items or properties there are.
         length: usize,
     }
@@ -953,6 +954,7 @@ pub mod ffi {
         Boolean,
         Number,
         Text,
+        Bytes,
         Array,
         Object,
     }
@@ -968,6 +970,13 @@ pub mod ffi {
         type AppModules;
         fn has(self: &AppModules, module: &str) -> bool;
         fn functions(self: &AppModules, module: &str) -> Vec<ModuleFunction>;
+        fn events(self: &AppModules, module: &str) -> Vec<String>;
+        fn connect(
+            self: &AppModules,
+            module: &str,
+            event: &str,
+            listeners: UniquePtr<EventListeners>,
+        );
         fn call(
             self: &AppModules,
             module: &str,
@@ -981,6 +990,7 @@ pub mod ffi {
             arguments: Vec<Token>,
             promise: UniquePtr<ValuePromise>,
         );
+        fn copy_bytes(bytes: &[u8]) -> Vec<u8>;
 
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -1193,6 +1203,9 @@ pub mod ffi {
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);
+
+        type EventListeners;
+        fn send(self: &EventListeners, value: Vec<Token>);
 
         type ValuePromise;
         fn resolve(self: Pin<&mut ValuePromise>, value: Vec<Token>);

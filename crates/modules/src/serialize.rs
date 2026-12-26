@@ -93,7 +93,7 @@ impl ser::Serializer for Serializer {
     }
 
     fn serialize_bytes(self, value: &[u8]) -> Result<Value, Error> {
-        value.serialize(self)
+        Ok(Value::Bytes(value.to_owned()))
     }
 
     fn serialize_none(self) -> Result<Value, Error> {

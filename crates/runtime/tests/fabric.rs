@@ -6,14 +6,14 @@ use std::{
     path::Path,
     sync::{
         Arc, LazyLock,
-        mpsc::{Receiver, Sender, channel},
+        mpsc::{Receiver, Sender, TryRecvError, channel},
     },
     thread,
     time::Duration,
 };
 
 use anyrender::{Paint, Scene, recording::RenderCommand};
-use modules::Module;
+use modules::{Bytes, Emitter, Module};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
@@ -249,7 +249,18 @@ struct Person {
 
 /// One an app could have.
 fn test_module() -> Module {
+    let numbers = Emitter::new();
     Module::new("Test")
+        .event("onNumber", &numbers)
+        .task("count", move |to: u32| {
+            for number in 1..=to {
+                numbers.emit(number)?;
+            }
+            Ok(())
+        })
+        .function("reverse", |data: Bytes| {
+            Ok(data.iter().rev().copied().collect::<Bytes>())
+        })
         .function("birthday", |mut person: Person| {
             person.age = person.age.map(|age| age + 1);
             Ok(person)
@@ -276,6 +287,10 @@ impl App {
     }
 
     fn load_in(window: WindowMetrics) -> Self {
+        Self::load_with(window, test_module())
+    }
+
+    fn load_with(window: WindowMetrics, module: Module) -> Self {
         let (sender, events) = channel();
         let runtime = Runtime::new(
             Recorder(sender),
@@ -283,7 +298,7 @@ impl App {
             &[],
             window,
             PREFERENCES,
-            vec![test_module()],
+            vec![module],
             None,
         );
         runtime.load_script(&BUNDLE, "file:///app/index.js");
@@ -1206,7 +1221,7 @@ fn calls_the_modules_of_apps() {
     assert_eq!(
         log,
         [
-            "birthday,fail,panic,wait",
+            "birthday,count,fail,panic,reverse,wait,onNumber",
             r#"{"firstName":"Zoé 👋","age":31,"friends":[{"firstName":"","age":null,"friends":[],"notes":{}}],"notes":{"a":0.5,"b":-2}}"#,
             "Error: no 👋",
             "Error: Test.birthday can't use argument 1: missing field `firstName`",
@@ -1235,6 +1250,59 @@ fn finds_the_same_modules_again() {
             "Missing null"
         ]
     );
+}
+
+#[test]
+fn passes_binary_data() {
+    let mut log = App::start("PassesBytes").log_until("done");
+    log.retain(|message| !message.starts_with("Running"));
+    assert_eq!(
+        log,
+        [
+            "true 3,2,1",
+            "true ",
+            // Only the part that the array shows.
+            "true 0,4,0,3",
+            "1,2,3",
+            "Error: Test.reverse can't use argument 1: it's null, not byte array",
+            "done",
+        ]
+    );
+}
+
+#[test]
+fn sends_events_of_modules() {
+    App::start("ListensToModule").log_until("[[1,2,3],[1,2,3,1,2]]");
+}
+
+#[test]
+fn ends_modules() {
+    struct Owned(Sender<()>);
+
+    // It could end at any point of sending one.
+    for _ in 0..10 {
+        let numbers = Emitter::new();
+        let (sender, has_ended) = channel();
+        let owned = Owned(sender);
+        let module = Module::new("Test")
+            .event("onNumber", &numbers)
+            .function("own", move || Ok(owned.0.send(())?));
+        let mut app = App::load_with(WINDOW, module);
+        app.runtime.start_app("HearsNumber");
+        let sending = thread::spawn(move || {
+            let mut number = 0;
+            while numbers.emit(number).is_ok() {
+                number += 1;
+                thread::sleep(Duration::from_micros(50));
+            }
+        });
+        app.log_until("heard");
+        assert!(!sending.is_finished());
+        drop(app);
+        // Before another app could start.
+        assert_eq!(has_ended.try_recv(), Err(TryRecvError::Disconnected));
+        sending.join().unwrap();
+    }
 }
 
 #[test]

@@ -42,6 +42,14 @@ class ImageQueryPromise {
   virtual void resolve(rust::Vec<CachedImage> images) = 0;
 };
 
+// JavaScript's functions that want to know of an event, which can be sent often.
+class EventListeners {
+ public:
+  virtual ~EventListeners() = default;
+
+  virtual void send(rust::Vec<Token> value) const = 0;
+};
+
 class ValuePromise {
  public:
   virtual ~ValuePromise() = default;

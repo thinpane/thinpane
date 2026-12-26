@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ::text::FontFile;
 use cxx::{SharedPtr, UniquePtr};
-use modules::Module;
+use modules::{Event, Module};
 use network::Client;
 use url::Url;
 
@@ -51,6 +51,17 @@ pub struct Runtime {
     instance: UniquePtr<ffi::Instance>,
     blobs: Blobs,
     text: TextContext,
+    /// Those of the app's modules.
+    events: Vec<Arc<Event>>,
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        // Other threads can send them for as long as they like.
+        for event in &self.events {
+            event.end();
+        }
+    }
 }
 
 impl Runtime {
@@ -67,6 +78,8 @@ impl Runtime {
     ) -> Self {
         let blobs = Blobs::default();
         let text = TextContext::new(fonts);
+        let modules = AppModules::new(modules);
+        let events = modules.all_events();
         let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
             Box::new(Requests::new(client.clone())),
@@ -75,13 +88,14 @@ impl Runtime {
             Box::new(text.clone()),
             &metrics,
             &preferences,
-            Box::new(AppModules::new(modules)),
+            Box::new(modules),
             debugger.map_or_else(SharedPtr::null, |debugger| debugger.0.clone()),
         );
         Self {
             instance,
             blobs,
             text,
+            events,
         }
     }
 

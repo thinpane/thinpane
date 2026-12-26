@@ -1,11 +1,11 @@
 //! The modules an app has of its own.
 
-use std::{collections::BTreeMap, vec};
+use std::{collections::BTreeMap, sync::Arc, vec};
 
 use cxx::UniquePtr;
-use modules::{Module, Value};
+use modules::{Event, Module, Value};
 
-use crate::ffi::{ModuleFunction, Token, TokenKind, ValuePromise};
+use crate::ffi::{EventListeners, ModuleFunction, Token, TokenKind, ValuePromise};
 
 /// By name.
 pub struct AppModules(BTreeMap<&'static str, Module>);
@@ -21,6 +21,12 @@ impl AppModules {
         Self(by_name)
     }
 
+    /// Of all modules.
+    pub fn all_events(&self) -> Vec<Arc<Event>> {
+        let events = self.0.values().flat_map(|module| module.events().values());
+        events.cloned().collect()
+    }
+
     pub fn has(&self, module: &str) -> bool {
         self.0.contains_key(module)
     }
@@ -34,6 +40,17 @@ impl AppModules {
                 is_task: function.is_task(),
             })
             .collect()
+    }
+
+    /// The names of a module's.
+    pub fn events(&self, module: &str) -> Vec<String> {
+        let names = self.0[module].events().keys();
+        names.map(|name| (*name).to_owned()).collect()
+    }
+
+    pub fn connect(&self, module: &str, event: &str, listeners: UniquePtr<EventListeners>) {
+        let listeners = SendListeners(listeners);
+        self.0[module].events()[event].connect(Box::new(move |value| listeners.send(value)));
     }
 
     pub fn call(
@@ -62,6 +79,17 @@ impl AppModules {
     }
 }
 
+struct SendListeners(UniquePtr<EventListeners>);
+
+// SAFETY: it passes the values on to JavaScript's thread.
+unsafe impl Send for SendListeners {}
+
+impl SendListeners {
+    fn send(&self, value: Value) {
+        self.0.send(to_tokens(value));
+    }
+}
+
 struct SendPromise(UniquePtr<ValuePromise>);
 
 // SAFETY: it passes the value on to JavaScript's thread.
@@ -74,6 +102,11 @@ impl SendPromise {
             Err(reason) => self.0.pin_mut().reject(&reason),
         }
     }
+}
+
+/// For C++, which could only add one at a time.
+pub fn copy_bytes(bytes: &[u8]) -> Vec<u8> {
+    bytes.to_owned()
 }
 
 /// The values that follow each other.
@@ -95,6 +128,7 @@ fn to_value(token: Token, rest: &mut vec::IntoIter<Token>) -> Value {
         TokenKind::Boolean => Value::Boolean(token.number != 0.0),
         TokenKind::Number => Value::Number(token.number),
         TokenKind::Text => Value::Text(token.text),
+        TokenKind::Bytes => Value::Bytes(token.bytes),
         TokenKind::Array => {
             let items = (0..token.length).map(|_| to_value(next(rest), rest));
             Value::Array(items.collect())
@@ -121,6 +155,7 @@ fn add(value: Value, tokens: &mut Vec<Token>) {
         kind,
         number: 0.0,
         text: String::new(),
+        bytes: Vec::new(),
         length: 0,
     };
     let text = |text| Token {
@@ -138,6 +173,10 @@ fn add(value: Value, tokens: &mut Vec<Token>) {
             ..token(TokenKind::Number)
         }),
         Value::Text(value) => tokens.push(text(value)),
+        Value::Bytes(bytes) => tokens.push(Token {
+            bytes,
+            ..token(TokenKind::Bytes)
+        }),
         Value::Array(values) => {
             tokens.push(Token {
                 length: values.len(),

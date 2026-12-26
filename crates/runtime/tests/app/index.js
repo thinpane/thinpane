@@ -573,6 +573,65 @@ function CallsModule() {
   return null;
 }
 
+function PassesBytes() {
+  useEffect(() => {
+    const Test = ReactNative.TurboModuleRegistry.getEnforcing('Test');
+    const reverse = data => {
+      try {
+        const reversed = Test.reverse(data);
+        console.log(`${reversed instanceof ArrayBuffer} ${new Uint8Array(reversed).join()}`);
+      } catch (error) {
+        console.log(String(error));
+      }
+    };
+    const data = new Uint8Array([1, 2, 3]);
+    reverse(data.buffer);
+    reverse(new ArrayBuffer(0));
+    reverse(new Uint16Array([1, 2, 3, 4]).subarray(2));
+    console.log(data.join());
+    reverse();
+    console.log('done');
+  }, []);
+  return null;
+}
+
+function ListensToModule() {
+  useEffect(() => {
+    const Test = ReactNative.TurboModuleRegistry.getEnforcing('Test');
+    const run = async () => {
+      const heard = [[], []];
+      const [first, second] = heard.map(numbers =>
+        Test.onNumber(number => numbers.push(number)),
+      );
+      await Test.count(3);
+      first.remove();
+      await Test.count(2);
+      second.remove();
+      await Test.count(1);
+      console.log(JSON.stringify(heard));
+    };
+    run().catch(console.error);
+  }, []);
+  return null;
+}
+
+function HearsNumber() {
+  useEffect(() => {
+    let hasHeard = false;
+    ReactNative.TurboModuleRegistry.getEnforcing('Test').onNumber(() => {
+      if (!hasHeard) {
+        console.log('heard');
+      }
+      hasHeard = true;
+    });
+  }, []);
+  return null;
+}
+
+AppRegistry.registerComponent('PassesBytes', () => PassesBytes);
+AppRegistry.registerComponent('ListensToModule', () => ListensToModule);
+AppRegistry.registerComponent('HearsNumber', () => HearsNumber);
+
 function KeepsModuleBusy() {
   useEffect(() => {
     const Test = ReactNative.TurboModuleRegistry.getEnforcing('Test');

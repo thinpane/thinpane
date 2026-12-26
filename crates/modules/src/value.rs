@@ -13,6 +13,8 @@ pub enum Value {
     Boolean(bool),
     Number(f64),
     Text(String),
+    /// An `ArrayBuffer`.
+    Bytes(Vec<u8>),
     Array(Vec<Self>),
     /// In the order of its properties.
     Object(Vec<(String, Self)>),
@@ -40,6 +42,7 @@ impl serde::de::Error for Error {
         let value = match value {
             Unexpected::Unit => "null".to_owned(),
             Unexpected::Str(_) => "a string".to_owned(),
+            Unexpected::Bytes(_) => "an `ArrayBuffer`".to_owned(),
             Unexpected::Seq => "an array".to_owned(),
             Unexpected::Map => "an object".to_owned(),
             Unexpected::Signed(number) => format!("the number {number}"),

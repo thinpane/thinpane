@@ -5,6 +5,7 @@
 
 #include <jsi/jsi.h>
 #include <react/bridging/Bridging.h>
+#include <react/bridging/EventEmitter.h>
 
 #include "js_strings.h"
 #include "promises.h"
@@ -16,8 +17,8 @@ namespace host {
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
-// What a function returned. JavaScript's thread gets it from another.
-struct Returned {
+// A value for JavaScript's thread from another.
+struct Sent {
   std::shared_ptr<const rust::Vec<Token>> tokens;
 };
 
@@ -25,6 +26,12 @@ namespace {
 
 // Objects can contain themselves.
 constexpr int kMaxDepth = 100;
+
+// JavaScript can change them later.
+rust::Vec<uint8_t> copyBytes(
+    jsi::Runtime& runtime, const jsi::ArrayBuffer& buffer, size_t offset, size_t size) {
+  return copy_bytes({buffer.data(runtime) + offset, size});
+}
 
 void add(jsi::Runtime& runtime, const jsi::Value& value, rust::Vec<Token>& tokens, int depth) {
   if (depth > kMaxDepth) {
@@ -48,6 +55,19 @@ void add(jsi::Runtime& runtime, const jsi::Value& value, rust::Vec<Token>& token
     for (size_t index = 0; index < size; index++) {
       add(runtime, array.getValueAtIndex(runtime, index), tokens, depth + 1);
     }
+  } else if (object.isArrayBuffer(runtime)) {
+    const auto buffer = object.getArrayBuffer(runtime);
+    tokens.push_back(
+        {.kind = TokenKind::Bytes, .bytes = copyBytes(runtime, buffer, 0, buffer.size(runtime))});
+  } else if (object.isTypedArray(runtime)) {
+    auto array = object.getTypedArray(runtime);
+    tokens.push_back(
+        {.kind = TokenKind::Bytes,
+         .bytes = copyBytes(
+             runtime,
+             array.buffer(runtime),
+             array.byteOffset(runtime),
+             array.byteLength(runtime))});
   } else {
     const auto names = object.getPropertyNames(runtime);
     const auto size = names.size(runtime);
@@ -80,6 +100,12 @@ jsi::Value takeValue(jsi::Runtime& runtime, rust::Vec<Token>::const_iterator& ne
       return token.number;
     case TokenKind::Text:
       return toJs(runtime, token.text);
+    case TokenKind::Bytes: {
+      // Each listener of an event can change its own.
+      std::vector<uint8_t> bytes(token.bytes.begin(), token.bytes.end());
+      return jsi::ArrayBuffer(
+          runtime, react::AsyncArrayBuffer::wrap(std::move(bytes)).getMutableBuffer());
+    }
     case TokenKind::Array: {
       jsi::Array array(runtime, token.length);
       for (size_t index = 0; index < token.length; index++) {
@@ -102,8 +128,8 @@ jsi::Value takeValue(jsi::Runtime& runtime, rust::Vec<Token>::const_iterator& ne
 } // namespace host
 
 template <>
-struct facebook::react::Bridging<host::Returned> {
-  static jsi::Value toJs(jsi::Runtime& runtime, const host::Returned& returned) {
+struct facebook::react::Bridging<host::Sent> {
+  static jsi::Value toJs(jsi::Runtime& runtime, const host::Sent& returned) {
     auto next = returned.tokens->begin();
     return host::takeValue(runtime, next);
   }
@@ -112,9 +138,23 @@ struct facebook::react::Bridging<host::Returned> {
 namespace host {
 namespace {
 
+using Emitter = react::AsyncEventEmitter<Sent>;
+
+class EmitterListeners final : public EventListeners {
+ public:
+  explicit EmitterListeners(std::shared_ptr<Emitter> emitter) : emitter_(std::move(emitter)) {}
+
+  void send(rust::Vec<Token> value) const override {
+    emitter_->emit(Sent{std::make_shared<const rust::Vec<Token>>(std::move(value))});
+  }
+
+ private:
+  std::shared_ptr<Emitter> emitter_;
+};
+
 class ValueSettler final : public ValuePromise {
  public:
-  explicit ValueSettler(Settler<Returned> settler) : settler_(std::move(settler)) {}
+  explicit ValueSettler(Settler<Sent> settler) : settler_(std::move(settler)) {}
 
   void resolve(rust::Vec<Token> value) override {
     settler_.resolve({std::make_shared<const rust::Vec<Token>>(std::move(value))});
@@ -125,7 +165,7 @@ class ValueSettler final : public ValuePromise {
   }
 
  private:
-  Settler<Returned> settler_;
+  Settler<Sent> settler_;
 };
 
 class AppModule final : public react::TurboModule {
@@ -136,12 +176,21 @@ class AppModule final : public react::TurboModule {
       std::shared_ptr<const rust::Box<AppModules>> modules)
       : TurboModule(name, std::move(jsInvoker)),
         functions_((*modules)->functions(name)),
-        modules_(std::move(modules)) {}
+        modules_(std::move(modules)) {
+    for (const auto& event : (*modules_)->events(name_)) {
+      auto emitter = std::make_shared<Emitter>();
+      eventEmitterMap_.emplace(std::string(event), emitter);
+      (*modules_)->connect(name_, event, std::make_unique<EmitterListeners>(std::move(emitter)));
+    }
+  }
 
   std::vector<jsi::PropNameID> getPropertyNames(jsi::Runtime& runtime) override {
     std::vector<jsi::PropNameID> names;
     for (const auto& function : functions_) {
       names.push_back(jsi::PropNameID::forUtf8(runtime, std::string(function.name)));
+    }
+    for (const auto& [name, _] : eventEmitterMap_) {
+      names.push_back(jsi::PropNameID::forUtf8(runtime, name));
     }
     return names;
   }
@@ -166,7 +215,8 @@ class AppModule final : public react::TurboModule {
             });
       }
     }
-    return jsi::Value::undefined();
+    // Events are React Native's.
+    return TurboModule::create(runtime, property);
   }
 
  private:
@@ -181,7 +231,7 @@ class AppModule final : public react::TurboModule {
   }
 
   jsi::Value start(jsi::Runtime& runtime, const std::string& function, rust::Vec<Token> arguments) {
-    react::AsyncPromise<Returned> promise(runtime, jsInvoker_);
+    react::AsyncPromise<Sent> promise(runtime, jsInvoker_);
     (*modules_)->start(
         name_,
         function,

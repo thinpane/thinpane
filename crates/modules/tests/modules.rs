@@ -1,6 +1,6 @@
-use std::{collections::BTreeMap, slice};
+use std::{collections::BTreeMap, slice, sync::mpsc::channel};
 
-use modules::{Module, Value};
+use modules::{Bytes, Emitter, Module, Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -16,6 +16,7 @@ struct Everything {
     by_id: BTreeMap<u32, Wrapped>,
     shapes: Vec<Shape>,
     nothing: (),
+    data: Bytes,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -75,6 +76,7 @@ fn passes_all_kinds_of_values() {
             ]),
         ),
         ("nothing", Value::Null),
+        ("data", Value::Bytes(vec![0, 255])),
     ]);
     assert_eq!(call(&module, [all.clone()]), Ok(all));
 }
@@ -111,6 +113,7 @@ fn says_what_is_wrong() {
         (text("4"), "it's a string, not u8"),
         (Value::Null, "it's null, not u8"),
         (numbers([]), "it's an array, not u8"),
+        (Value::Bytes(Vec::new()), "it's an `ArrayBuffer`, not u8"),
         (object([]), "it's an object, not u8"),
         (Value::Number(0.5), "it's the number 0.5, not u8"),
         (
@@ -129,4 +132,33 @@ fn says_what_is_wrong() {
         half(Value::Number(2.0)),
         "Test.half returned what JavaScript can't have: the number is too large"
     );
+}
+
+#[test]
+fn sends_events_until_the_app_ends() {
+    let emitter = Emitter::new();
+    let module = Module::new("Test").event("onChange", &emitter);
+    let event = &module.events()["onChange"];
+    let (sender, sent) = channel();
+
+    // Nothing listens yet.
+    emitter.emit(1).unwrap();
+    event.connect(Box::new(move |value| sender.send(value).unwrap()));
+    emitter.clone().emit(2).unwrap();
+    let error = emitter.emit(u64::MAX).unwrap_err();
+    assert_eq!(error.to_string(), "the number is too large");
+    event.end();
+    let error = emitter.emit(3).unwrap_err();
+    assert_eq!(error.to_string(), "the app has ended");
+    event.connect(Box::new(|_| panic!("it has ended")));
+    assert!(emitter.emit(4).is_err());
+    assert_eq!(sent.iter().collect::<Vec<_>>(), [Value::Number(2.0)]);
+}
+
+#[test]
+#[should_panic = "Test has two of onChange"]
+fn has_each_name_once() {
+    Module::new("Test")
+        .event("onChange", &Emitter::<()>::new())
+        .function("onChange", || Ok(()));
 }

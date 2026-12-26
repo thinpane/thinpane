@@ -32,6 +32,7 @@ impl<'de> Deserializer<'de> for Value {
             }
             Self::Number(value) => visitor.visit_f64(value),
             Self::Text(value) => visitor.visit_string(value),
+            Self::Bytes(value) => visitor.visit_byte_buf(value),
             Self::Array(values) => {
                 let mut values = SeqDeserializer::new(values.into_iter());
                 let result = visitor.visit_seq(&mut values)?;
