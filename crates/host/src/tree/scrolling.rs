@@ -53,18 +53,16 @@ pub(super) const CLOSE: f64 = 0.5;
 /// as it would go by itself. It's what `decelerationRate="fast"` means.
 const SNAP_FRICTION: f64 = 10.0;
 
-/// Swipes that follow each other add up, like in Chromium, so that far away places are a few
-/// of them away. What they stop has to be at least this fast, and so does the new one, in
-/// logical pixels a second.
-const FAST: f64 = 350.0;
-/// How long the new one can take. After more, the user stopped to look at something.
-const FOLLOWS: Duration = Duration::from_millis(500);
-/// How fast they can get together. Nothing can be made out at that speed.
+/// How fast a view can go when swipes add up, in logical pixels a second. Nothing can be made
+/// out at that speed.
 const MAX_SPEED: f64 = 24000.0;
 
+/// Swipes that follow each other add up, so that far away places are a few of them away.
 pub(super) struct LastSwipe {
     start: Instant,
-    /// At its start.
+    /// How fast the fingers were.
+    speed: f64,
+    /// How fast the view was at the start, with what was added.
     velocity: Vec2,
     friction: f64,
     /// When the view still went on.
@@ -72,16 +70,19 @@ pub(super) struct LastSwipe {
 }
 
 impl LastSwipe {
-    /// The velocity of one that follows it.
+    /// The velocity of one that follows it. That gets all of this one's if it's as fast and
+    /// comes soon. It fades from there, as people notice when it's all or nothing.
     fn add_to(&self, velocity: Vec2, now: Instant) -> Vec2 {
-        let passed = self.seen.saturating_duration_since(self.start);
-        let speed = self.velocity.hypot() * (-self.friction * passed.as_secs_f64()).exp();
-        let is_same_way = self.velocity.dot(velocity) > 0.0;
-        let follows = now.saturating_duration_since(self.seen) <= FOLLOWS;
-        if !is_same_way || !follows || speed < FAST || velocity.hypot() < FAST {
+        if self.velocity.dot(velocity) <= 0.0 {
             return velocity;
         }
-        let sum = self.velocity + velocity;
+        let passed = self.seen.saturating_duration_since(self.start);
+        let speed_left = (-self.friction * passed.as_secs_f64()).exp();
+        let waited = now.saturating_duration_since(self.seen).as_secs_f64();
+        let part = (speed_left / 0.5).min(1.0)
+            * ((0.5 - waited) / 0.25).clamp(0.0, 1.0)
+            * (velocity.hypot() / self.speed).min(1.0);
+        let sum = self.velocity * part + velocity;
         sum * (MAX_SPEED / sum.hypot()).min(1.0)
     }
 }
@@ -543,6 +544,7 @@ impl ViewTree {
         if let Pace::Slowing(friction) = pace {
             let swipe = LastSwipe {
                 start,
+                speed: taken.hypot(),
                 velocity,
                 friction,
                 seen: start,
@@ -769,13 +771,14 @@ mod tests {
             // Each millisecond takes 0.2% of the speed.
             ((thrown[0].target.y - from) * -0.998_f64.ln() * 1000.0).round()
         };
-        assert_eq!(velocity_of_second(2000.0, 1500.0, 200, 400), 3500.0);
-        assert_eq!(velocity_of_second(-2000.0, -1500.0, 200, 400), -3500.0);
-        assert_eq!(velocity_of_second(20000.0, 8000.0, 200, 400), MAX_SPEED);
-        // The other way, a slow one, and one after a slow one.
-        assert_eq!(velocity_of_second(2000.0, -1500.0, 200, 400), -1500.0);
-        assert_eq!(velocity_of_second(2000.0, 300.0, 200, 400), 300.0);
-        assert_eq!(velocity_of_second(2000.0, 1500.0, 1000, 1200), 1500.0);
+        assert_eq!(velocity_of_second(2000.0, 2000.0, 200, 400), 4000.0);
+        assert_eq!(velocity_of_second(-2000.0, -3000.0, 200, 400), -5000.0);
+        assert_eq!(velocity_of_second(20000.0, 20000.0, 200, 400), MAX_SPEED);
+        assert_eq!(velocity_of_second(2000.0, -2000.0, 200, 400), -2000.0);
+        // A gentle one, one after the view slowed down, and one that takes long.
+        assert_eq!(velocity_of_second(2000.0, 500.0, 200, 400), 1000.0);
+        assert_eq!(velocity_of_second(2000.0, 2000.0, 1000, 1200), 2540.0);
+        assert_eq!(velocity_of_second(2000.0, 2000.0, 200, 575), 3000.0);
         // After a pause, however fast it was.
         assert_eq!(velocity_of_second(20000.0, 1500.0, 200, 800), 1500.0);
     }
