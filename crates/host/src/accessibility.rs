@@ -40,16 +40,26 @@ const ANNOUNCEMENTS: NodeId = NodeId(1 << 63);
 type Told = Mutex<HashMap<NodeId, Node>>;
 
 impl Accessibility {
-    /// The window must not have been shown yet.
-    pub fn new(event_loop: &ActiveEventLoop, window: &Window, proxy: EventLoopProxy<Wake>) -> Self {
+    /// The window must not have been shown yet. Its root view has the tag `root`.
+    pub fn new(
+        event_loop: &ActiveEventLoop,
+        window: &Window,
+        root: i32,
+        proxy: EventLoopProxy<Wake>,
+    ) -> Self {
         let told = Arc::<Told>::default();
         let start = Start {
             told: Arc::clone(&told),
+            root,
             proxy: proxy.clone(),
         };
-        let act = Act(proxy.clone());
+        let act = Act {
+            root,
+            proxy: proxy.clone(),
+        };
         let stop = Stop {
             told: Arc::clone(&told),
+            root,
             proxy,
         };
         Self {
@@ -142,6 +152,7 @@ impl Accessibility {
 /// These run on other threads.
 struct Start {
     told: Arc<Told>,
+    root: i32,
     proxy: EventLoopProxy<Wake>,
 }
 
@@ -149,27 +160,31 @@ impl ActivationHandler for Start {
     /// The views are on the main thread, which is asked to describe them.
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.told.lock().unwrap().clear();
-        let _ = self.proxy.send_event(Wake::Accessibility);
+        let _ = self.proxy.send_event(Wake::Accessibility(self.root));
         None
     }
 }
 
 struct Stop {
     told: Arc<Told>,
+    root: i32,
     proxy: EventLoopProxy<Wake>,
 }
 
 impl DeactivationHandler for Stop {
     fn deactivate_accessibility(&mut self) {
         *self.told.lock().unwrap() = HashMap::new();
-        let _ = self.proxy.send_event(Wake::Accessibility);
+        let _ = self.proxy.send_event(Wake::Accessibility(self.root));
     }
 }
 
-struct Act(EventLoopProxy<Wake>);
+struct Act {
+    root: i32,
+    proxy: EventLoopProxy<Wake>,
+}
 
 impl ActionHandler for Act {
     fn do_action(&mut self, request: ActionRequest) {
-        let _ = self.0.send_event(Wake::Assist(request));
+        let _ = self.proxy.send_event(Wake::Assist(self.root, request));
     }
 }

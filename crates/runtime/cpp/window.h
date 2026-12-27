@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include <ReactCommon/CallInvoker.h>
@@ -12,7 +13,10 @@ namespace host {
 class Environment;
 struct Events;
 
-// The native module behind the hooks for the window.
+// The tag of the main window's root view, which windows are known by.
+constexpr int32_t kMainWindow = 1;
+
+// The native module behind `Window` and the hooks for windows.
 std::shared_ptr<facebook::react::TurboModule> makeWindow(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events,

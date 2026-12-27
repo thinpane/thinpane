@@ -220,8 +220,7 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 [[package]]
 name = "anyrender"
 version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ead7ef659da41a3b57213b8600e3761ab8f92a009111e1178702ce8671d812fe"
+source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
 dependencies = [
  "image_filters_types",
  "kurbo",
@@ -233,8 +232,7 @@ dependencies = [
 [[package]]
 name = "anyrender_skia"
 version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7fccbd785008896c188e001e00f048bb88b091e4579b69b90c5608af58b735f"
+source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
 dependencies = [
  "anyrender",
  "ash",
@@ -2238,8 +2236,7 @@ dependencies = [
 [[package]]
 name = "image_filters_types"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9184827780888f6c0f664837d309ac0d2f0adb05f313ab9fed8a00c0bb042f21"
+source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
 dependencies = [
  "kurbo",
  "peniko",

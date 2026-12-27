@@ -1,13 +1,13 @@
-import {useEffect, useEffectEvent, useMemo} from 'react';
-import {DeviceEventEmitter, TurboModuleRegistry} from 'react-native';
+import {useContext, useEffect, useEffectEvent, useMemo} from 'react';
+import {DeviceEventEmitter, RootTagContext, TurboModuleRegistry} from 'react-native';
 
 const Shortcuts = TurboModuleRegistry.getEnforcing('Shortcuts');
 
 let lastId = 0;
 
 /**
- * Calls a function when some keys are pressed, whatever has the focus. If it's null,
- * the keys do what they would without this.
+ * Calls a function when some keys are pressed in the component's window, whatever has the
+ * focus there. If it's null, the keys do what they would without this.
  *
  * Keys are written like `Mod+Shift+K`, `Escape` or `?`. `Mod` is Command on macOS and
  * Ctrl elsewhere, and there are `Ctrl`, `Alt`, `Shift` and `Meta` too. Letters and
@@ -21,6 +21,7 @@ let lastId = 0;
  * @param {(() => void) | null} [handler]
  */
 export function useShortcut(keys, handler) {
+  const window = useContext(RootTagContext);
   const isActive = handler != null;
   // Made while rendering, because effects run for children first, and a child is newer
   // than what it's in.
@@ -30,7 +31,7 @@ export function useShortcut(keys, handler) {
     if (id == null) {
       return;
     }
-    Shortcuts.add(id, keys);
+    Shortcuts.add(window, id, keys);
     const subscription = DeviceEventEmitter.addListener('shortcutPressed', pressed => {
       if (pressed === id) {
         onPress();
@@ -38,7 +39,7 @@ export function useShortcut(keys, handler) {
     });
     return () => {
       subscription.remove();
-      Shortcuts.remove(id);
+      Shortcuts.remove(window, id);
     };
-  }, [id, keys]);
+  }, [window, id, keys]);
 }

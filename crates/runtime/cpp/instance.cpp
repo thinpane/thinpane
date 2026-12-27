@@ -23,6 +23,7 @@
 #include "native_modules.h"
 #include "runtime/src/bridge.rs.h"
 #include "web_sockets.h"
+#include "window.h"
 
 namespace host {
 
@@ -37,6 +38,7 @@ struct Instance::State {
   // Belongs to the one below.
   facebook::hermes::HermesRuntime* hermes{nullptr};
   std::unique_ptr<react::ReactInstance> react;
+  // The main window's.
   WindowMetrics metrics;
   std::shared_ptr<Dimensions> dimensions;
   std::shared_ptr<Environment> environment;
@@ -273,14 +275,26 @@ void Instance::start_fast_refresh(rust::Str path, rust::Str host, uint16_t port)
       folly::dynamic::array("thinpane", std::string(path), std::string(host), port, isEnabled));
 }
 
-void Instance::resize(const WindowMetrics& metrics) const {
-  state_->metrics = metrics;
-  state_->dimensions->set(metrics);
+void Instance::open_window(int32_t window, const WindowMetrics& metrics) const {
+  state_->fabric->open(window, metrics);
   state_->react->callFunctionOnModule(
-      "RCTDeviceEventEmitter",
-      "emit",
-      folly::dynamic::array("didUpdateDimensions", state_->dimensions->get()));
-  state_->fabric->resize(metrics);
+      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowOpened", window));
+}
+
+void Instance::close_window(int32_t window) const {
+  state_->fabric->close(window);
+}
+
+void Instance::resize(int32_t window, const WindowMetrics& metrics) const {
+  if (window == kMainWindow) {
+    state_->metrics = metrics;
+    state_->dimensions->set(metrics);
+    state_->react->callFunctionOnModule(
+        "RCTDeviceEventEmitter",
+        "emit",
+        folly::dynamic::array("didUpdateDimensions", state_->dimensions->get()));
+  }
+  state_->fabric->resize(window, metrics);
 }
 
 void Instance::set_visible(bool isVisible) const {
@@ -302,12 +316,12 @@ void Instance::set_assisted(bool isAssisted) const {
   state_->environment->setAssisted(isAssisted);
 }
 
-void Instance::set_window_state(const WindowState& state) const {
-  state_->environment->setWindowState(state);
+void Instance::set_window_state(int32_t window, const WindowState& state) const {
+  state_->environment->setWindowState(window, state);
 }
 
-void Instance::take_transaction(Transaction& transaction) const {
-  state_->fabric->takeTransaction(transaction);
+void Instance::take_transaction(int32_t window, Transaction& transaction) const {
+  state_->fabric->takeTransaction(window, transaction);
 }
 
 void Instance::touch(const Touch& touch) const {
@@ -351,9 +365,9 @@ void Instance::shortcut(int32_t id) const {
       "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
 }
 
-void Instance::ask_to_close() const {
+void Instance::ask_to_close(int32_t window) const {
   state_->react->callFunctionOnModule(
-      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowCloseRequested"));
+      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowCloseRequested", window));
 }
 
 void Instance::text_input(int32_t tag, const TextInputEvent& event) const {

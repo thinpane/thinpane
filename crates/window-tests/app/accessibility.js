@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {Window} from 'thinpane';
 
 import {styles} from './styles';
 import {Field} from './text_input';
@@ -206,6 +207,30 @@ function ToldModal() {
   );
 }
 
+// The button opens another window, whose button says that it was pressed.
+function ToldWindows() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [text, setText] = useState('Not sent');
+  const send = () => {
+    setText('Sent');
+    AccessibilityInfo.announceForAccessibility('Done');
+  };
+  return (
+    <View>
+      <Pressable role="button" aria-label="Open" onPress={() => setIsOpen(true)} style={button} />
+      {isOpen && (
+        <Window title="Other" width={200} height={100}>
+          <Pressable role="button" aria-label="Send" onPress={send} style={button} />
+          <Text>{text}</Text>
+        </Window>
+      )}
+    </View>
+  );
+}
+
+const button = {width: 50, height: 50};
+
+AppRegistry.registerComponent('ToldWindows', () => ToldWindows);
 AppRegistry.registerComponent('ToldModal', () => ToldModal);
 AppRegistry.registerComponent('Announcing', () => Announcing);
 AppRegistry.registerComponent('Accessible', () => Accessible);

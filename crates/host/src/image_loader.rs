@@ -56,8 +56,8 @@ impl Loading {
     }
 
     /// Has to be called in each frame that would show it, so that it comes before others.
-    pub fn see(&self) {
-        self.visibility.see();
+    pub fn see(&self, frames: &FrameCount) {
+        self.visibility.see(frames);
     }
 
     fn has_failed(&self) -> bool {
@@ -94,7 +94,6 @@ pub struct ImageLoader {
     images: HashMap<Request, Weak<Loading>>,
     downloads: Downloads,
     decoding: Arc<Decoding>,
-    frames: FrameCount,
     on_change: Arc<dyn Fn(Change) + Send + Sync>,
 }
 
@@ -149,23 +148,16 @@ impl ImageLoader {
     ) -> Self {
         let on_change = Arc::new(on_change);
         let on_progress = on_change.clone();
-        let frames = FrameCount::default();
         let on_progress = move || on_progress(Change::Progress);
         Self {
             images: HashMap::new(),
-            downloads: Downloads::new(client, blobs, cache, frames.clone(), on_progress),
+            downloads: Downloads::new(client, blobs, cache, on_progress),
             decoding: Arc::new(Decoding {
                 workers: Workers::new("images", DECODERS),
                 waiting: Mutex::default(),
             }),
-            frames,
             on_change,
         }
-    }
-
-    /// Has to be called before each frame.
-    pub fn start_frame(&self) {
-        self.frames.advance();
     }
 
     pub fn load(&mut self, request: Request) -> Arc<Loading> {
@@ -178,7 +170,7 @@ impl ImageLoader {
         let download = self.downloads.get(&request.source);
         let image = Arc::new(Loading {
             request: request.clone(),
-            visibility: self.visibility(download.as_ref()),
+            visibility: Self::visibility(download.as_ref()),
             download,
             result: OnceLock::new(),
         });
@@ -210,7 +202,7 @@ impl ImageLoader {
         let download = self.downloads.get(&source);
         // The job keeps the download going.
         let kept = download.clone();
-        let visibility = self.visibility(download.as_ref());
+        let visibility = Self::visibility(download.as_ref());
         self.run_with_file(download.as_ref(), visibility, move |file| {
             drop(kept);
             let size = with_file(&source.uri, file, |file| {
@@ -273,11 +265,8 @@ impl ImageLoader {
     }
 
     /// Those that need the same download are as visible as each other.
-    fn visibility(&self, download: Option<&Arc<Download>>) -> Arc<Visibility> {
-        download.map_or_else(
-            || Arc::new(Visibility::new(&self.frames)),
-            |download| download.visibility.clone(),
-        )
+    fn visibility(download: Option<&Arc<Download>>) -> Arc<Visibility> {
+        download.map_or_else(Arc::default, |download| download.visibility.clone())
     }
 
     /// Runs a job on a worker, with the file if it's downloaded. They don't wait for

@@ -16,8 +16,8 @@ struct Events;
 struct Preferences;
 struct WindowState;
 
-// What JavaScript knows about the window and the desktop around it, besides the
-// window's size. The state is only used on JavaScript's thread.
+// What JavaScript knows about the windows and the desktop around them, besides their
+// size. The state is only used on JavaScript's thread.
 class Environment final : public std::enable_shared_from_this<Environment> {
  public:
   Environment(
@@ -28,7 +28,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
   void setFocused(bool isFocused);
   void setPreferences(const Preferences& preferences);
   void setAssisted(bool isAssisted);
-  void setWindowState(const WindowState& state);
+  void setWindowState(int32_t window, const WindowState& state);
 
   // The app's own choice, or none to follow the system.
   void chooseColorScheme(std::optional<ColorScheme> colorScheme);
@@ -38,6 +38,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
   bool isAssisted() const;
   bool hasReducedMotion() const;
   bool hasHighContrast() const;
+  // The main window's. JavaScript is there before any other opens, and hears of those.
   facebook::jsi::Object windowState(facebook::jsi::Runtime& runtime) const;
 
  private:
@@ -49,6 +50,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
 
   bool isVisible_ = true;
   bool isAssisted_ = false;
+  // The main window.
   bool isMaximized_ = false;
   bool isFullScreen_ = false;
   bool hasReducedMotion_;

@@ -23,6 +23,7 @@
 #include "text_input.h"
 #include "text_links.h"
 #include "view_data.h"
+#include "window.h"
 
 namespace host {
 
@@ -30,9 +31,12 @@ namespace react = facebook::react;
 
 namespace {
 
-// React Native gives root views tags that end in 1.
-constexpr react::SurfaceId kAppSurface = 1;
+// React Native gives root views tags that end in 1. Errors are shown in the main window.
 constexpr react::SurfaceId kErrorsSurface = 11;
+
+react::SurfaceId windowOf(react::SurfaceId surface) {
+  return surface == kErrorsSurface ? kMainWindow : surface;
+}
 
 // Sends events to JavaScript as soon as there are any. Those that arrive before
 // JavaScript gets to them are handled together.
@@ -101,7 +105,7 @@ std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents
 std::shared_ptr<const react::ContextContainer> makeContext(
     react::ReactInstance& react,
     const std::shared_ptr<const TextLayouts>& textLayouts,
-    const std::shared_ptr<const WindowSize>& windowSize) {
+    const std::shared_ptr<const WindowSizes>& windowSizes) {
   auto context = std::make_shared<react::ContextContainer>();
   context->insert(
       react::RuntimeSchedulerKey,
@@ -110,7 +114,7 @@ std::shared_ptr<const react::ContextContainer> makeContext(
       react::TextLayoutManagerKey,
       std::static_pointer_cast<const react::TextLayoutManager>(textLayouts));
 
-  context->insert(WindowSizeKey, windowSize);
+  context->insert(WindowSizesKey, windowSizes);
   return context;
 }
 
@@ -203,11 +207,11 @@ Fabric::Fabric(
     : events_(std::move(events)),
       components_(makeComponents(events_)),
       textLayouts_(std::make_shared<const TextLayouts>(std::move(textContext))),
-      windowSize_(std::make_shared<WindowSize>()),
+      windowSizes_(std::make_shared<WindowSizes>()),
       choreographer_(
           std::make_shared<Choreographer>([events = events_] { (*events)->frame_requested(); })),
       animatedCommits_(std::make_shared<AnimatedCommits>()),
-      context_(makeContext(react, textLayouts_, windowSize_)),
+      context_(makeContext(react, textLayouts_, windowSizes_)),
       layoutAnimations_(
           std::make_shared<react::LayoutAnimationDriver>(
               react.getBufferedRuntimeExecutor(),
@@ -226,8 +230,39 @@ bool Fabric::hasComponent(const std::string& name) {
 }
 
 void Fabric::start(const std::string& app, const WindowMetrics& metrics) {
-  windowSize_->store(toSize(metrics));
-  startSurface(app, kAppSurface, metrics);
+  startSurface(app, kMainWindow, metrics);
+}
+
+void Fabric::open(react::SurfaceId window, const WindowMetrics& metrics) {
+  // Without a name, React Native doesn't look for a component to show in it.
+  startSurface("", window, metrics);
+}
+
+void Fabric::close(react::SurfaceId window) {
+  auto surface = std::ranges::find_if(
+      surfaces_, [&](const auto& surface) { return surface->getSurfaceId() == window; });
+  if (surface == surfaces_.end()) {
+    return;
+  }
+  (*surface)->stop();
+  scheduler_.unregisterSurface(**surface);
+  surfaces_.erase(surface);
+  windowSizes_->remove(window);
+  animatedCommits_->forget(window);
+  recolored_.erase(window);
+  // What's left if the last transaction wasn't taken.
+  std::erase_if(views_, [&](const auto& entry) {
+    const auto& [tag, view] = entry;
+    if (view.surfaceId != window) {
+      return false;
+    }
+    moveListeners_.erase(tag);
+    animated_.erase(tag);
+    changed_.erase(tag);
+    return true;
+  });
+  std::lock_guard lock(commandsMutex_);
+  std::erase_if(commands_, [&](const auto& command) { return command.window == window; });
 }
 
 void Fabric::startErrors(const WindowMetrics& metrics) {
@@ -240,6 +275,7 @@ void Fabric::startErrors(const WindowMetrics& metrics) {
 
 void Fabric::startSurface(
     const std::string& name, react::SurfaceId id, const WindowMetrics& metrics) {
+  windowSizes_->set(id, toSize(metrics));
   auto& surface = *surfaces_.emplace_back(std::make_unique<react::SurfaceHandler>(name, id));
   scheduler_.registerSurface(surface);
   surface.constraintLayout(toConstraints(metrics), toContext(metrics));
@@ -247,22 +283,28 @@ void Fabric::startSurface(
   surface.getMountingCoordinator()->setMountingOverrideDelegate(layoutAnimations_);
 }
 
-void Fabric::resize(const WindowMetrics& metrics) {
-  windowSize_->store(toSize(metrics));
+void Fabric::resize(react::SurfaceId window, const WindowMetrics& metrics) {
   for (const auto& surface : surfaces_) {
-    surface->constraintLayout(toConstraints(metrics), toContext(metrics));
+    if (windowOf(surface->getSurfaceId()) == window) {
+      windowSizes_->set(surface->getSurfaceId(), toSize(metrics));
+      surface->constraintLayout(toConstraints(metrics), toContext(metrics));
+    }
   }
   for (const auto& [tag, view] : views_) {
-    if (isModal(view)) {
-      resizeModal(view, *windowSize_);
+    if (isModal(view) && windowOf(view.surfaceId) == window) {
+      resizeModal(view, toSize(metrics));
     }
   }
 }
 
 void Fabric::recolor() {
   textLayouts_->forget();
-  isRecolored_ = true;
-  (*events_)->transaction_ready();
+  for (const auto& surface : surfaces_) {
+    const auto window = windowOf(surface->getSurfaceId());
+    if (recolored_.insert(window).second) {
+      (*events_)->transaction_ready(window);
+    }
+  }
 }
 
 void Fabric::stop() {
@@ -274,47 +316,67 @@ void Fabric::stop() {
 }
 
 void Fabric::schedulerShouldRenderTransactions(
-    const std::shared_ptr<const react::MountingCoordinator>&) {
-  (*events_)->transaction_ready();
+    const std::shared_ptr<const react::MountingCoordinator>& coordinator) {
+  (*events_)->transaction_ready(windowOf(coordinator->getSurfaceId()));
 }
 
-void Fabric::takeTransaction(Transaction& transaction) {
+void Fabric::takeTransaction(react::SurfaceId window, Transaction& transaction) {
   if (surfaces_.empty()) {
     return;
   }
   // Taken first, so that the views they're for are in this transaction or an
   // earlier one.
-  std::vector<std::function<void(Transaction&)>> commands;
+  std::vector<Command> commands;
   {
     std::lock_guard lock(commandsMutex_);
-    commands.swap(commands_);
+    auto others = std::ranges::stable_partition(
+        commands_, [&](const auto& command) { return command.window == window; });
+    commands.assign(
+        std::make_move_iterator(commands_.begin()), std::make_move_iterator(others.begin()));
+    commands_.erase(commands_.begin(), others.begin());
   }
   for (const auto& surface : surfaces_) {
-    takeMutations(transaction, *surface);
-  }
-  if (std::exchange(isRecolored_, false)) {
-    // Any view can have them, in many of its properties.
-    for (const auto& [tag, view] : views_) {
-      transaction.update(tag, toViewData(view));
-      setContent(transaction, view);
+    if (windowOf(surface->getSurfaceId()) == window) {
+      takeMutations(transaction, *surface);
     }
   }
-  for (auto tag : changed_) {
-    if (auto view = views_.find(tag); view != views_.end()) {
-      transaction.update(tag, toViewData(view->second));
-      if (isImage(view->second)) {
-        transaction.set_image(tag, toImage(view->second));
-      } else if (isTextInput(view->second)) {
-        transaction.set_text_input(tag, toTextInput(view->second));
+  if (recolored_.erase(window) > 0) {
+    // Any view can have them, in many of its properties.
+    for (const auto& [tag, view] : views_) {
+      if (windowOf(view.surfaceId) == window) {
+        transaction.update(tag, toViewData(view));
+        setContent(transaction, view);
       }
     }
   }
-  changed_.clear();
+  std::unordered_set<react::SurfaceId> others;
+  std::erase_if(changed_, [&](auto tag) {
+    auto entry = views_.find(tag);
+    if (entry == views_.end()) {
+      return true;
+    }
+    const auto& view = entry->second;
+    if (const auto owner = windowOf(view.surfaceId); owner != window) {
+      others.insert(owner);
+      return false;
+    }
+    transaction.update(tag, toViewData(view));
+    if (isImage(view)) {
+      transaction.set_image(tag, toImage(view));
+    } else if (isTextInput(view)) {
+      transaction.set_text_input(tag, toTextInput(view));
+    }
+    return true;
+  });
   for (const auto& command : commands) {
-    command(transaction);
+    command.run(transaction);
+  }
+  // Animations run with the frames of one window, whatever they change.
+  for (auto other : others) {
+    (*events_)->transaction_ready(other);
   }
   if (isLayoutAnimated_) {
-    (*events_)->frame_requested();
+    (*events_)->transaction_ready(window);
   }
 }
 
@@ -385,7 +447,7 @@ void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler
         }
         if (isModal(newView) && !views_.contains(newView.tag)) {
           // The window may have another size since it was made.
-          resizeModal(newView, *windowSize_);
+          resizeModal(newView, windowSizes_->get(surfaceId));
           modalEmitter(newView).onShow({});
         }
         mount(newView);
@@ -512,23 +574,25 @@ void Fabric::schedulerDidDispatchCommand(
   } else {
     return;
   }
-  addCommand(std::move(command));
+  addCommand(view, std::move(command));
 }
 
 void Fabric::schedulerDidSendAccessibilityEvent(
     const react::ShadowView& view, const std::string& type) {
   // The others are for Android, which tells screen readers what an app did itself.
   if (type == "focus") {
-    addCommand([tag = view.tag](Transaction& transaction) { transaction.point_to(tag); });
+    addCommand(view, [tag = view.tag](Transaction& transaction) { transaction.point_to(tag); });
   }
 }
 
-void Fabric::addCommand(std::function<void(Transaction&)> command) {
+void Fabric::addCommand(
+    const react::ShadowView& view, std::function<void(Transaction&)> command) {
+  const auto window = windowOf(view.surfaceId);
   {
     std::lock_guard lock(commandsMutex_);
-    commands_.push_back(std::move(command));
+    commands_.push_back({.window = window, .run = std::move(command)});
   }
-  (*events_)->transaction_ready();
+  (*events_)->transaction_ready(window);
 }
 
 void Fabric::scrolled(react::Tag tag, const Offset& offset) {
@@ -694,9 +758,9 @@ void Fabric::touch(const Touch& touch) {
   }
 }
 
-react::SharedTouchEventEmitter Fabric::outermostEmitter() const {
+react::SharedTouchEventEmitter Fabric::outermostEmitter(react::SurfaceId window) const {
   react::SharedTouchEventEmitter emitter;
-  scheduler_.getUIManager()->getShadowTreeRegistry().visit(kAppSurface, [&](const auto& tree) {
+  scheduler_.getUIManager()->getShadowTreeRegistry().visit(window, [&](const auto& tree) {
     const auto& views = tree.getCurrentRevision().rootShadowNode->getChildren();
     if (!views.empty()) {
       emitter = std::static_pointer_cast<const react::TouchEventEmitter>(
@@ -732,11 +796,12 @@ void Fabric::pointer(const PointerEvent& pointer) {
     hoveredTag_ = isOut ? 0 : pointer.target;
   }
 
-  // React Native needs a view for every event. When there's none under it, the
+  // React Native needs a view for every event. When there's none under it, the window's
   // outermost one hears of buttons, and stands in for the others when all are left.
   auto view = views_.find(pointer.target);
-  auto emitter = view == views_.end()
-      ? outermostEmitter()
+  const bool isRoot = view == views_.end() || view->second.surfaceId == pointer.target;
+  auto emitter = isRoot
+      ? outermostEmitter(pointer.target)
       : std::static_pointer_cast<const react::TouchEventEmitter>(view->second.eventEmitter);
   if (!emitter) {
     return;

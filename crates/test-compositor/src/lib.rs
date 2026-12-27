@@ -67,6 +67,7 @@ pub enum Key {
     B = 48,
     Slash = 53,
     Space = 57,
+    F11 = 87,
     Home = 102,
     Up = 103,
     PageUp = 104,
@@ -97,7 +98,7 @@ impl From<Board> for SelectionTarget {
     }
 }
 
-/// An app running in a window of its own. It's killed if it's still running
+/// An app running in windows of its own. It's killed if it's still running
 /// when this is dropped.
 pub struct App {
     process: Child,
@@ -167,9 +168,11 @@ impl App {
         let deadline = Instant::now() + TIMEOUT;
         let mut checked = 0;
         loop {
-            if self.compositor.frames != checked {
-                checked = self.compositor.frames;
-                if let Some(picture) = &self.compositor.picture
+            if let Some(window) = self.compositor.find_window()
+                && window.frames != checked
+            {
+                checked = window.frames;
+                if let Some(picture) = &window.picture
                     && condition(picture)
                 {
                     return picture.clone();
@@ -178,7 +181,7 @@ impl App {
             match self.run(deadline) {
                 Progress::Ran => {}
                 Progress::Exited => panic!("the app ended: {}", self.process.wait().unwrap()),
-                Progress::TimedOut => match &self.compositor.picture {
+                Progress::TimedOut => match self.picture() {
                     Some(picture) => {
                         let path = env::temp_dir().join("thinpane-timeout.png");
                         picture.save(&path);
@@ -204,10 +207,10 @@ impl App {
     ) -> Measurement {
         self.compositor.copies_frames = false;
         let before = Usage::of(self.process.id());
-        let first = self.compositor.frames;
+        let first = self.frames();
         let late = self.play(duration, rate, act, |_| {});
         let after = Usage::of(self.process.id());
-        let frames = self.compositor.frames - first;
+        let frames = self.frames() - first;
         self.compositor.copies_frames = true;
         Measurement::new(frames, late, &before, &after)
     }
@@ -237,7 +240,7 @@ impl App {
         mut look: impl FnMut(&Picture),
     ) {
         self.play(duration, rate, act, |app| {
-            if let Some(picture) = &app.compositor.picture {
+            if let Some(picture) = app.picture() {
                 look(picture);
             }
         });
@@ -257,7 +260,7 @@ impl App {
         let mut late = 0;
         let mut next = Instant::now();
         while next < end {
-            let shown = self.compositor.frames;
+            let shown = self.frames();
             act(self);
             self.compositor.next_frame();
             next += Duration::from_secs(1) / rate;
@@ -268,7 +271,7 @@ impl App {
                     Progress::Exited => panic!("the app ended"),
                 }
             }
-            late += u32::from(self.compositor.frames == shown);
+            late += u32::from(self.frames() == shown);
             look(self);
         }
         self.compositor.is_paced = false;
@@ -522,15 +525,54 @@ impl App {
         self.compositor.opened_windows
     }
 
+    /// Everything else is about this window from now on, which is there or about to be. The
+    /// first the app opened is 0, and it's that one at first.
+    pub fn use_window(&mut self, number: u32) {
+        self.compositor.current = number;
+    }
+
+    /// Hides the window behind others or shows it again. The app isn't told, but it can't
+    /// draw more than one frame meanwhile.
+    pub fn hide(&mut self, is_hidden: bool) {
+        self.compositor.hide_window(is_hidden);
+    }
+
+    /// Waits until the app has closed the window.
+    #[track_caller]
+    pub fn wait_until_closed(&mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        while self.compositor.find_window().is_some() {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => panic!("the app ended"),
+                Progress::TimedOut => panic!("the window is still open"),
+            }
+        }
+    }
+
+    fn picture(&self) -> Option<&Picture> {
+        self.compositor.find_window()?.picture.as_ref()
+    }
+
+    fn frames(&self) -> u64 {
+        self.compositor
+            .find_window()
+            .map_or(0, |window| window.frames)
+    }
+
+    fn title(&self) -> Option<String> {
+        self.compositor.find_window()?.title()
+    }
+
     /// Waits until the window has a title.
     #[track_caller]
     pub fn wait_for_title(&mut self, title: &str) {
         let deadline = Instant::now() + TIMEOUT;
-        while self.compositor.title().as_deref() != Some(title) {
+        while self.title().as_deref() != Some(title) {
             match self.run(deadline) {
                 Progress::Ran => {}
                 Progress::Exited => panic!("the app ended"),
-                Progress::TimedOut => panic!("the title is {:?}", self.compositor.title()),
+                Progress::TimedOut => panic!("the title is {:?}", self.title()),
             }
         }
     }
@@ -550,7 +592,11 @@ impl App {
     #[track_caller]
     pub fn wait_until_minimized(&mut self) {
         let deadline = Instant::now() + TIMEOUT;
-        while !self.compositor.is_minimized {
+        while !self
+            .compositor
+            .find_window()
+            .is_some_and(|window| window.is_minimized)
+        {
             match self.run(deadline) {
                 Progress::Ran => {}
                 Progress::Exited => panic!("the app ended"),

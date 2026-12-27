@@ -45,13 +45,15 @@ class Instance {
   void start_app(rust::Str name) const;
   void start_errors() const;
   void start_fast_refresh(rust::Str path, rust::Str host, uint16_t port) const;
-  void resize(const WindowMetrics& metrics) const;
+  void open_window(int32_t window, const WindowMetrics& metrics) const;
+  void close_window(int32_t window) const;
+  void resize(int32_t window, const WindowMetrics& metrics) const;
   void set_visible(bool is_visible) const;
   void set_focused(bool is_focused) const;
   void set_preferences(const Preferences& preferences) const;
   void set_assisted(bool is_assisted) const;
-  void set_window_state(const WindowState& state) const;
-  void take_transaction(Transaction& transaction) const;
+  void set_window_state(int32_t window, const WindowState& state) const;
+  void take_transaction(int32_t window, Transaction& transaction) const;
   void touch(const Touch& touch) const;
   void pointer(const PointerEvent& event) const;
   int32_t scroll_blocker() const;
@@ -62,7 +64,7 @@ class Instance {
   void accessibility_action(int32_t tag, rust::Str name) const;
   void key(int32_t tag, const KeyPress& key) const;
   void shortcut(int32_t id) const;
-  void ask_to_close() const;
+  void ask_to_close(int32_t window) const;
   void text_input(int32_t tag, const TextInputEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const;

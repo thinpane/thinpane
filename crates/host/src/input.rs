@@ -134,7 +134,7 @@ impl Pointer {
         self.position = position;
         self.is_inside = true;
         let target = self.find_target(tree);
-        self.report_move(target, -1, runtime);
+        self.report_move(target, -1, tree, runtime);
         self.touch(TouchPhase::Move, runtime);
     }
 
@@ -142,7 +142,7 @@ impl Pointer {
     pub fn follow_views(&mut self, tree: &ViewTree, runtime: &Runtime) {
         let target = self.find_target(tree);
         if target.map(|target| target.tag) != self.hovered {
-            self.report_move(target, -1, runtime);
+            self.report_move(target, -1, tree, runtime);
         }
     }
 
@@ -159,9 +159,9 @@ impl Pointer {
         self.buttons |= bit;
         let target = self.find_target(tree);
         if is_first {
-            self.report(PointerAction::Down, target, button, runtime);
+            self.report(PointerAction::Down, target, button, tree, runtime);
         } else {
-            self.report_move(target, button, runtime);
+            self.report_move(target, button, tree, runtime);
         }
         if button == MAIN {
             self.clicks.add(self.position, DOUBLE_CLICK_DISTANCE);
@@ -179,15 +179,15 @@ impl Pointer {
         self.buttons &= !bit;
         let target = self.find_target(tree);
         if self.buttons == 0 {
-            self.report(PointerAction::Up, target, button, runtime);
+            self.report(PointerAction::Up, target, button, tree, runtime);
         } else {
-            self.report_move(target, button, runtime);
+            self.report_move(target, button, tree, runtime);
         }
         if button == MAIN {
             if target.is_some()
                 && target.map(|target| target.tag) == self.pressed.map(|pressed| pressed.tag)
             {
-                self.report(PointerAction::Click, target, button, runtime);
+                self.report(PointerAction::Click, target, button, tree, runtime);
             }
             self.touch(TouchPhase::End, runtime);
             self.pressed = None;
@@ -200,7 +200,7 @@ impl Pointer {
         if self.buttons != 0 {
             self.buttons = 0;
             let target = self.find_target(tree);
-            self.report(PointerAction::Cancel, target, -1, runtime);
+            self.report(PointerAction::Cancel, target, -1, tree, runtime);
             // This leaves all views too.
             self.hovered = None;
         }
@@ -213,12 +213,18 @@ impl Pointer {
         self.target
     }
 
-    fn report_move(&mut self, target: Option<Target>, button: i32, runtime: &Runtime) {
+    fn report_move(
+        &mut self,
+        target: Option<Target>,
+        button: i32,
+        tree: &ViewTree,
+        runtime: &Runtime,
+    ) {
         // While a button is held, a view can follow the mouse anywhere.
         if target.is_some() || self.buttons != 0 {
-            self.report(PointerAction::Move, target, button, runtime);
+            self.report(PointerAction::Move, target, button, tree, runtime);
         } else if self.hovered.is_some() {
-            self.report(PointerAction::Leave, target, button, runtime);
+            self.report(PointerAction::Leave, target, button, tree, runtime);
         }
     }
 
@@ -227,6 +233,7 @@ impl Pointer {
         action: PointerAction,
         target: Option<Target>,
         button: i32,
+        tree: &ViewTree,
         runtime: &Runtime,
     ) {
         self.hovered = target.map(|target| target.tag);
@@ -234,7 +241,7 @@ impl Pointer {
             button,
             buttons: self.buttons,
             modifiers: self.modifiers,
-            ..pointer_event(action, target, self.position)
+            ..pointer_event(action, target, tree, self.position)
         });
     }
 
@@ -249,6 +256,7 @@ impl Pointer {
 pub fn pointer_event(
     action: PointerAction,
     target: Option<Target>,
+    tree: &ViewTree,
     position: Point,
 ) -> PointerEvent {
     let local = target.map_or(position, |target| target.from_window * position);
@@ -256,7 +264,7 @@ pub fn pointer_event(
         action,
         finger: 0,
         is_primary: true,
-        target: target.map_or(0, |target| target.tag),
+        target: target.map_or(tree.root, |target| target.tag),
         x: position.x as f32,
         y: position.y as f32,
         local_x: local.x as f32,

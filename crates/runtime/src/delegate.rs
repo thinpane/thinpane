@@ -3,17 +3,19 @@
 use cxx::UniquePtr;
 
 use crate::{
-    ffi::{self, ColorScheme, ImageSource, JsError},
+    ffi::{self, ColorScheme, ImageSource, JsError, WindowShape},
     promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise},
 };
 
 /// What the runtime reports back. Methods are called on the JavaScript thread,
-/// except `transaction_ready` and `frame_requested`, which can be called on any.
+/// except `transaction_ready` and `frame_requested`, which can be called on any. A
+/// `window` is the tag of its root view.
 pub trait Delegate: Send + Sync {
     fn log(&self, level: LogLevel, message: String);
     fn error(&self, error: JsError);
-    /// The app changed: [`Runtime::take_transaction`] has something to return.
-    fn transaction_ready(&self);
+    /// The app changed: [`Runtime::take_transaction`] has something to return for this
+    /// window.
+    fn transaction_ready(&self, window: i32);
     /// JavaScript or an animation waits for a frame: [`Runtime::start_frame`] and
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
@@ -30,16 +32,19 @@ pub trait Delegate: Send + Sync {
     /// There's an error to show in the window, with [`Runtime::start_errors`]. It only
     /// happens in development mode.
     fn errors_requested(&self);
-    /// The app wants to hear of some keys, like `Mod+K`, with [`Runtime::shortcut`].
-    /// Fails if they don't make sense. A greater `id` is newer.
-    fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String>;
-    fn remove_shortcut(&self, id: i32);
-    fn window_requested(&self, request: WindowRequest);
+    /// The app wants to hear of some keys in a window, like `Mod+K`, with
+    /// [`Runtime::shortcut`]. Fails if they don't make sense. A greater `id` is newer.
+    fn add_shortcut(&self, window: i32, id: i32, keys: &str) -> Result<(), String>;
+    fn remove_shortcut(&self, window: i32, id: i32);
+    fn window_requested(&self, window: i32, request: WindowRequest);
 }
 
-/// What JavaScript wants of the window.
+/// What JavaScript wants of a window.
 pub enum WindowRequest {
-    /// Its own title again if there is none.
+    /// [`Runtime::open_window`] has to be called once it's there. It has the app's title if
+    /// there is none.
+    Open(Option<String>, WindowShape),
+    /// The app's again if there is none.
     SetTitle(Option<String>),
     /// Whether [`Runtime::ask_to_close`] has to be called instead of closing it.
     AskBeforeClosing(bool),
@@ -103,8 +108,8 @@ impl Events {
         self.0.error(error);
     }
 
-    pub fn transaction_ready(&self) {
-        self.0.transaction_ready();
+    pub fn transaction_ready(&self, window: i32) {
+        self.0.transaction_ready(window);
     }
 
     pub fn frame_requested(&self) {
@@ -155,44 +160,55 @@ impl Events {
         self.0.errors_requested();
     }
 
-    pub fn add_shortcut(&self, id: i32, keys: String) -> Result<(), String> {
-        self.0.add_shortcut(id, &keys)
+    pub fn add_shortcut(&self, window: i32, id: i32, keys: String) -> Result<(), String> {
+        self.0.add_shortcut(window, id, &keys)
     }
 
-    pub fn remove_shortcut(&self, id: i32) {
-        self.0.remove_shortcut(id);
+    pub fn remove_shortcut(&self, window: i32, id: i32) {
+        self.0.remove_shortcut(window, id);
     }
 
-    pub fn window_title_chosen(&self, is_chosen: bool, title: String) {
+    pub fn window_open_requested(
+        &self,
+        window: i32,
+        is_titled: bool,
+        title: String,
+        shape: WindowShape,
+    ) {
+        let request = WindowRequest::Open(is_titled.then_some(title), shape);
+        self.0.window_requested(window, request);
+    }
+
+    pub fn window_title_chosen(&self, window: i32, is_chosen: bool, title: String) {
         let request = WindowRequest::SetTitle(is_chosen.then_some(title));
-        self.0.window_requested(request);
+        self.0.window_requested(window, request);
     }
 
-    pub fn window_asks_before_closing(&self, asks: bool) {
-        self.0
-            .window_requested(WindowRequest::AskBeforeClosing(asks));
+    pub fn window_asks_before_closing(&self, window: i32, asks: bool) {
+        let request = WindowRequest::AskBeforeClosing(asks);
+        self.0.window_requested(window, request);
     }
 
-    pub fn window_asked(&self) {
-        self.0.window_requested(WindowRequest::Asked);
+    pub fn window_asked(&self, window: i32) {
+        self.0.window_requested(window, WindowRequest::Asked);
     }
 
-    pub fn window_close_requested(&self) {
-        self.0.window_requested(WindowRequest::Close);
+    pub fn window_close_requested(&self, window: i32) {
+        self.0.window_requested(window, WindowRequest::Close);
     }
 
-    pub fn window_minimize_requested(&self) {
-        self.0.window_requested(WindowRequest::Minimize);
+    pub fn window_minimize_requested(&self, window: i32) {
+        self.0.window_requested(window, WindowRequest::Minimize);
     }
 
-    pub fn window_maximize_requested(&self, is_maximized: bool) {
-        self.0
-            .window_requested(WindowRequest::Maximize(is_maximized));
+    pub fn window_maximize_requested(&self, window: i32, is_maximized: bool) {
+        let request = WindowRequest::Maximize(is_maximized);
+        self.0.window_requested(window, request);
     }
 
-    pub fn window_full_screen_requested(&self, is_full_screen: bool) {
-        self.0
-            .window_requested(WindowRequest::FullScreen(is_full_screen));
+    pub fn window_full_screen_requested(&self, window: i32, is_full_screen: bool) {
+        let request = WindowRequest::FullScreen(is_full_screen);
+        self.0.window_requested(window, request);
     }
 
     pub fn clipboard_write_requested(&self, text: String) {

@@ -8,7 +8,7 @@ use std::{
 };
 
 use kurbo::{Affine, Size};
-use runtime::{ERRORS_ROOT_TAG, Frame, ModalAnimation, MountOperation, ROOT_TAG, ViewData};
+use runtime::{ERRORS_ROOT_TAG, Frame, ModalAnimation, MountOperation, ViewData};
 
 use super::{View, ViewTree};
 
@@ -90,7 +90,7 @@ impl ViewTree {
 
     /// What the mouse, the keyboard and assistive tools can get to: what's in here.
     pub(super) fn front(&self) -> i32 {
-        self.front_modal().unwrap_or(ROOT_TAG)
+        self.front_modal().unwrap_or(self.root)
     }
 
     pub(super) fn is_modal(&self, tag: i32) -> bool {
@@ -172,7 +172,7 @@ impl ViewTree {
         }
         // Those inside of others are in front of them.
         let mut order = Vec::new();
-        self.find_modals(ROOT_TAG, &mut order);
+        self.find_modals(self.root, &mut order);
         self.find_modals(ERRORS_ROOT_TAG, &mut order);
         self.modals[before..].sort_by_key(|modal| order.iter().position(|tag| *tag == modal.tag));
         self.modals[before].focus = focused.last().copied().or(self.focus.view);
@@ -220,6 +220,8 @@ mod tests {
     use kurbo::Point;
 
     use super::super::tests::{family, insert, view};
+    use runtime::ROOT_TAG;
+
     use super::*;
 
     fn open(tree: &mut ViewTree, tag: i32, parent: i32) {

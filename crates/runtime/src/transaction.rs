@@ -9,10 +9,11 @@ use crate::{
     text::{LayoutHandle, TextContext},
 };
 
-/// The tag of the view that contains the app. It always exists.
+/// The tag of the view that contains the app in its main window. It always exists.
 pub const ROOT_TAG: i32 = 1;
 
-/// The tag of the view that contains what shows errors, in a modal. It always exists.
+/// The tag of the view that contains what shows errors, in a modal of the main window. It
+/// always exists.
 pub const ERRORS_ROOT_TAG: i32 = 11;
 
 /// A change to the tree of native views. Tags identify views.

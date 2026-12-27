@@ -69,7 +69,7 @@ impl Delegate for Recorder {
         let _ = self.0.send(Event::Error(error));
     }
 
-    fn transaction_ready(&self) {
+    fn transaction_ready(&self, _: i32) {
         let _ = self.0.send(Event::TransactionReady);
     }
 
@@ -94,13 +94,13 @@ impl Delegate for Recorder {
 
     fn errors_requested(&self) {}
 
-    fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
+    fn add_shortcut(&self, _: i32, _: i32, _: &str) -> Result<(), String> {
         unreachable!("no app here asks for one");
     }
 
-    fn remove_shortcut(&self, _: i32) {}
+    fn remove_shortcut(&self, _: i32, _: i32) {}
 
-    fn window_requested(&self, _: WindowRequest) {}
+    fn window_requested(&self, _: i32, _: WindowRequest) {}
 
     fn clipboard_requested(&self, request: ClipboardRequest) {
         match request {
@@ -349,7 +349,7 @@ impl App {
         loop {
             match self.next() {
                 Event::TransactionReady => {
-                    for operation in self.runtime.take_transaction() {
+                    for operation in self.runtime.take_transaction(ROOT_TAG) {
                         self.tree.apply(&operation);
                     }
                 }
@@ -374,7 +374,7 @@ impl App {
         loop {
             match self.next() {
                 Event::TransactionReady => {
-                    let operations = self.runtime.take_transaction();
+                    let operations = self.runtime.take_transaction(ROOT_TAG);
                     for operation in &operations {
                         self.tree.apply(operation);
                     }
@@ -666,10 +666,13 @@ fn lays_out_again_when_resized() {
     let mut app = App::start("App");
     app.update_until(is_mounted);
 
-    app.runtime.resize(WindowMetrics {
-        width: 90.0,
-        ..WINDOW
-    });
+    app.runtime.resize(
+        ROOT_TAG,
+        WindowMetrics {
+            width: 90.0,
+            ..WINDOW
+        },
+    );
     // `useWindowDimensions` renders the last view.
     app.update_until(|tree| tree.views().len() == 5 && tree.views()[0].frame.width == 90.0);
     assert_eq!(app.tree.views()[1].frame.width, 35.0);
@@ -704,12 +707,12 @@ fn has_text_as_large_as_the_user_wants() {
     assert_eq!(style.letter_spacing, 2.0);
 
     // It can change while the app runs.
-    app.runtime.resize(window(1.0));
+    app.runtime.resize(ROOT_TAG, window(1.0));
     let mut logged = false;
     while !logged || heights(&app.tree) != [20.0; 5] {
         match app.next() {
             Event::TransactionReady => {
-                for operation in app.runtime.take_transaction() {
+                for operation in app.runtime.take_transaction(ROOT_TAG) {
                     app.tree.apply(&operation);
                 }
             }
@@ -921,7 +924,7 @@ fn tells_what_the_mouse_does() {
     app.log_until("click at 5, button 0 of 0");
     app.runtime.pointer(PointerEvent {
         action: PointerAction::Leave,
-        target: 0,
+        target: ROOT_TAG,
         ..still
     });
     assert_eq!(
@@ -1230,11 +1233,14 @@ fn opens_modals_as_large_as_the_window() {
     log.retain(|message| message.ends_with(char::is_numeric));
     assert_eq!(log, [size]);
 
-    app.runtime.resize(WindowMetrics {
-        width: 300.0,
-        height: 200.0,
-        ..WINDOW
-    });
+    app.runtime.resize(
+        ROOT_TAG,
+        WindowMetrics {
+            width: 300.0,
+            height: 200.0,
+            ..WINDOW
+        },
+    );
     app.log_until("300x200");
     let modals: Vec<_> = app.tree.modals.drain().collect();
     let [(modal, ModalAnimation::Slide)] = modals[..] else {
@@ -1258,7 +1264,7 @@ fn ends_layout_animations_where_views_should_be() {
         let mut frames = 0;
         loop {
             // One for each frame, also without a change.
-            let operations = app.runtime.take_transaction();
+            let operations = app.runtime.take_transaction(ROOT_TAG);
             frames += usize::from(!operations.is_empty());
             for operation in &operations {
                 app.tree.apply(operation);
@@ -1403,7 +1409,7 @@ fn has_all_of_react_native() {
     loop {
         match app.next() {
             Event::TransactionReady => {
-                app.runtime.take_transaction();
+                app.runtime.take_transaction(ROOT_TAG);
             }
             Event::Log(message) if message == "used everything" => break,
             Event::Log(message) => said.push(message),

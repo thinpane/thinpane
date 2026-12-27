@@ -3,7 +3,7 @@ use std::{
     fmt::Write as _,
     io::{self, IsTerminal},
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, mpsc::Sender},
 };
 
 use accesskit::ActionRequest;
@@ -20,12 +20,15 @@ use crate::{
     shortcuts::{Shortcut, Shortcuts},
 };
 
-/// What other threads ask of the main one.
+/// What other threads ask of the main one. Windows are known by the tags of their root views.
 pub enum Wake {
-    /// The app needs a frame.
+    /// JavaScript or an animation needs a frame, whatever window it's of.
     Frame,
+    /// Something changed in this window.
+    Changed(i32),
     /// More of an image was downloaded.
     ImageProgress,
+    ImageDone,
     Image(ImageRequest),
     /// The user may have changed something in the desktop's settings.
     Preferences(Preferences),
@@ -34,12 +37,12 @@ pub enum Wake {
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
     Clipboard(ClipboardRequest),
-    /// The text that was asked for to paste it.
-    Paste(Place, String),
-    /// An assistive tool wants to know what's in the window, or doesn't any more.
-    Accessibility,
+    /// The text that a window asked for to paste it.
+    Paste(i32, Place, String),
+    /// An assistive tool wants to know what's in a window, or doesn't any more.
+    Accessibility(i32),
     /// It wants something done.
-    Assist(ActionRequest),
+    Assist(i32, ActionRequest),
     /// Screen readers should say something, and at once if it's urgent.
     Announcement {
         text: String,
@@ -57,7 +60,8 @@ pub enum Wake {
     Paused(bool),
     /// Metro couldn't make the script, and says why.
     NoScript(String),
-    Window(WindowRequest),
+    /// The app wants something of its windows.
+    Windows,
     /// Metro made the script.
     Script(Vec<u8>),
 }
@@ -76,6 +80,8 @@ pub struct HostDelegate {
     /// In development mode.
     pub sources: Option<Sources>,
     pub shortcuts: Arc<Mutex<Shortcuts>>,
+    /// Where the app says what it wants of its windows, with the tags of their root views.
+    pub window_requests: Sender<(i32, WindowRequest)>,
     /// Why the script failed, once it has.
     pub failure: Arc<OnceLock<String>>,
 }
@@ -139,9 +145,9 @@ impl Delegate for HostDelegate {
         eprint!("{}", for_terminal(text));
     }
 
-    fn transaction_ready(&self) {
+    fn transaction_ready(&self, window: i32) {
         // It fails only once the event loop is gone, when nothing is shown.
-        let _ = self.proxy.send_event(Wake::Frame);
+        let _ = self.proxy.send_event(Wake::Changed(window));
     }
 
     fn frame_requested(&self) {
@@ -178,19 +184,21 @@ impl Delegate for HostDelegate {
         let _ = self.proxy.send_event(Wake::Errors);
     }
 
-    fn add_shortcut(&self, id: i32, keys: &str) -> Result<(), String> {
+    fn add_shortcut(&self, window: i32, id: i32, keys: &str) -> Result<(), String> {
         let shortcut = Shortcut::parse(keys)
             .map_err(|reason| format!("`{keys}` isn't a shortcut: {reason}"))?;
-        self.shortcuts.lock().unwrap().insert(id, shortcut);
+        let mut shortcuts = self.shortcuts.lock().unwrap();
+        shortcuts.insert((window, id), shortcut);
         Ok(())
     }
 
-    fn remove_shortcut(&self, id: i32) {
-        self.shortcuts.lock().unwrap().remove(&id);
+    fn remove_shortcut(&self, window: i32, id: i32) {
+        self.shortcuts.lock().unwrap().remove(&(window, id));
     }
 
-    fn window_requested(&self, request: WindowRequest) {
-        let _ = self.proxy.send_event(Wake::Window(request));
+    fn window_requested(&self, window: i32, request: WindowRequest) {
+        let _ = self.window_requests.send((window, request));
+        let _ = self.proxy.send_event(Wake::Windows);
     }
 }
 

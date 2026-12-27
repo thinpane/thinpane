@@ -19,17 +19,18 @@ class Shortcuts final : public react::TurboModule {
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Events>> events)
       : TurboModule("Shortcuts", std::move(jsInvoker)), events_(std::move(events)) {
-    methodMap_["add"] = {.argCount = 2, .invoker = add};
-    methodMap_["remove"] = {.argCount = 1, .invoker = remove};
+    methodMap_["add"] = {.argCount = 3, .invoker = add};
+    methodMap_["remove"] = {.argCount = 2, .invoker = remove};
   }
 
  private:
   static jsi::Value add(
       jsi::Runtime& runtime, react::TurboModule& module, const jsi::Value* arguments, size_t) {
-    auto id = static_cast<int32_t>(arguments[0].asNumber());
-    auto keys = arguments[1].asString(runtime).utf8(runtime);
+    auto window = static_cast<int32_t>(arguments[0].asNumber());
+    auto id = static_cast<int32_t>(arguments[1].asNumber());
+    auto keys = arguments[2].asString(runtime).utf8(runtime);
     try {
-      (*static_cast<Shortcuts&>(module).events_)->add_shortcut(id, toRust(keys));
+      (*static_cast<Shortcuts&>(module).events_)->add_shortcut(window, id, toRust(keys));
     } catch (const rust::Error& error) {
       throw jsi::JSError(runtime, error.what());
     }
@@ -38,8 +39,9 @@ class Shortcuts final : public react::TurboModule {
 
   static jsi::Value remove(
       jsi::Runtime&, react::TurboModule& module, const jsi::Value* arguments, size_t) {
-    auto id = static_cast<int32_t>(arguments[0].asNumber());
-    (*static_cast<Shortcuts&>(module).events_)->remove_shortcut(id);
+    auto window = static_cast<int32_t>(arguments[0].asNumber());
+    auto id = static_cast<int32_t>(arguments[1].asNumber());
+    (*static_cast<Shortcuts&>(module).events_)->remove_shortcut(window, id);
     return jsi::Value::undefined();
   }
 

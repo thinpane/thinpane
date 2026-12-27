@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn with_text(text: &str) -> ViewTree {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         insert(&mut tree, TAG, ROOT_TAG, 0, view(0.0, 0.0, 100.0, 50.0));
         set_text(&mut tree, TAG, text);
         tree

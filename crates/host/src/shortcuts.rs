@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 use runtime::Modifiers;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
-/// By their numbers, which are greater for newer ones.
-pub type Shortcuts = BTreeMap<i32, Shortcut>;
+/// By the root views of their windows, and their numbers, which are greater for newer ones.
+pub type Shortcuts = BTreeMap<(i32, i32), Shortcut>;
 
-/// The newest shortcut for a key, if there's one.
-pub fn find(shortcuts: &Shortcuts, press: &Press) -> Option<i32> {
-    let mut newest_first = shortcuts.iter().rev();
+/// A window's newest shortcut for a key, if there's one.
+pub fn find(shortcuts: &Shortcuts, window: i32, press: &Press) -> Option<i32> {
+    let mut newest_first = shortcuts
+        .range((window, i32::MIN)..=(window, i32::MAX))
+        .rev();
     newest_first
         .find(|(_, shortcut)| shortcut.matches(press))
-        .map(|(id, _)| *id)
+        .map(|((_, id), _)| *id)
 }
 
 /// A key that went down.
@@ -337,12 +339,13 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_newest() {
+    fn finds_the_newest_of_a_window() {
         let shortcut = |keys| Shortcut::parse(keys).unwrap();
         let shortcuts = Shortcuts::from([
-            (1, shortcut("Escape")),
-            (3, shortcut("Escape")),
-            (4, shortcut("Ctrl+Escape")),
+            ((1, 1), shortcut("Escape")),
+            ((1, 3), shortcut("Escape")),
+            ((1, 4), shortcut("Ctrl+Escape")),
+            ((21, 5), shortcut("Escape")),
         ]);
         let escape = Key::Named(NamedKey::Escape);
         let mut press = Press {
@@ -351,11 +354,12 @@ mod tests {
             physical: PhysicalKey::Code(KeyCode::Escape),
             modifiers: NONE,
         };
-        assert_eq!(find(&shortcuts, &press), Some(3));
+        assert_eq!(find(&shortcuts, 1, &press), Some(3));
+        assert_eq!(find(&shortcuts, 21, &press), Some(5));
         press.modifiers = CTRL;
-        assert_eq!(find(&shortcuts, &press), Some(4));
+        assert_eq!(find(&shortcuts, 1, &press), Some(4));
         press.modifiers = SHIFT;
-        assert_eq!(find(&shortcuts, &press), None);
+        assert_eq!(find(&shortcuts, 1, &press), None);
     }
 
     #[test]

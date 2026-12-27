@@ -117,7 +117,7 @@ impl OpenWindow {
         if is_typing && !ctrl && !alt && !meta {
             return false;
         }
-        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), press);
+        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), self.root(), press);
         if let Some(id) = shortcut {
             self.shortcut_keys.insert(event.physical_key);
             self.runtime.shortcut(id);

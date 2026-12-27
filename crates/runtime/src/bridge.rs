@@ -681,7 +681,7 @@ pub mod ffi {
         finger: i32,
         /// Whether it's the mouse, or the first finger.
         is_primary: bool,
-        /// Zero if there's no view under it.
+        /// The window's root view if there's no other under it.
         target: i32,
         /// Relative to the window.
         x: f32,
@@ -955,7 +955,17 @@ pub mod ffi {
         accent_text_color: u32,
     }
 
-    /// How the window is shown, which the app and the user can change.
+    /// How large a window is when it opens, and how small the user can make it, in logical
+    /// pixels.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct WindowShape {
+        width: f32,
+        height: f32,
+        min_width: f32,
+        min_height: f32,
+    }
+
+    /// How a window is shown, which the app and the user can change.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     struct WindowState {
         is_maximized: bool,
@@ -1020,7 +1030,7 @@ pub mod ffi {
         type Events;
         fn log(self: &Events, level: u32, message: String);
         fn error(self: &Events, error: JsError);
-        fn transaction_ready(self: &Events);
+        fn transaction_ready(self: &Events, window: i32);
         fn frame_requested(self: &Events);
         fn image_size_requested(
             self: &Events,
@@ -1041,15 +1051,22 @@ pub mod ffi {
         fn announcement_requested(self: &Events, text: String, is_urgent: bool);
         fn reload_requested(self: &Events);
         fn errors_requested(self: &Events);
-        fn add_shortcut(self: &Events, id: i32, keys: String) -> Result<()>;
-        fn remove_shortcut(self: &Events, id: i32);
-        fn window_title_chosen(self: &Events, is_chosen: bool, title: String);
-        fn window_asks_before_closing(self: &Events, asks: bool);
-        fn window_asked(self: &Events);
-        fn window_close_requested(self: &Events);
-        fn window_minimize_requested(self: &Events);
-        fn window_maximize_requested(self: &Events, is_maximized: bool);
-        fn window_full_screen_requested(self: &Events, is_full_screen: bool);
+        fn add_shortcut(self: &Events, window: i32, id: i32, keys: String) -> Result<()>;
+        fn remove_shortcut(self: &Events, window: i32, id: i32);
+        fn window_open_requested(
+            self: &Events,
+            window: i32,
+            is_titled: bool,
+            title: String,
+            shape: WindowShape,
+        );
+        fn window_title_chosen(self: &Events, window: i32, is_chosen: bool, title: String);
+        fn window_asks_before_closing(self: &Events, window: i32, asks: bool);
+        fn window_asked(self: &Events, window: i32);
+        fn window_close_requested(self: &Events, window: i32);
+        fn window_minimize_requested(self: &Events, window: i32);
+        fn window_maximize_requested(self: &Events, window: i32, is_maximized: bool);
+        fn window_full_screen_requested(self: &Events, window: i32, is_full_screen: bool);
         fn clipboard_write_requested(self: &Events, text: String);
         fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
@@ -1184,13 +1201,15 @@ pub mod ffi {
         fn start_app(&self, name: &str);
         fn start_errors(&self);
         fn start_fast_refresh(&self, path: &str, host: &str, port: u16);
-        fn resize(&self, metrics: &WindowMetrics);
+        fn open_window(&self, window: i32, metrics: &WindowMetrics);
+        fn close_window(&self, window: i32);
+        fn resize(&self, window: i32, metrics: &WindowMetrics);
         fn set_visible(&self, is_visible: bool);
         fn set_focused(&self, is_focused: bool);
         fn set_preferences(&self, preferences: &Preferences);
         fn set_assisted(&self, is_assisted: bool);
-        fn set_window_state(&self, state: &WindowState);
-        fn take_transaction(&self, transaction: &mut Transaction);
+        fn set_window_state(&self, window: i32, state: &WindowState);
+        fn take_transaction(&self, window: i32, transaction: &mut Transaction);
         fn touch(&self, touch: &Touch);
         fn pointer(&self, event: &PointerEvent);
         fn scroll_blocker(&self) -> i32;
@@ -1201,7 +1220,7 @@ pub mod ffi {
         fn accessibility_action(&self, tag: i32, name: &str);
         fn key(&self, tag: i32, key: &KeyPress);
         fn shortcut(&self, id: i32);
-        fn ask_to_close(&self);
+        fn ask_to_close(&self, window: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);

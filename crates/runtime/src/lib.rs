@@ -40,13 +40,14 @@ pub use ffi::{
     OptionalNumber, Outline, PointerAction, PointerEvent, PointerEvents, Preferences, RadialSize,
     Repeat, ResizeMode, ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput,
     TextInputEvent, TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch,
-    TouchPhase, Transform, ViewData, WindowMetrics, WindowState,
+    TouchPhase, Transform, ViewData, WindowMetrics, WindowShape, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
 pub use transaction::{ERRORS_ROOT_TAG, MountOperation, ROOT_TAG};
 
-/// A JavaScript runtime on its own thread. Dropping it stops the thread.
+/// A JavaScript runtime on its own thread. Dropping it stops the thread. Its windows are
+/// known by the tags of their root views, which is [`ROOT_TAG`] for the main one.
 pub struct Runtime {
     instance: UniquePtr<ffi::Instance>,
     blobs: Blobs,
@@ -115,8 +116,8 @@ impl Runtime {
         self.instance.load_script(source, url);
     }
 
-    /// Shows the app registered under this name with `AppRegistry`, once the
-    /// script has run.
+    /// Shows the app registered under this name with `AppRegistry` in the main window, once
+    /// the script has run.
     pub fn start_app(&self, name: &str) {
         self.instance.start_app(name);
     }
@@ -134,16 +135,26 @@ impl Runtime {
         self.instance.start_fast_refresh(url.path(), host, port);
     }
 
-    pub fn resize(&self, metrics: WindowMetrics) {
-        self.instance.resize(&metrics);
+    /// Tells the app that a window it asked for is there, for it to put something in.
+    pub fn open_window(&self, window: i32, metrics: WindowMetrics) {
+        self.instance.open_window(window, &metrics);
     }
 
-    /// Tells the app whether its window can be seen, at least in part.
+    /// Has to be called when one of those is gone, while no other thread uses its views.
+    pub fn close_window(&self, window: i32) {
+        self.instance.close_window(window);
+    }
+
+    pub fn resize(&self, window: i32, metrics: WindowMetrics) {
+        self.instance.resize(window, &metrics);
+    }
+
+    /// Tells the app whether any of its windows can be seen, at least in part.
     pub fn set_visible(&self, is_visible: bool) {
         self.instance.set_visible(is_visible);
     }
 
-    /// Tells the app that its window got or lost the keyboard.
+    /// Tells the app that its windows got or lost the keyboard.
     pub fn set_focused(&self, is_focused: bool) {
         self.instance.set_focused(is_focused);
     }
@@ -159,18 +170,18 @@ impl Runtime {
     }
 
     /// Has to be called when it changes. It's neither maximized nor full screen at first.
-    pub fn set_window_state(&self, state: WindowState) {
-        self.instance.set_window_state(&state);
+    pub fn set_window_state(&self, window: i32, state: WindowState) {
+        self.instance.set_window_state(window, &state);
     }
 
-    /// Takes what changed in the tree of views since the last call, to apply all
+    /// Takes what changed in a window's tree of views since the last call, to apply all
     /// at once and in order.
-    pub fn take_transaction(&self) -> Vec<MountOperation> {
+    pub fn take_transaction(&self, window: i32) -> Vec<MountOperation> {
         let mut transaction = Transaction {
             operations: Vec::new(),
             text: self.text.clone(),
         };
-        self.instance.take_transaction(&mut transaction);
+        self.instance.take_transaction(window, &mut transaction);
         transaction.operations
     }
 
@@ -231,9 +242,9 @@ impl Runtime {
         self.instance.shortcut(id);
     }
 
-    /// Asks the app what to do when the user closes the window, if it wants that.
-    pub fn ask_to_close(&self) {
-        self.instance.ask_to_close();
+    /// Asks the app what to do when the user closes a window, if it wants that.
+    pub fn ask_to_close(&self, window: i32) {
+        self.instance.ask_to_close(window);
     }
 
     /// Tells the app how far a `ScrollView` is scrolled. It needs to know where
@@ -283,13 +294,14 @@ impl Runtime {
 
     /// Moves animations on to the current time, if there are any. What that
     /// changes, and what follows scrolling, is in the next transaction. It has to
-    /// be called whenever a frame is drawn, on the thread that reports scrolling.
+    /// be called whenever a frame is drawn, on the thread that reports scrolling. With
+    /// several windows, that's for the frames of one of them.
     pub fn run_animations(&self) {
         self.instance.run_animations();
     }
 
     /// Runs what JavaScript passed to `requestAnimationFrame`, if anything. It
-    /// has to be called whenever a frame is drawn.
+    /// has to be called whenever a frame is drawn, of one window like above.
     pub fn start_frame(&self) {
         self.instance.start_frame();
     }

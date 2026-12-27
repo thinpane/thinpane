@@ -16,3 +16,4 @@ import './text';
 import './text_input';
 import './touch';
 import './view';
+import './windows';

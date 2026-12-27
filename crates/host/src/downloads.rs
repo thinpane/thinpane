@@ -15,7 +15,7 @@ use url::Url;
 
 use crate::{
     image_loader::{Failure, MAX_FILE_BYTES},
-    visibility::{FrameCount, Visibility, most_needed},
+    visibility::{Visibility, most_needed},
     workers::Workers,
 };
 
@@ -31,7 +31,6 @@ type Job = Box<dyn FnOnce(Result<Bytes, Failure>) + Send>;
 pub struct Downloads {
     files: HashMap<Arc<ImageSource>, Weak<Download>>,
     blobs: Blobs,
-    frames: FrameCount,
     shared: Arc<Shared>,
 }
 
@@ -107,13 +106,11 @@ impl Downloads {
         client: Arc<Client>,
         blobs: Blobs,
         cache: Option<Cache>,
-        frames: FrameCount,
         on_progress: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
             files: HashMap::new(),
             blobs,
-            frames,
             shared: Arc::new(Shared {
                 client,
                 cache: cache.map(Arc::new),
@@ -149,7 +146,7 @@ impl Downloads {
             server: server.unwrap_or_default(),
             key: key(source),
             shared: self.shared.clone(),
-            visibility: Arc::new(Visibility::new(&self.frames)),
+            visibility: Arc::default(),
             progress: Mutex::default(),
             state: Mutex::new(state),
         });
@@ -584,6 +581,7 @@ mod tests {
     use runtime::HttpHeader;
 
     use super::*;
+    use crate::visibility::FrameCount;
 
     /// Longer than anything here takes.
     const LONG: Duration = Duration::from_secs(20);
@@ -643,13 +641,7 @@ mod tests {
     }
 
     fn downloads() -> Downloads {
-        Downloads::new(
-            Arc::default(),
-            Blobs::default(),
-            None,
-            FrameCount::default(),
-            || {},
-        )
+        Downloads::new(Arc::default(), Blobs::default(), None, || {})
     }
 
     fn wait(download: &Arc<Download>) -> Result<Bytes, Failure> {
@@ -686,13 +678,9 @@ mod tests {
     fn reports_progress() {
         let (server, asked) = serve();
         let (sender, progressed) = channel();
-        let mut downloads = Downloads::new(
-            Arc::default(),
-            Blobs::default(),
-            None,
-            FrameCount::default(),
-            move || sender.send(()).unwrap(),
-        );
+        let mut downloads = Downloads::new(Arc::default(), Blobs::default(), None, move || {
+            sender.send(()).unwrap()
+        });
         let download = downloads.get(&source(server.clone())).unwrap();
         let mut answer = asked.recv_timeout(LONG).unwrap().connection;
         let start = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\n";
@@ -790,7 +778,11 @@ mod tests {
         assert!(asked.recv_timeout(SHORT).is_err());
 
         // One that fails or stops also makes room. The last is the only one on screen.
-        waiting.last().unwrap().visibility.see();
+        waiting
+            .last()
+            .unwrap()
+            .visibility
+            .see(&FrameCount::default());
         next.answer("404 Not Found", "");
         let next = asked.recv_timeout(LONG).unwrap();
         let expected = format!("GET /{} ", MAX_PER_SERVER + 3);
@@ -841,13 +833,7 @@ mod tests {
     /// Like an app that starts with these files on disk.
     fn downloads_in(folder: &Path) -> Downloads {
         let cache = Cache::new(folder.to_owned(), 1_000_000);
-        Downloads::new(
-            Arc::default(),
-            Blobs::default(),
-            Some(cache),
-            FrameCount::default(),
-            || {},
-        )
+        Downloads::new(Arc::default(), Blobs::default(), Some(cache), || {})
     }
 
     #[test]
@@ -988,13 +974,7 @@ mod tests {
     fn opens_blobs() {
         let blobs = Blobs::default();
         let id = blobs.add(b"<file>".to_vec());
-        let mut downloads = Downloads::new(
-            Arc::default(),
-            blobs.clone(),
-            None,
-            FrameCount::default(),
-            || {},
-        );
+        let mut downloads = Downloads::new(Arc::default(), blobs.clone(), None, || {});
         let slice = source(format!("blob:{id}?offset=1&size=4"));
         let download = downloads.get(&slice).unwrap();
         // It stays while something shows it, also at other sizes.

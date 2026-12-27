@@ -43,7 +43,8 @@ struct TextInputEvent;
 struct Transaction;
 struct WindowMetrics;
 
-// React Native's renderer, showing one app in one window.
+// React Native's renderer, showing one app in its windows. Each is known by the tag of its
+// root view, which is also its surface.
 class Fabric final : facebook::react::SchedulerDelegate,
                      facebook::react::LayoutAnimationStatusDelegate {
  public:
@@ -58,10 +59,13 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void start(const std::string& app, const WindowMetrics& metrics);
   // Starts what shows errors, in front of the app. It outlives an app that breaks.
   void startErrors(const WindowMetrics& metrics);
-  void resize(const WindowMetrics& metrics);
+  // Starts what shows another window, with nothing in it. JavaScript renders into it.
+  void open(facebook::react::SurfaceId window, const WindowMetrics& metrics);
+  void close(facebook::react::SurfaceId window);
+  void resize(facebook::react::SurfaceId window, const WindowMetrics& metrics);
   // Has to be called when the system's colors changed.
   void recolor();
-  void takeTransaction(Transaction& transaction);
+  void takeTransaction(facebook::react::SurfaceId window, Transaction& transaction);
   void touch(const Touch& touch);
   void pointer(const PointerEvent& pointer);
   // The view that wants fingers for itself, or zero.
@@ -96,15 +100,17 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void stop();
 
  private:
-  // Null before the app has any views.
-  facebook::react::SharedTouchEventEmitter outermostEmitter() const;
+  // Null before the window has any views.
+  facebook::react::SharedTouchEventEmitter outermostEmitter(
+      facebook::react::SurfaceId window) const;
 
   void startSurface(
       const std::string& name, facebook::react::SurfaceId id, const WindowMetrics& metrics);
   void takeMutations(
       Transaction& transaction, const facebook::react::SurfaceHandler& surface);
-  // Tells the main thread to do something with the next transaction.
-  void addCommand(std::function<void(Transaction&)> command);
+  // Tells the main thread to do something with the next transaction for a view's window.
+  void addCommand(
+      const facebook::react::ShadowView& view, std::function<void(Transaction&)> command);
   void mount(const facebook::react::ShadowView& view);
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
   const facebook::react::ShadowView* findImage(facebook::react::Tag tag) const;
@@ -160,17 +166,17 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // runtimes, because React Native doesn't lock them when starting one.
   std::unique_ptr<const facebook::react::ComponentDescriptorProviderRegistry> components_;
   std::shared_ptr<const TextLayouts> textLayouts_;
-  std::shared_ptr<WindowSize> windowSize_;
+  std::shared_ptr<WindowSizes> windowSizes_;
   std::shared_ptr<Choreographer> choreographer_;
   std::shared_ptr<AnimatedCommits> animatedCommits_;
   std::shared_ptr<const facebook::react::ContextContainer> context_;
   // Changes transactions so that views move to where they should be.
   std::shared_ptr<facebook::react::LayoutAnimationDriver> layoutAnimations_;
   bool isLayoutAnimated_{};
-  // Whether the views still have the old colors.
-  bool isRecolored_{};
+  // The windows whose views still have the old colors.
+  std::unordered_set<facebook::react::SurfaceId> recolored_;
   facebook::react::Scheduler scheduler_;
-  // The app's, and the one for errors once there were any.
+  // One for each window, and the one for errors once there were any.
   std::vector<std::unique_ptr<facebook::react::SurfaceHandler>> surfaces_;
 
   // The mounted views, as last drawn.
@@ -192,7 +198,11 @@ class Fabric final : facebook::react::SchedulerDelegate,
 
   // What JavaScript told views to do since the last transaction.
   std::mutex commandsMutex_;
-  std::vector<std::function<void(Transaction&)>> commands_;
+  struct Command {
+    facebook::react::SurfaceId window;
+    std::function<void(Transaction&)> run;
+  };
+  std::vector<Command> commands_;
   struct ActiveTouch {
     // The touched view's. Kept even if the view goes, because JavaScript has to see
     // the end of every touch.

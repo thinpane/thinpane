@@ -6,7 +6,10 @@ use peniko::{Extend, Fill, ImageBrushRef, ImageData, ImageSampler};
 use runtime::{Frame, Image, ImageSource, ResizeMode};
 
 use crate::downloads::Progress;
-use crate::image_loader::{Failure, ImageLoader, Loading, Picture, Request};
+use crate::{
+    image_loader::{Failure, ImageLoader, Loading, Picture, Request},
+    visibility::FrameCount,
+};
 
 /// What the app is told about an image.
 #[derive(Debug, Clone, PartialEq)]
@@ -243,13 +246,20 @@ impl ImageView {
         })
     }
 
-    pub fn draw(&self, scene: &mut impl PaintScene, transform: Affine, scale: f64) {
+    /// `frames` are the window's.
+    pub fn draw(
+        &self,
+        scene: &mut impl PaintScene,
+        transform: Affine,
+        scale: f64,
+        frames: &FrameCount,
+    ) {
         if let Some(next) = &self.next {
-            next.see();
+            next.see(frames);
         }
         let Some(picture) = self.picture() else {
             if let Some(default) = &self.default {
-                default.draw(scene, transform, scale);
+                default.draw(scene, transform, scale, frames);
             }
             return;
         };

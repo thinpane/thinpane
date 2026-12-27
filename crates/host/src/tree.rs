@@ -20,8 +20,8 @@ use anyrender::PaintScene;
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
 use runtime::{
-    Accessibility, Cursor, ERRORS_ROOT_TAG, MountOperation, Offset, PointerEvents, ROOT_TAG,
-    TextLink, ViewData,
+    Accessibility, Cursor, ERRORS_ROOT_TAG, MountOperation, Offset, PointerEvents, TextLink,
+    ViewData,
 };
 use text::TextLayout;
 
@@ -31,6 +31,7 @@ use crate::{
     image_loader::ImageLoader,
     scrollbars::Scrollbars,
     text_input::TextField,
+    visibility::FrameCount,
 };
 
 pub use accessibility::{ROOT, Request};
@@ -44,8 +45,12 @@ use snapping::Turn;
 
 /// What Fabric mounted, as needed to draw it and to find views under the pointer.
 pub struct ViewTree {
+    /// The tag of the view that contains the others.
+    pub root: i32,
     /// By tag. Always contains the root.
     views: HashMap<i32, View>,
+    /// How many were drawn.
+    frames: FrameCount,
     /// Those whose scroll offset may change with their content.
     scrollable: BTreeSet<i32>,
     /// Which were scrolled since the app was told.
@@ -126,9 +131,12 @@ pub struct Target {
 }
 
 impl ViewTree {
-    pub fn new() -> Self {
+    /// That of a window whose root view has this tag.
+    pub fn new(root: i32) -> Self {
         Self {
-            views: HashMap::from([ROOT_TAG, ERRORS_ROOT_TAG].map(|tag| (tag, View::default()))),
+            root,
+            views: HashMap::from([root, ERRORS_ROOT_TAG].map(|tag| (tag, View::default()))),
+            frames: FrameCount::default(),
             scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
             glides: BTreeMap::new(),
@@ -303,7 +311,7 @@ impl ViewTree {
             let images = self.views.iter().filter(|(_, view)| view.image.is_some());
             self.loading.extend(images.map(|(tag, _)| *tag));
         }
-        loader.start_frame();
+        self.frames.advance();
         let mut events = Vec::new();
         self.loading.retain(|tag| {
             let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());
@@ -313,6 +321,10 @@ impl ViewTree {
             })
         });
         events
+    }
+
+    pub fn awaits_images(&self) -> bool {
+        !self.loading.is_empty()
     }
 
     /// What to tell the app about downloads since the last call. It's also part of
@@ -371,7 +383,7 @@ impl ViewTree {
     /// pixels, and `transform` turns those into physical pixels.
     pub fn draw(&self, scene: &mut impl PaintScene, size: Size, transform: Affine) {
         let window = transform.transform_rect_bbox(size.to_rect());
-        self.draw_children(&self.views[&ROOT_TAG], scene, window, transform);
+        self.draw_children(&self.views[&self.root], scene, window, transform);
         for modal in &self.modals {
             let (moved, opacity) = modal.look(size);
             if opacity <= 0.0 {
@@ -480,7 +492,7 @@ impl ViewTree {
             if let Some(image) = &view.image
                 && is_visible(image.bounds())
             {
-                image.draw(scene, transform, self.scale);
+                image.draw(scene, transform, self.scale, &self.frames);
             }
             if let Some(text) = &view.text
                 && is_visible(text.bounds())
@@ -558,7 +570,7 @@ impl ViewTree {
         let (from_window, cursor) = (Affine::IDENTITY, Cursor::Auto);
         match self.front_modal() {
             Some(modal) => self.hit_test_view(modal, point, from_window, cursor),
-            None => self.hit_test_children(&self.views[&ROOT_TAG], point, from_window, cursor),
+            None => self.hit_test_children(&self.views[&self.root], point, from_window, cursor),
         }
     }
 
@@ -717,7 +729,7 @@ mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use runtime::{
         BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Filter, FilterKind,
-        Frame, Offset, Outline, Scrolling, Snapping, Transform,
+        Frame, Offset, Outline, ROOT_TAG, Scrolling, Snapping, Transform,
     };
 
     use super::*;
@@ -821,7 +833,7 @@ mod tests {
     /// A view with two children that overlap from (30, 10) to (40, 20) in the
     /// window. The second is in front, and reaches out of the parent.
     pub(super) fn family() -> ViewTree {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         insert(&mut tree, 2, ROOT_TAG, 0, view(10.0, 0.0, 50.0, 50.0));
         insert(&mut tree, 6, 2, 0, view(20.0, 10.0, 100.0, 10.0));
         insert(&mut tree, 4, 2, 0, view(0.0, 0.0, 30.0, 30.0));
@@ -1083,7 +1095,7 @@ mod tests {
 
     #[test]
     fn draws_what_is_seen_through_filters() {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         insert(&mut tree, 2, ROOT_TAG, 0, view(-60.0, 0.0, 50.0, 50.0));
         assert_eq!(drawn(&tree).len(), 0);
         data(&mut tree, 2).filters = vec![Filter {
@@ -1114,7 +1126,7 @@ mod tests {
     /// The view fills the window, and scrolls 100 in both directions. The other
     /// is inside, and scrolls 50 down.
     fn nested_scroll_views() -> ViewTree {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut scroll_view = |tag, parent, x, y| {
             let mut view = view(0.0, 0.0, 100.0, 100.0);
             view.clips = true;
@@ -1251,7 +1263,7 @@ mod tests {
     /// Adds an item of 50 before others in a view that keeps its place, and
     /// returns how far that's scrolled then.
     fn scroll_after_adding_an_item(from: f64, follows_within: f32) -> f64 {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let scroll_view = |range| {
             let mut view = view(0.0, 0.0, 100.0, 100.0);
             view.scrolling.range.y = range;
@@ -1297,7 +1309,7 @@ mod tests {
 
     #[test]
     fn stays_as_far_from_the_right() {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let scroll_view = |range| {
             let mut view = view(0.0, 0.0, 100.0, 100.0);
             view.scrolling.range.x = range;
@@ -1340,7 +1352,7 @@ mod tests {
 
     #[test]
     fn keeps_items_in_place_that_all_fitted() {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut scroll_view = view(0.0, 0.0, 100.0, 100.0);
         scroll_view.scrolling.keeps_from = 0;
         insert(&mut tree, 2, ROOT_TAG, 0, scroll_view.clone());

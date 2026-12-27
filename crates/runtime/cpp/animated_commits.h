@@ -33,6 +33,11 @@ class AnimatedCommits final : public facebook::react::UIManagerCommitHook {
     return last;
   }
 
+  void forget(facebook::react::SurfaceId surface) {
+    std::lock_guard lock(mutex_);
+    surfaces_.erase(surface);
+  }
+
   void commitHookWasRegistered(const facebook::react::UIManager&) noexcept override {}
   void commitHookWasUnregistered(const facebook::react::UIManager&) noexcept override {}
 

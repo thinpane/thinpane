@@ -20,8 +20,8 @@ use anyrender::{PaintScene, WindowRenderer, recording::Scene};
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size, Vec2};
 use runtime::{
-    ColorScheme, LayoutDirection, Modifiers, Offset, Preferences, Runtime, ScrollPhase,
-    WindowMetrics, WindowRequest, WindowState,
+    ColorScheme, LayoutDirection, Modifiers, Offset, Preferences, ROOT_TAG, Runtime, ScrollPhase,
+    WindowMetrics, WindowRequest, WindowShape, WindowState,
 };
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::WindowAttributesExtWayland;
@@ -30,7 +30,7 @@ use winit::{
     event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoopProxy},
     keyboard::PhysicalKey,
-    window::{Fullscreen, Window},
+    window::{Fullscreen, Window, WindowId},
 };
 
 use closing::{Answer, Closing};
@@ -97,6 +97,8 @@ pub struct OpenWindow {
     is_focused: bool,
     blink: Blink,
     frames: Frames,
+    /// When something in it changes by itself.
+    next_change: Option<Instant>,
     input_method: InputMethod,
     /// The app's.
     clipboard: Rc<Clipboard>,
@@ -153,18 +155,36 @@ impl WindowParts {
     }
 }
 
+/// What a window is like when it opens.
+pub struct Opening<'a> {
+    /// The tag of its root view, by which the app knows it.
+    pub root: i32,
+    pub title: &'a str,
+    pub shape: WindowShape,
+    /// The app's choice, if it doesn't follow the system.
+    pub color_scheme: Option<ColorScheme>,
+}
+
 /// Makes a window for an app, without anything in it.
 pub fn create(
     event_loop: &ActiveEventLoop,
     app: &App,
+    opening: &Opening,
     preferences: &Preferences,
     proxy: EventLoopProxy<Wake>,
 ) -> (Arc<Window>, Accessibility) {
+    let WindowShape {
+        width,
+        height,
+        min_width,
+        min_height,
+    } = opening.shape;
+    let theme = appearance::theme(preferences.color_scheme, opening.color_scheme);
     let attributes = Window::default_attributes()
-        .with_title(app.title)
-        .with_inner_size(LogicalSize::new(app.width, app.height))
-        .with_min_inner_size(LogicalSize::new(app.min_width, app.min_height))
-        .with_theme(appearance::theme(preferences.color_scheme, None))
+        .with_title(opening.title)
+        .with_inner_size(LogicalSize::new(width, height))
+        .with_min_inner_size(LogicalSize::new(min_width, min_height))
+        .with_theme(theme)
         // Assistive tools have to know of it before it's shown.
         .with_visible(false);
     // How the desktop finds the app's name and icon. It's the same for X11.
@@ -173,21 +193,21 @@ pub fn create(
     let window = event_loop
         .create_window(attributes)
         .expect("failed to create a window");
-    let accessibility = Accessibility::new(event_loop, &window, proxy);
+    let accessibility = Accessibility::new(event_loop, &window, opening.root, proxy);
     window.set_visible(true);
     (Arc::new(window), accessibility)
 }
 
 impl OpenWindow {
-    /// Puts an app that just started in a window.
+    /// Puts an app in a window, which has nothing in it yet.
     pub fn new(
-        title: &str,
+        opening: &Opening,
         app: AppParts,
         parts: WindowParts,
         preferences: &Preferences,
         proxy: EventLoopProxy<Wake>,
     ) -> Self {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(opening.root);
         tree.reduces_motion = preferences.reduced_motion;
         parts.window.request_redraw();
         Self {
@@ -205,18 +225,20 @@ impl OpenWindow {
             pull: None,
             renderer: parts.renderer,
             accessibility: parts.accessibility,
-            title: title.to_owned(),
-            closing: Closing::default(),
+            title: opening.title.to_owned(),
+            // The app opened the others, so only it can close them.
+            closing: Closing::new(opening.root != ROOT_TAG),
             state: WindowState::default(),
             is_occluded: parts.is_occluded,
             is_focused: parts.is_focused,
             blink: Blink::default(),
             frames: Frames::default(),
+            next_change: None,
             input_method: parts.input_method,
             clipboard: app.clipboard,
             menu: None,
             proxy,
-            color_scheme: preferences.color_scheme,
+            color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),
             window: parts.window,
         }
     }
@@ -240,11 +262,44 @@ impl OpenWindow {
         }
     }
 
-    /// Tells an app what the one before it in the window knew.
-    pub fn report_all(&mut self) {
-        self.report_visibility();
-        self.report_state();
-        self.report_assistance();
+    /// Has to be called before it closes without the app.
+    pub fn leave_app(&mut self) {
+        self.let_go_of_all();
+        self.mouse_left();
+    }
+
+    /// The tag of its root view.
+    pub fn root(&self) -> i32 {
+        self.tree.root
+    }
+
+    pub fn id(&self) -> WindowId {
+        self.window.id()
+    }
+
+    pub fn direction(&self) -> LayoutDirection {
+        self.metrics.direction
+    }
+
+    /// Whether some of it can be seen, as far as the system tells.
+    pub fn is_shown(&self) -> bool {
+        let size = self.window.inner_size();
+        let is_minimized = size.width == 0 || size.height == 0;
+        !self.is_occluded && !is_minimized
+    }
+
+    /// Whether it has the keyboard.
+    pub fn is_focused(&self) -> bool {
+        self.is_focused
+    }
+
+    /// Whether there are assistive tools.
+    pub fn is_assisted(&self) -> bool {
+        self.accessibility.is_used()
+    }
+
+    pub fn awaits_images(&self) -> bool {
+        self.tree.awaits_images()
     }
 
     pub fn show_problem(&mut self, problem: String) {
@@ -275,11 +330,6 @@ impl OpenWindow {
         }
     }
 
-    pub fn assistance_changed(&mut self) {
-        self.update_accessibility();
-        self.report_assistance();
-    }
-
     pub fn announce(&mut self, text: &str, is_urgent: bool) {
         if self.accessibility.announce(text, is_urgent) {
             self.update_accessibility();
@@ -304,7 +354,7 @@ impl OpenWindow {
         self.window.set_theme(appearance::theme(system, chosen));
     }
 
-    /// Does what the app wants of the window. Closing it isn't up to the window.
+    /// Does what the app wants of the window. Opening and closing it isn't up to the window.
     pub fn handle_request(&mut self, request: WindowRequest, app_title: &str) {
         match request {
             WindowRequest::SetTitle(title) => {
@@ -314,7 +364,7 @@ impl OpenWindow {
             }
             WindowRequest::AskBeforeClosing(asks) => self.closing.asks = asks,
             WindowRequest::Asked => self.closing.answered(),
-            WindowRequest::Close => {}
+            WindowRequest::Open(..) | WindowRequest::Close => {}
             WindowRequest::Minimize => self.window.set_minimized(true),
             WindowRequest::Maximize(is_maximized) => self.window.set_maximized(is_maximized),
             WindowRequest::FullScreen(is_full_screen) => {
@@ -325,32 +375,42 @@ impl OpenWindow {
         }
     }
 
-    /// The user wants to close it. Returns whether it closes now.
+    /// The user wants to close it. Returns whether that's not up to the app, or it's stuck.
     pub fn request_close(&mut self) -> bool {
         match self.closing.request(Instant::now()) {
             Answer::Close => return true,
-            Answer::AskApp => self.runtime.ask_to_close(),
+            Answer::AskApp => self.runtime.ask_to_close(self.root()),
             Answer::Wait => {}
         }
         false
     }
 
-    /// When something in it changes by itself.
-    pub fn next_change(&self) -> Option<Instant> {
-        self.blink
+    /// Does what doesn't wait for a frame, and returns when something in it changes by
+    /// itself.
+    pub fn check_time(&mut self) -> Option<Instant> {
+        let now = Instant::now();
+        self.check_held_finger(now);
+        if self.tree.bars.take_due(now) {
+            self.window.request_redraw();
+        }
+        self.next_change = self
+            .blink
             .next(Instant::now())
             .into_iter()
             .chain(self.frames.next())
             .chain(self.fingers.next_hold())
             .chain(self.tree.bars.next())
-            .min()
+            .min();
+        self.next_change
     }
 
-    /// Does what doesn't wait for a frame.
-    pub fn check_time(&mut self) {
-        let now = Instant::now();
-        self.check_held_finger(now);
-        if self.tree.bars.take_due(now) {
+    pub fn request_redraw(&self) {
+        self.window.request_redraw();
+    }
+
+    /// Has to be called when time has passed.
+    pub fn redraw_if_due(&self) {
+        if self.next_change.is_some_and(|next| next <= Instant::now()) {
             self.window.request_redraw();
         }
     }
@@ -358,10 +418,6 @@ impl OpenWindow {
     /// Has to be called with all events, before anything else is done with them.
     pub fn tell_assistance(&mut self, event: &WindowEvent) {
         self.accessibility.handle(&self.window, event);
-    }
-
-    pub fn request_redraw(&self) {
-        self.window.request_redraw();
     }
 
     /// Whether an event is a press that lets JavaScript go on, as the app can't hear of it.
@@ -385,7 +441,6 @@ impl OpenWindow {
             // when it shows again.
             WindowEvent::Occluded(is_occluded) => {
                 self.is_occluded = is_occluded;
-                self.report_visibility();
                 if !is_occluded {
                     self.frames.forget();
                     self.window.request_redraw();
@@ -426,14 +481,8 @@ impl OpenWindow {
             WindowEvent::MouseWheel { delta, phase, .. } => self.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
                 if !is_focused {
-                    self.close_menu();
-                    self.tree.release_scrollbar();
-                    // The release may never come.
-                    self.pointer.cancel(&self.tree, &self.runtime);
-                    self.cancel_fingers();
-                    self.shortcut_keys.clear();
+                    self.let_go_of_all();
                 }
-                self.runtime.set_focused(is_focused);
                 self.is_focused = is_focused;
                 self.report_metrics(font_scale);
                 if self.tree.cursor().is_some() {
@@ -443,11 +492,20 @@ impl OpenWindow {
             _ => {}
         }
     }
+
+    /// Lets go of everything that's held, as the end of that may never come.
+    fn let_go_of_all(&mut self) {
+        self.close_menu();
+        self.tree.release_scrollbar();
+        self.pointer.cancel(&self.tree, &self.runtime);
+        self.cancel_fingers();
+        self.shortcut_keys.clear();
+    }
+
     pub fn resize(&mut self, font_scale: f32) {
         self.close_menu();
         self.frames.forget();
         self.report_metrics(font_scale);
-        self.report_visibility();
         self.report_state();
         self.window.request_redraw();
     }
@@ -459,7 +517,7 @@ impl OpenWindow {
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
             self.metrics = metrics;
-            self.runtime.resize(metrics);
+            self.runtime.resize(self.root(), metrics);
         }
     }
 
@@ -470,27 +528,27 @@ impl OpenWindow {
         };
         if state != self.state {
             self.state = state;
-            self.runtime.set_window_state(state);
+            self.runtime.set_window_state(self.root(), state);
         }
     }
 
-    fn report_visibility(&self) {
-        let size = self.window.inner_size();
-        let is_minimized = size.width == 0 || size.height == 0;
-        self.runtime.set_visible(!self.is_occluded && !is_minimized);
-    }
-
-    pub fn draw(&mut self, images: &mut ImageLoader) {
+    /// `runs_app` is whether animations and what else waits for a frame run with those of
+    /// this window.
+    pub fn draw(&mut self, images: &mut ImageLoader, runs_app: bool) {
         let physical = self.window.inner_size();
         if physical.width == 0 || physical.height == 0 {
             return;
         }
         let is_compared = self.frames.start();
-        self.runtime.start_frame();
+        if runs_app {
+            self.runtime.start_frame();
+        }
         self.tree.set_assisted(self.accessibility.is_used());
         // Changes wait for the next frame, so that several can share it.
-        self.tree.apply(self.runtime.take_transaction());
-        self.runtime.run_animations();
+        self.tree.apply(self.runtime.take_transaction(self.root()));
+        if runs_app {
+            self.runtime.run_animations();
+        }
         let now = Instant::now();
         let is_gliding = self.tree.move_glides(now);
         if is_gliding {
@@ -499,7 +557,7 @@ impl OpenWindow {
         }
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
-        self.tree.apply(self.runtime.take_transaction());
+        self.tree.apply(self.runtime.take_transaction(self.root()));
         let is_moving = self.tree.move_modals(now) || is_gliding;
         // The app may have taken the focus from its field, or removed the text.
         let text = self.tree.menu().map(|(text, _)| text);
@@ -577,11 +635,6 @@ impl OpenWindow {
         Duration::from_secs(1000) / rate
     }
 
-    /// Tells the app whether there are assistive tools.
-    fn report_assistance(&self) {
-        self.runtime.set_assisted(self.accessibility.is_used());
-    }
-
     pub fn assist(&mut self, request: &ActionRequest) {
         if let Some(menu) = &mut self.menu {
             let pressed = menu.perform(request.action, request.target_node);
@@ -596,7 +649,7 @@ impl OpenWindow {
         }
     }
 
-    fn update_accessibility(&mut self) {
+    pub fn update_accessibility(&mut self) {
         let scale = self.window.scale_factor();
         let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
         let size = Size::new(size.width, size.height);

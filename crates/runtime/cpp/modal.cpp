@@ -14,13 +14,30 @@ using State = react::ModalHostViewShadowNode::ConcreteState;
 
 } // namespace
 
-const char WindowSizeKey[] = "WindowSize";
+const char WindowSizesKey[] = "WindowSizes";
+
+void WindowSizes::set(react::SurfaceId surface, react::Size size) {
+  std::lock_guard lock(mutex_);
+  sizes_[surface] = size;
+}
+
+react::Size WindowSizes::get(react::SurfaceId surface) const {
+  std::lock_guard lock(mutex_);
+  // The window may have closed.
+  auto size = sizes_.find(surface);
+  return size == sizes_.end() ? react::Size{} : size->second;
+}
+
+void WindowSizes::remove(react::SurfaceId surface) {
+  std::lock_guard lock(mutex_);
+  sizes_.erase(surface);
+}
 
 react::State::Shared ModalComponentDescriptor::createInitialState(
     const react::Props::Shared&, const react::ShadowNodeFamily::Shared& family) const {
-  const auto window = contextContainer_->at<std::shared_ptr<const WindowSize>>(WindowSizeKey);
+  const auto sizes = contextContainer_->at<std::shared_ptr<const WindowSizes>>(WindowSizesKey);
   return std::make_shared<State>(
-      std::make_shared<const react::ModalHostViewState>(window->load()), family);
+      std::make_shared<const react::ModalHostViewState>(sizes->get(family->getSurfaceId())), family);
 }
 
 void ModalComponentDescriptor::adopt(react::ShadowNode& node) const {

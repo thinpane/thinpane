@@ -85,6 +85,26 @@ fn reloads_in_the_same_window() {
 
 #[test]
 #[cfg(debug_assertions)]
+fn closes_other_windows_to_reload() {
+    let printed = output("reload-windows.log");
+    let entry = "crates/window-tests/app/reload.js";
+    let mut app = open_other(entry, "ReloadingWindow", &printed, (300, 100));
+    for other in 1..=2 {
+        app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+        app.click(50, 50);
+        app.use_window(other);
+        app.wait_for(|picture| picture.pixel(50, 50) == RED);
+        app.click(50, 50);
+        app.wait_until_closed();
+        app.use_window(0);
+    }
+    app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    assert_eq!(app.opened_windows(), 3);
+    assert!(app.close().success());
+}
+
+#[test]
+#[cfg(debug_assertions)]
 fn says_where_errors_are() {
     let _turn = take_turn();
     let printed = output("error.log");

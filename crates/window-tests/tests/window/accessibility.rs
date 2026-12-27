@@ -564,6 +564,27 @@ fn tells_screen_readers_only_of_the_modal() {
 }
 
 #[test]
+fn screen_readers_can_use_all_windows() {
+    let (mut desktop, mut app) = Desktop::open("ToldWindows", true);
+    let mut reader = desktop.wait(&mut app);
+    let main = "window \"ToldWindows\" focused\n  button \"Open\"\n";
+    reader.wait_for(&mut app, main);
+    reader.act("Open", Act::Press).unwrap();
+    let both = r#"window "Other" focused
+  button "Send"
+  text "Not sent"
+window "ToldWindows"
+  button "Open"
+"#;
+    reader.wait_for(&mut app, both);
+    reader.act("Send", Act::Press).unwrap();
+    // It's said in the window with the keyboard.
+    reader.wait_for_announcement(&mut app, "Done");
+    let sent = "text \"Sent\"\n  text \"Done\"";
+    reader.wait_for(&mut app, &both.replace("text \"Not sent\"", sent));
+}
+
+#[test]
 fn buttons_do_what_the_user_wants() {
     let (mut desktop, mut app) = Desktop::open("UsedButtons", true);
     let reader = desktop.wait(&mut app);

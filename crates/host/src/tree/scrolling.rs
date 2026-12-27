@@ -607,7 +607,7 @@ mod tests {
 
     /// A view that can scroll by 200.
     fn scroll_view() -> ViewTree {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut data = view(0.0, 0.0, 100.0, 100.0);
         data.scrolling.range = Offset { x: 0.0, y: 200.0 };
         insert(&mut tree, TAG, ROOT_TAG, 0, data);

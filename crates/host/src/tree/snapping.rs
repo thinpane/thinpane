@@ -291,7 +291,7 @@ mod tests {
 
     /// A view that's 100 high and can scroll by 1000.
     fn scroll_view(snapping: Snapping) -> ViewTree {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut data = view(0.0, 0.0, 100.0, 100.0);
         data.scrolling.range = Offset { x: 0.0, y: 1000.0 };
         data.snapping = snapping;
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn counts_from_the_right() {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut data = view(0.0, 0.0, 100.0, 100.0);
         data.scrolling.range = Offset { x: 1000.0, y: 0.0 };
         data.scrolling.horizontal = true;

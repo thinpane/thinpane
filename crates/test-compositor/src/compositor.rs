@@ -1,6 +1,7 @@
 //! The Wayland side: what the app talks to.
 
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::Write,
     mem,
@@ -90,7 +91,7 @@ pub const MAIN_BUTTON: u32 = 0x110;
 pub const RIGHT_BUTTON: u32 = 0x111;
 pub const MIDDLE_BUTTON: u32 = 0x112;
 
-/// The screen the window opens on, whose size it has when it's maximized or full screen.
+/// The screen windows open on, whose size it has when it's maximized or full screen.
 const SCREEN: (i32, i32) = (400, 300);
 const OTHER_SCREEN: (i32, i32) = (500, 200);
 
@@ -107,24 +108,20 @@ pub struct Compositor {
     touchscreen: TouchHandle<Self>,
     keyboard: KeyboardHandle<Self>,
     renderer: GlesRenderer,
-    /// The window's, unless the app chooses it.
+    /// The first window's, unless the app chooses it.
     size: Option<Size<i32, Logical>>,
-    /// The same when it's neither maximized nor full screen.
-    usual_size: Option<Size<i32, Logical>>,
-    pub is_minimized: bool,
-    /// The one with the window is the first.
+    /// The one with the windows is the first.
     screens: [Output; 2],
     /// How many pixels a screen has for each of those.
     scale: f64,
     started: Instant,
-    window: Option<ToplevelSurface>,
+    /// By how many opened before.
+    windows: BTreeMap<u32, Window>,
     pub opened_windows: u32,
+    /// The one that everything is about.
+    pub current: u32,
     /// The name of the mouse cursor, unless it's hidden.
     pub cursor: Option<&'static str>,
-    /// What the window shows.
-    pub picture: Option<Picture>,
-    /// How many frames the window has shown.
-    pub frames: u64,
     /// Whether frames are copied to `picture`.
     pub copies_frames: bool,
     /// Whether the app only draws the next frame when it's told to.
@@ -139,6 +136,45 @@ pub struct Compositor {
     pub input_method: InputMethod,
     /// Where the app waits for texts that never come.
     unanswered: Vec<OwnedFd>,
+}
+
+pub struct Window {
+    toplevel: ToplevelSurface,
+    /// Unless the app chooses it.
+    size: Option<Size<i32, Logical>>,
+    /// The same when it's neither maximized nor full screen.
+    usual_size: Option<Size<i32, Logical>>,
+    pub is_minimized: bool,
+    /// What it shows.
+    pub picture: Option<Picture>,
+    /// How many frames it has shown.
+    pub frames: u64,
+    /// Whether it's behind others, where desktops don't ask for any more.
+    is_hidden: bool,
+    /// Of frames that it drew since then.
+    held: Vec<WlCallback>,
+}
+
+impl Window {
+    fn new(toplevel: ToplevelSurface, size: Option<Size<i32, Logical>>) -> Self {
+        Self {
+            toplevel,
+            size,
+            usual_size: size,
+            is_minimized: false,
+            picture: None,
+            frames: 0,
+            is_hidden: false,
+            held: Vec::new(),
+        }
+    }
+
+    pub fn title(&self) -> Option<String> {
+        with_states(self.toplevel.wl_surface(), |states| {
+            let window = states.data_map.get::<XdgToplevelSurfaceData>().unwrap();
+            window.lock().unwrap().title.clone()
+        })
+    }
 }
 
 impl Compositor {
@@ -184,16 +220,13 @@ impl Compositor {
             keyboard,
             renderer,
             size,
-            usual_size: size,
-            is_minimized: false,
             screens,
             scale,
             started: Instant::now(),
-            window: None,
+            windows: BTreeMap::new(),
             opened_windows: 0,
+            current: 0,
             cursor: None,
-            picture: None,
-            frames: 0,
             copies_frames: true,
             is_paced: false,
             callbacks: Vec::new(),
@@ -208,7 +241,7 @@ impl Compositor {
     }
 
     pub fn move_mouse(&mut self, x: u32, y: u32) {
-        let window = self.window().wl_surface().clone();
+        let window = self.surface().clone();
         let event = MotionEvent {
             location: middle(x, y),
             serial: SERIAL_COUNTER.next_serial(),
@@ -299,7 +332,10 @@ impl Compositor {
 
     /// Gives the window the keyboard, or takes it away.
     pub fn focus_window(&mut self, is_focused: bool) {
-        let window = is_focused.then(|| self.window().wl_surface().clone());
+        self.give_keyboard(is_focused.then(|| self.surface().clone()));
+    }
+
+    fn give_keyboard(&mut self, window: Option<WlSurface>) {
         let keyboard = self.keyboard.clone();
         let last = keyboard.current_focus();
         self.input_method.focus(window.as_ref(), last.as_ref());
@@ -339,7 +375,7 @@ impl Compositor {
     }
 
     pub fn put_finger(&mut self, finger: u32, x: u32, y: u32) {
-        let window = self.window().wl_surface().clone();
+        let window = self.surface().clone();
         let event = touch::DownEvent {
             slot: Some(finger).into(),
             location: middle(x, y),
@@ -357,7 +393,7 @@ impl Compositor {
     }
 
     fn move_finger_partly(&mut self, finger: u32, x: u32, y: u32) {
-        let window = self.window().wl_surface().clone();
+        let window = self.surface().clone();
         let event = touch::MotionEvent {
             slot: Some(finger).into(),
             location: middle(x, y),
@@ -385,16 +421,19 @@ impl Compositor {
     }
 
     pub fn close_window(&self) {
-        self.window().send_close();
+        self.window().toplevel.send_close();
     }
 
     pub fn maximize_window(&mut self, is_maximized: bool) {
-        self.set_state(xdg_toplevel::State::Maximized, is_maximized);
+        let window = self.window().toplevel.clone();
+        self.set_state(&window, xdg_toplevel::State::Maximized, is_maximized);
     }
 
-    fn set_state(&mut self, state: xdg_toplevel::State, is_set: bool) {
-        let window = self.window().clone();
-        self.size = window.with_pending_state(|pending| {
+    fn set_state(&mut self, window: &ToplevelSurface, state: xdg_toplevel::State, is_set: bool) {
+        let Some(window) = self.find_toplevel(window) else {
+            return;
+        };
+        window.size = window.toplevel.with_pending_state(|pending| {
             if is_set {
                 pending.states.set(state);
             } else {
@@ -405,38 +444,43 @@ impl Compositor {
             pending.size = if is_large {
                 Some(SCREEN.into())
             } else {
-                self.usual_size
+                window.usual_size
             };
             pending.size
         });
-        window.send_configure();
+        window.toplevel.send_configure();
     }
 
     pub fn change_screen(&mut self) {
-        self.screens[0].leave(self.window().wl_surface());
+        for window in self.windows.values() {
+            self.screens[0].leave(window.toplevel.wl_surface());
+            self.screens[1].enter(window.toplevel.wl_surface());
+        }
         self.screens.swap(0, 1);
-        self.screens[0].enter(self.window().wl_surface());
     }
 
     pub fn min_size(&self) -> Size<i32, Logical> {
-        with_states(self.window().wl_surface(), |states| {
+        with_states(self.surface(), |states| {
             let mut state = states.cached_state.get::<SurfaceCachedState>();
             state.current().min_size
         })
     }
 
     pub fn app_id(&self) -> Option<String> {
-        with_states(self.window().wl_surface(), |states| {
+        with_states(self.surface(), |states| {
             let window = states.data_map.get::<XdgToplevelSurfaceData>().unwrap();
             window.lock().unwrap().app_id.clone()
         })
     }
 
-    pub fn title(&self) -> Option<String> {
-        with_states(self.window.as_ref()?.wl_surface(), |states| {
-            let window = states.data_map.get::<XdgToplevelSurfaceData>().unwrap();
-            window.lock().unwrap().title.clone()
-        })
+    pub fn hide_window(&mut self, is_hidden: bool) {
+        let window = self.windows.get_mut(&self.current);
+        let window = window.expect("the app has no such window");
+        window.is_hidden = is_hidden;
+        if !is_hidden {
+            self.callbacks.append(&mut window.held);
+            self.next_frame();
+        }
     }
 
     /// Tells the app to draw the next frame.
@@ -447,8 +491,29 @@ impl Compositor {
         }
     }
 
-    fn window(&self) -> &ToplevelSurface {
-        self.window.as_ref().expect("the app has no window")
+    /// The current one, if it's open.
+    pub fn find_window(&self) -> Option<&Window> {
+        self.windows.get(&self.current)
+    }
+
+    fn window(&self) -> &Window {
+        self.find_window().expect("the app has no such window")
+    }
+
+    fn surface(&self) -> &WlSurface {
+        self.window().toplevel.wl_surface()
+    }
+
+    fn find_toplevel(&mut self, toplevel: &ToplevelSurface) -> Option<&mut Window> {
+        let mut windows = self.windows.values_mut();
+        windows.find(|window| window.toplevel == *toplevel)
+    }
+
+    fn number(&self, surface: &WlSurface) -> Option<u32> {
+        let mut windows = self.windows.iter();
+        windows
+            .find(|(_, window)| window.toplevel.wl_surface() == surface)
+            .map(|(number, _)| *number)
     }
 
     fn time(&self) -> u32 {
@@ -544,13 +609,14 @@ impl CompositorHandler for Compositor {
 
     fn commit(&mut self, surface: &WlSurface) {
         // Mouse cursors are surfaces too.
-        let Some(window) = self.window.as_ref().filter(|w| w.wl_surface() == surface) else {
+        let Some(number) = self.number(surface) else {
             return;
         };
-        // An app starts with an empty commit, to ask how big its window is.
-        if !window.is_initial_configure_sent() {
-            window.send_configure();
-            self.focus_window(true);
+        // A window starts with an empty commit, to ask how big it is.
+        let toplevel = &self.windows[&number].toplevel;
+        if !toplevel.is_initial_configure_sent() {
+            toplevel.send_configure();
+            self.give_keyboard(Some(surface.clone()));
             return;
         }
 
@@ -564,24 +630,32 @@ impl CompositorHandler for Compositor {
         });
         match buffer {
             Some(BufferAssignment::NewBuffer(buffer)) => {
-                if self.copies_frames {
+                let picture = self.copies_frames.then(|| self.read(&buffer));
+                let window = self.windows.get_mut(&number).unwrap();
+                if let Some(picture) = picture {
                     // An app can draw before it knows the scale.
-                    let picture = self.read(&buffer);
-                    let is_expected = self.size.is_none_or(|size| {
+                    let is_expected = window.size.is_none_or(|size| {
                         let size = size.to_f64().to_physical(self.scale).to_i32_round::<i32>();
                         (picture.width() as i32, picture.height() as i32) == (size.w, size.h)
                     });
                     if is_expected {
-                        self.picture = Some(picture);
+                        window.picture = Some(picture);
                     }
                 }
-                self.frames += 1;
+                window.frames += 1;
                 buffer.release();
             }
-            Some(BufferAssignment::Removed) => self.picture = None,
+            Some(BufferAssignment::Removed) => {
+                self.windows.get_mut(&number).unwrap().picture = None;
+            }
             None => {}
         }
         // The frame is on screen, so the app can draw the next one.
+        let window = self.windows.get_mut(&number).unwrap();
+        if window.is_hidden {
+            window.held.extend(callbacks);
+            return;
+        }
         self.callbacks.extend(callbacks);
         if !self.is_paced {
             self.next_frame();
@@ -595,39 +669,42 @@ impl XdgShellHandler for Compositor {
     }
 
     fn new_toplevel(&mut self, window: ToplevelSurface) {
-        assert!(self.window.is_none(), "only one window is supported");
+        // The others have the size that the app gives them.
+        let size = self.size.filter(|_| self.windows.is_empty());
         window.with_pending_state(|state| {
-            state.size = self.size;
+            state.size = size;
             state.states.set(xdg_toplevel::State::Activated);
         });
         self.screens[0].enter(window.wl_surface());
-        self.window = Some(window);
+        self.windows
+            .insert(self.opened_windows, Window::new(window, size));
         self.opened_windows += 1;
     }
 
-    fn toplevel_destroyed(&mut self, _: ToplevelSurface) {
-        self.window = None;
-        self.picture = None;
+    fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
+        self.windows.retain(|_, other| other.toplevel != window);
     }
 
-    fn maximize_request(&mut self, _: ToplevelSurface) {
-        self.maximize_window(true);
+    fn maximize_request(&mut self, window: ToplevelSurface) {
+        self.set_state(&window, xdg_toplevel::State::Maximized, true);
     }
 
-    fn unmaximize_request(&mut self, _: ToplevelSurface) {
-        self.maximize_window(false);
+    fn unmaximize_request(&mut self, window: ToplevelSurface) {
+        self.set_state(&window, xdg_toplevel::State::Maximized, false);
     }
 
-    fn fullscreen_request(&mut self, _: ToplevelSurface, _: Option<WlOutput>) {
-        self.set_state(xdg_toplevel::State::Fullscreen, true);
+    fn fullscreen_request(&mut self, window: ToplevelSurface, _: Option<WlOutput>) {
+        self.set_state(&window, xdg_toplevel::State::Fullscreen, true);
     }
 
-    fn unfullscreen_request(&mut self, _: ToplevelSurface) {
-        self.set_state(xdg_toplevel::State::Fullscreen, false);
+    fn unfullscreen_request(&mut self, window: ToplevelSurface) {
+        self.set_state(&window, xdg_toplevel::State::Fullscreen, false);
     }
 
-    fn minimize_request(&mut self, _: ToplevelSurface) {
-        self.is_minimized = true;
+    fn minimize_request(&mut self, window: ToplevelSurface) {
+        if let Some(window) = self.find_toplevel(&window) {
+            window.is_minimized = true;
+        }
     }
 
     fn new_popup(&mut self, _: PopupSurface, _: PositionerState) {

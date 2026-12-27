@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 /// How long the app has to answer, before the user can close the window without it.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Closing {
     /// Whether the app wants to be asked.
     pub asks: bool,
@@ -22,6 +22,10 @@ pub enum Answer {
 }
 
 impl Closing {
+    pub fn new(asks: bool) -> Self {
+        Self { asks, asked: None }
+    }
+
     pub fn request(&mut self, now: Instant) -> Answer {
         if !self.asks {
             return Answer::Close;
@@ -49,7 +53,7 @@ mod tests {
     #[test]
     fn closes_without_an_app_that_is_stuck() {
         let start = Instant::now();
-        let mut closing = Closing::default();
+        let mut closing = Closing::new(false);
         assert_eq!(closing.request(start), Answer::Close);
 
         closing.asks = true;

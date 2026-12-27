@@ -11,6 +11,7 @@
 #include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
 #include "settler.h"
+#include "window.h"
 
 namespace host {
 
@@ -21,6 +22,13 @@ namespace {
 
 using OnState = react::AsyncCallback<bool>;
 using OnError = react::AsyncCallback<jsi::Object>;
+
+jsi::Object toObject(jsi::Runtime& runtime, bool isMaximized, bool isFullScreen) {
+  jsi::Object state(runtime);
+  state.setProperty(runtime, "isMaximized", isMaximized);
+  state.setProperty(runtime, "isFullScreen", isFullScreen);
+  return state;
+}
 
 // iOS's, which `AccessibilityInfo` uses anywhere but on Android.
 class AccessibilityManager final
@@ -231,11 +239,15 @@ void Environment::setAssisted(bool isAssisted) {
   set(&Environment::isAssisted_, isAssisted, "screenReaderChanged");
 }
 
-void Environment::setWindowState(const WindowState& state) {
-  jsInvoker_->invokeAsync([self = shared_from_this(), state](jsi::Runtime& runtime) {
-    self->isMaximized_ = state.is_maximized;
-    self->isFullScreen_ = state.is_full_screen;
-    emitDeviceEvent(runtime, "windowStateChanged", self->windowState(runtime));
+void Environment::setWindowState(int32_t window, const WindowState& state) {
+  jsInvoker_->invokeAsync([self = shared_from_this(), window, state](jsi::Runtime& runtime) {
+    if (window == kMainWindow) {
+      self->isMaximized_ = state.is_maximized;
+      self->isFullScreen_ = state.is_full_screen;
+    }
+    auto event = toObject(runtime, state.is_maximized, state.is_full_screen);
+    event.setProperty(runtime, "window", window);
+    emitDeviceEvent(runtime, "windowStateChanged", std::move(event));
   });
 }
 
@@ -287,10 +299,7 @@ bool Environment::hasHighContrast() const {
 }
 
 jsi::Object Environment::windowState(jsi::Runtime& runtime) const {
-  jsi::Object state(runtime);
-  state.setProperty(runtime, "isMaximized", isMaximized_);
-  state.setProperty(runtime, "isFullScreen", isFullScreen_);
-  return state;
+  return toObject(runtime, isMaximized_, isFullScreen_);
 }
 
 std::shared_ptr<react::TurboModule> makeAccessibilityManager(

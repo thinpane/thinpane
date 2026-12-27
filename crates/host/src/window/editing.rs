@@ -84,10 +84,10 @@ impl OpenWindow {
 
     /// Asks for the text, which comes with [`Wake::Paste`].
     pub(super) fn paste(&self, board: Board, place: Place) {
-        let proxy = self.proxy.clone();
+        let (root, proxy) = (self.root(), self.proxy.clone());
         self.clipboard.read(board, move |text| {
             if !text.is_empty() {
-                let _ = proxy.send_event(Wake::Paste(place, text));
+                let _ = proxy.send_event(Wake::Paste(root, place, text));
             }
         });
     }

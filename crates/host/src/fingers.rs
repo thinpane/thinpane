@@ -93,7 +93,13 @@ impl Fingers {
             is_for: Use::Press,
             hold: is_primary.then(|| Instant::now() + HOLD_TIME),
         };
-        finger.report(PointerAction::Down, finger.pressed, modifiers, runtime);
+        finger.report(
+            PointerAction::Down,
+            finger.pressed,
+            modifiers,
+            tree,
+            runtime,
+        );
         finger.touch(TouchPhase::Start, runtime);
         self.down.push(finger);
     }
@@ -124,7 +130,7 @@ impl Fingers {
                 started = Some(tag);
             } else {
                 let target = tree.hit_test(position);
-                finger.report(PointerAction::Move, target, modifiers, runtime);
+                finger.report(PointerAction::Move, target, modifiers, tree, runtime);
                 finger.touch(TouchPhase::Move, runtime);
             }
         }
@@ -184,9 +190,9 @@ impl Fingers {
         let position = finger.position;
         let target = tree.hit_test(position);
         let is_same = target.map(|target| target.tag) == finger.pressed.map(|pressed| pressed.tag);
-        finger.report(PointerAction::Up, target, modifiers, runtime);
+        finger.report(PointerAction::Up, target, modifiers, tree, runtime);
         if finger.is_primary && target.is_some() && is_same {
-            finger.report(PointerAction::Click, target, modifiers, runtime);
+            finger.report(PointerAction::Click, target, modifiers, tree, runtime);
         }
         finger.touch(TouchPhase::End, runtime);
         (finger.is_primary && is_same && !finger.has_moved()).then(|| Lifted::Tap {
@@ -277,7 +283,7 @@ impl Finger {
 
     fn cancel(&self, modifiers: Modifiers, tree: &ViewTree, runtime: &Runtime) {
         let target = tree.hit_test(self.position);
-        self.report(PointerAction::Cancel, target, modifiers, runtime);
+        self.report(PointerAction::Cancel, target, modifiers, tree, runtime);
         self.touch(TouchPhase::Cancel, runtime);
     }
 
@@ -286,6 +292,7 @@ impl Finger {
         action: PointerAction,
         target: Option<Target>,
         modifiers: Modifiers,
+        tree: &ViewTree,
         runtime: &Runtime,
     ) {
         // It counts as the main button, which isn't held any more once the finger is gone.
@@ -301,7 +308,7 @@ impl Finger {
             button,
             buttons,
             modifiers,
-            ..pointer_event(action, target, self.position)
+            ..pointer_event(action, target, tree, self.position)
         });
     }
 

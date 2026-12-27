@@ -28,7 +28,7 @@ impl Delegate for Recorder {
         let _ = self.0.send(Event::Error(error));
     }
 
-    fn transaction_ready(&self) {}
+    fn transaction_ready(&self, _: i32) {}
 
     fn frame_requested(&self) {
         let _ = self.0.send(Event::FrameRequested);
@@ -46,13 +46,13 @@ impl Delegate for Recorder {
 
     fn errors_requested(&self) {}
 
-    fn add_shortcut(&self, _: i32, _: &str) -> Result<(), String> {
+    fn add_shortcut(&self, _: i32, _: i32, _: &str) -> Result<(), String> {
         unreachable!("no app here asks for one");
     }
 
-    fn remove_shortcut(&self, _: i32) {}
+    fn remove_shortcut(&self, _: i32, _: i32) {}
 
-    fn window_requested(&self, _: WindowRequest) {}
+    fn window_requested(&self, _: i32, _: WindowRequest) {}
 
     fn clipboard_requested(&self, _: ClipboardRequest) {
         unreachable!("no app here asks for it");

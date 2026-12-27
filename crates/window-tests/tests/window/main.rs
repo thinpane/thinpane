@@ -22,6 +22,7 @@ mod text;
 mod text_input;
 mod touch;
 mod view;
+mod windows;
 
 use std::{
     env, fs,

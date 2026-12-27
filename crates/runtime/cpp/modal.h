@@ -1,6 +1,7 @@
 #pragma once
 
-#include <atomic>
+#include <mutex>
+#include <unordered_map>
 
 #include <react/renderer/components/modal/ModalHostViewShadowNode.h>
 #include <react/renderer/core/ConcreteComponentDescriptor.h>
@@ -10,11 +11,21 @@ namespace host {
 
 enum class ModalAnimation : std::uint8_t;
 
-// The window's in logical pixels, which modals cover.
-using WindowSize = std::atomic<facebook::react::Size>;
+// How large the window of each surface is in logical pixels, which modals cover. They're
+// made on JavaScript's thread.
+class WindowSizes {
+ public:
+  void set(facebook::react::SurfaceId surface, facebook::react::Size size);
+  facebook::react::Size get(facebook::react::SurfaceId surface) const;
+  void remove(facebook::react::SurfaceId surface);
 
-// How the descriptor finds it.
-extern const char WindowSizeKey[];
+ private:
+  mutable std::mutex mutex_;
+  std::unordered_map<facebook::react::SurfaceId, facebook::react::Size> sizes_;
+};
+
+// How the descriptor finds them.
+extern const char WindowSizesKey[];
 
 // React Native's own one only knows how large the window is on phones.
 class ModalComponentDescriptor final

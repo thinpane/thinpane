@@ -43,7 +43,6 @@ React Native DevTools, and apps can have native modules in Rust.
 What's missing so far:
 
 - It isn't on npm yet, and there's nothing to package apps with.
-- An app has one window.
 - Libraries with native code of their own, like `react-native-svg`, don't work.
 
 ## Try it

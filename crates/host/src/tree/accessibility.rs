@@ -10,7 +10,8 @@ use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Tog
 
 use super::{View, ViewTree, placement, size, text_runs::from_id};
 
-/// What assistive tools call the window.
+/// What assistive tools call a window. It's the same for each, as they have trees of their
+/// own.
 pub const ROOT: NodeId = NodeId(ROOT_TAG as u64);
 
 /// Between the texts that are read as one, for a short break.
@@ -45,7 +46,7 @@ impl ViewTree {
                 .describe_with_children(modal, Vec2::ZERO, false, &mut description)
                 .into_iter()
                 .collect(),
-            None => self.describe_children(&self.views[&ROOT_TAG], false, &mut description),
+            None => self.describe_children(&self.views[&self.root], false, &mut description),
         };
         window.set_children(children);
         description.nodes.push((ROOT, window));
@@ -154,7 +155,7 @@ impl ViewTree {
     pub(super) fn told_around(&self, tag: i32) -> Option<i32> {
         let mut next = Some(tag);
         while let Some(around) = next
-            && around != ROOT_TAG
+            && around != self.root
         {
             let view = self.views.get(&around)?;
             // Nothing in it is content of what's around it then.
@@ -164,7 +165,7 @@ impl ViewTree {
             view.data.as_ref()?;
             next = view.parent.filter(|_| self.is_content(around));
         }
-        (tag != ROOT_TAG && !self.is_skipped(tag, false)).then_some(tag)
+        (tag != self.root && !self.is_skipped(tag, false)).then_some(tag)
     }
 
     /// Those that assistive tools are told about.
@@ -818,7 +819,7 @@ mod tests {
 
     #[test]
     fn leaves_out_what_is_cut_off() {
-        let mut tree = ViewTree::new();
+        let mut tree = ViewTree::new(ROOT_TAG);
         let mut list = view(0.0, 0.0, 50.0, 20.0);
         list.clips = true;
         list.scrolling.range.y = 60.0;
