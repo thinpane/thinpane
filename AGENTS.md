@@ -49,6 +49,13 @@ On Linux, the tests also run apps in invisible windows, which needs a GPU. How
 things are drawn is compared with the pictures in
 `crates/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
 accepts new ones: look at them before committing.
+A test makes an app with `create-thinpane` and builds it, which takes minutes. Run it when the
+package, the template or the build changes:
+
+```sh
+cargo test -- --ignored
+```
+
 Changes to React Native are patches, which `patches/README.md` lists and explains.
 
 ## Rules

@@ -42,7 +42,7 @@ React Native DevTools, and apps can have native modules in Rust.
 
 What's missing so far:
 
-- Apps can only be built inside this repository, and there's nothing to package them with.
+- It isn't on npm yet, and there's nothing to package apps with.
 - An app has one window.
 - Libraries with native code of their own, like `react-native-svg`, don't work.
 
@@ -71,6 +71,20 @@ pnpm start     # the same, following edits: r reloads it, j debugs it, and q qui
 
 The first build compiles Hermes and React Native's C++, which takes minutes. The app is in
 [`examples/counter`](examples/counter).
+
+## Make an app
+
+Until it's on npm, you can make a package from this repository, after `pnpm install` in it, and
+install that. In the folder it's in:
+
+```sh
+npm pack ./thinpane
+node thinpane/create-thinpane/index.js my-app --no-install
+cd my-app
+npm install ../thinpane-0.0.0.tgz
+npm start          # follows edits
+npm run build      # makes target/release/my-app, which needs the files next to it
+```
 
 ## License
 

@@ -26,7 +26,7 @@
   "scripts": {
     "prepare": "node js/patch.js",
     "start": "node js/cli.js start examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
-    "counter": "node js/cli.js bundle examples/counter/index.js target/counter/index.bundle && cargo run --bin counter target/counter/index.bundle"
+    "counter": "node js/cli.js bundle target/counter/index.bundle examples/counter/index.js && cargo run --bin counter target/counter/index.bundle"
   },
   "peerDependencies": {
     "react": "*",

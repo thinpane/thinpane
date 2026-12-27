@@ -139,7 +139,7 @@ function listenForKeys(onKey) {
   process.stdin.on('data', onKey);
 }
 
-async function start(root, entry, command, ...args) {
+async function start(root, entry, [command, ...args]) {
   const apps = new Set();
   const port = await startMetro(root, apps);
   const bundle = entry.replace(/\.[^./]+$/, '.bundle');

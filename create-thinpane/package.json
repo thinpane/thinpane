@@ -1,0 +1,16 @@
+{
+  "name": "create-thinpane",
+  "description": "Makes a desktop app with thinpane",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "create-thinpane"
+  },
+  "bin": "index.js",
+  "files": [
+    "template"
+  ]
+}

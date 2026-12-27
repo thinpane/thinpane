@@ -38,8 +38,9 @@ pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
 
-/// How long the app has to do what a test waits for.
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the app has to do what a test waits for. Metro alone needs a good part of it
+/// when it has nothing in its cache.
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long a key is held before it repeats.
 const REPEAT_DELAY: Duration = Duration::from_secs(1);
