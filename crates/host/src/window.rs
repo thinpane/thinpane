@@ -3,6 +3,7 @@ mod editing;
 mod fingers;
 mod keyboard;
 mod menu;
+mod mouse;
 mod pull;
 
 use std::{
@@ -21,7 +22,7 @@ use runtime::{
     ClipboardRequest, ColorScheme, Debugger, ImageRequest, LayoutDirection, Modifiers, Offset,
     Preferences, Runtime, ScrollPhase, WindowMetrics, WindowRequest, WindowState,
 };
-use text::{FontFile, Unit};
+use text::FontFile;
 use url::Url;
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesExtWayland};
@@ -29,7 +30,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
     error::EventLoopError,
-    event::{ElementState, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent},
+    event::{ElementState, MouseScrollDelta, StartCause, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::PhysicalKey,
     window::{Fullscreen, Window, WindowId},
@@ -175,6 +176,19 @@ struct OpenWindow {
     window: Arc<Window>,
 }
 
+/// What stays when the app in a window starts again.
+struct WindowParts {
+    pointer: Pointer,
+    shortcut_keys: HashSet<PhysicalKey>,
+    renderer: SkiaWindowRenderer,
+    accessibility: Accessibility,
+    is_occluded: bool,
+    is_focused: bool,
+    input_method: InputMethod,
+    clipboard: Clipboard,
+    window: Arc<Window>,
+}
+
 struct StartedApp {
     runtime: Runtime,
     metrics: WindowMetrics,
@@ -213,38 +227,18 @@ impl Host<'_> {
         renderer.resume(window.clone(), size.width, size.height, || {});
         assert!(renderer.complete_resume(), "the renderer didn't start");
         window.request_redraw();
-        OpenWindow {
-            runtime: app.runtime,
-            failure: app.failure,
-            problem: None,
-            paused: None,
-            metrics: app.metrics,
-            tree: self.tree(),
-            images: app.images,
+        let parts = WindowParts {
             pointer: Pointer::default(),
-            fingers: Fingers::default(),
-            shortcuts: app.shortcuts,
             shortcut_keys: HashSet::new(),
-            swipe: None,
-            swipe_start: None,
-            pull: None,
             renderer,
             accessibility,
-            title: self.app.title.to_owned(),
-            closing: Closing::default(),
-            state: WindowState::default(),
             is_occluded: false,
             is_focused: false,
-            blink: Blink::default(),
-            frames: Frames::default(),
             input_method: InputMethod::default(),
             clipboard: Clipboard::new(event_loop.owned_display_handle()),
-            menu: None,
-            proxy: self.proxy.clone(),
-            system_color_scheme: self.preferences.color_scheme,
-            color_scheme: None,
             window,
-        }
+        };
+        self.open_window(app, parts)
     }
 
     /// Starts the app again in its window, with another script.
@@ -260,7 +254,6 @@ impl Host<'_> {
             is_focused,
             mut input_method,
             clipboard,
-            proxy,
             window,
             ..
         } = open;
@@ -271,38 +264,18 @@ impl Host<'_> {
         window.set_theme(appearance::theme(self.preferences.color_scheme, None));
 
         let app = self.start_app(script, &window);
-        let mut open = OpenWindow {
-            runtime: app.runtime,
-            failure: app.failure,
-            problem: None,
-            paused: None,
-            metrics: app.metrics,
-            tree: self.tree(),
-            images: app.images,
+        let parts = WindowParts {
             pointer: pointer.for_new_app(),
-            fingers: Fingers::default(),
-            shortcuts: app.shortcuts,
             shortcut_keys,
-            swipe: None,
-            swipe_start: None,
-            pull: None,
             renderer,
             accessibility,
-            title: self.app.title.to_owned(),
-            closing: Closing::default(),
-            state: WindowState::default(),
             is_occluded,
             is_focused,
-            blink: Blink::default(),
-            frames: Frames::default(),
             input_method,
             clipboard,
-            menu: None,
-            proxy,
-            system_color_scheme: self.preferences.color_scheme,
-            color_scheme: None,
             window,
         };
+        let mut open = self.open_window(app, parts);
         open.report_visibility();
         open.report_state();
         open.report_assistance();
@@ -310,10 +283,42 @@ impl Host<'_> {
         open
     }
 
-    fn tree(&self) -> ViewTree {
+    /// Puts an app that just started in its window.
+    fn open_window(&self, app: StartedApp, parts: WindowParts) -> OpenWindow {
         let mut tree = ViewTree::new();
         tree.reduces_motion = self.preferences.reduced_motion;
-        tree
+        OpenWindow {
+            runtime: app.runtime,
+            failure: app.failure,
+            problem: None,
+            paused: None,
+            metrics: app.metrics,
+            tree,
+            images: app.images,
+            pointer: parts.pointer,
+            fingers: Fingers::default(),
+            shortcuts: app.shortcuts,
+            shortcut_keys: parts.shortcut_keys,
+            swipe: None,
+            swipe_start: None,
+            pull: None,
+            renderer: parts.renderer,
+            accessibility: parts.accessibility,
+            title: self.app.title.to_owned(),
+            closing: Closing::default(),
+            state: WindowState::default(),
+            is_occluded: parts.is_occluded,
+            is_focused: parts.is_focused,
+            blink: Blink::default(),
+            frames: Frames::default(),
+            input_method: parts.input_method,
+            clipboard: parts.clipboard,
+            menu: None,
+            proxy: self.proxy.clone(),
+            system_color_scheme: self.preferences.color_scheme,
+            color_scheme: None,
+            window: parts.window,
+        }
     }
 
     fn start_app(&self, script: Option<&[u8]>, window: &Window) -> StartedApp {
@@ -642,38 +647,6 @@ impl OpenWindow {
         }
     }
 
-    fn move_mouse(&mut self, position: Point) {
-        self.pointer.move_to(position, &self.tree, &self.runtime);
-        self.pointer.update_cursor(&self.window);
-        self.touch_scrollbars();
-    }
-
-    /// Has to be called when the mouse moved.
-    fn touch_scrollbars(&mut self) {
-        let target = self.pointer.target();
-        let is_new = self.tree.touch_scrollbars(target, Instant::now());
-        if self.tree.hover_scrollbar(target, self.pointer.position()) || is_new {
-            self.window.request_redraw();
-        }
-    }
-
-    /// Returns whether the mouse button is for a scrollbar.
-    fn press_on_scrollbar(&mut self, button: MouseButton) -> bool {
-        // The others wait until it's let go.
-        if self.tree.is_dragging_scrollbar() {
-            return true;
-        }
-        let is_pressed = button == MouseButton::Left
-            && self
-                .pointer
-                .position()
-                .is_some_and(|position| self.tree.press_scrollbar(position));
-        if is_pressed {
-            self.window.request_redraw();
-        }
-        is_pressed
-    }
-
     fn report_scroll_phase(&self, tag: i32, phase: ScrollPhase) {
         if let Some(scroll) = self.tree.scroll_offset(tag) {
             self.runtime.scroll_phase(tag, phase, offset(scroll));
@@ -921,30 +894,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::CursorMoved { position, .. } => {
                 let position: LogicalPosition<f64> =
                     position.to_logical(open.window.scale_factor());
-                let position = Point::new(position.x, position.y);
-                if let Some(menu) = &mut open.menu {
-                    if menu.move_mouse(Some(position)) {
-                        open.window.request_redraw();
-                    }
-                    return;
-                }
-                if open.tree.drag_scrollbar(position) {
-                    open.window.request_redraw();
-                    return;
-                }
-                open.move_mouse(position);
-                open.drag_text();
+                open.mouse_moved(Point::new(position.x, position.y));
             }
-            WindowEvent::CursorLeft { .. } => {
-                if let Some(menu) = &mut open.menu
-                    && menu.move_mouse(None)
-                {
-                    open.window.request_redraw();
-                }
-                open.cancel_pull();
-                open.pointer.leave(&open.tree, &open.runtime);
-                open.touch_scrollbars();
-            }
+            WindowEvent::CursorLeft { .. } => open.mouse_left(),
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 open.pointer.set_modifiers(Modifiers {
@@ -962,57 +914,10 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     debugger.resume();
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                if state == ElementState::Pressed
-                    && let Some(position) = open.pointer.position()
-                {
-                    open.tree.catch(position);
-                }
-                // JavaScript looks up where the pressed view is.
-                open.report_scrolling();
-                match state {
-                    ElementState::Pressed => {
-                        if open.press_on_menu(button) || open.press_on_scrollbar(button) {
-                            return;
-                        }
-                        open.pointer.press(button, &open.tree, &open.runtime);
-                        if button == MouseButton::Left {
-                            open.press_text();
-                        }
-                        if button == MouseButton::Middle
-                            && cfg!(target_os = "linux")
-                            && let Some(position) = open.pointer.position()
-                        {
-                            open.paste(Board::Selection, Place::Point(position));
-                        }
-                        if button == MouseButton::Right
-                            && let Some(position) = open.pointer.position()
-                            && open.tree.press_for_menu(position, Unit::Character)
-                        {
-                            open.open_menu(position);
-                        }
-                    }
-                    ElementState::Released => {
-                        if button == MouseButton::Left
-                            && let Some(position) = open.tree.release_scrollbar()
-                        {
-                            open.move_mouse(position);
-                            return;
-                        }
-                        if button == MouseButton::Left
-                            && let Some(pressed) = open.pointer.pressed()
-                            && (open.tree.focused_field() == Some(pressed.tag)
-                                || open.tree.is_selecting(pressed.tag))
-                        {
-                            open.share_selection();
-                        }
-                        open.pointer.release(button, &open.tree, &open.runtime);
-                        if button == MouseButton::Left {
-                            open.release_on_menu();
-                        }
-                    }
-                }
-            }
+            WindowEvent::MouseInput { state, button, .. } => match state {
+                ElementState::Pressed => open.press_mouse(button),
+                ElementState::Released => open.release_mouse(button),
+            },
             WindowEvent::Touch(touch) => match &self.debugger {
                 // The app can't hear of it now.
                 Some(debugger) if open.paused.is_some() && touch.phase == TouchPhase::Started => {

@@ -1,6 +1,8 @@
 import {useEffect, useRef} from 'react';
 import {AccessibilityInfo, Animated, I18nManager, Pressable, StyleSheet, useAnimatedValue} from 'react-native';
 
+import {ACCENT} from './Button';
+
 const DURATION = 150;
 
 export default function Switch({
@@ -43,7 +45,7 @@ export default function Switch({
       style={[styles.switch, isDisabled && styles.disabled, style]}>
       {/* Not one that changes its color: not all colors can be mixed. */}
       {track(trackColor?.false ?? '#8a8a8a', Animated.subtract(1, position))}
-      {track(trackColor?.true ?? '#1c71d8', position)}
+      {track(trackColor?.true ?? ACCENT, position)}
       <Animated.View
         style={[
           styles.thumb,
