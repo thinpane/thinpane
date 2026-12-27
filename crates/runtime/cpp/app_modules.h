@@ -11,11 +11,13 @@
 namespace host {
 
 struct AppModules;
+class JsThread;
 
 // Lets JavaScript call one of the modules an app has of its own.
 std::shared_ptr<facebook::react::TurboModule> makeAppModule(
     const std::string& name,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-    std::shared_ptr<const rust::Box<AppModules>> modules);
+    std::shared_ptr<const rust::Box<AppModules>> modules,
+    std::weak_ptr<JsThread> thread);
 
 } // namespace host

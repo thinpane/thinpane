@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {AppRegistry, Image, TurboModuleRegistry, View} from 'react-native';
+import {AppRegistry, AppState, Image, TurboModuleRegistry, View} from 'react-native';
 
 import {Expect, LARGE, MeasuredImage, WatchedImage} from './images';
 import {styles} from './styles';
@@ -15,6 +15,28 @@ function Fetching() {
       .then(({color}) => setColor(color));
   }, []);
   return <View style={{flex: 1, backgroundColor}} />;
+}
+
+// Saves in a file, on the server, and then in the file again, once it's closed. It also
+// waits for something that the server never answers.
+function SavesInSteps() {
+  useEffect(() => {
+    fetch(`${SERVER}/never`);
+    AppState.addEventListener('change', async () => {
+      const Notes = TurboModuleRegistry.getEnforcing('Notes');
+      await Notes.save('in the file');
+      const response = await fetch(SERVER, {method: 'POST', body: 'note'});
+      await Notes.save(await response.text());
+    });
+  }, []);
+  return <View style={{flex: 1, backgroundColor: '#ff0000'}} />;
+}
+
+function NeverSaves() {
+  useEffect(() => {
+    TurboModuleRegistry.getEnforcing('Notes').never();
+  }, []);
+  return <View style={{flex: 1, backgroundColor: '#ff0000'}} />;
 }
 
 function WebImage() {
@@ -189,6 +211,8 @@ function RenewedImage({report}) {
   return <WatchedImage report={watch} source={source} />;
 }
 
+AppRegistry.registerComponent('NeverSaves', () => NeverSaves);
+AppRegistry.registerComponent('SavesInSteps', () => SavesInSteps);
 AppRegistry.registerComponent('ManyWebImages', () => ManyWebImages);
 AppRegistry.registerComponent('Fetching', () => Fetching);
 AppRegistry.registerComponent('WebImage', () => WebImage);

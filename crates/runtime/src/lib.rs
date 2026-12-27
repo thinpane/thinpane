@@ -155,7 +155,8 @@ impl Runtime {
     }
 
     /// Has [`Delegate::finished`] called once JavaScript has done what it was told until
-    /// now, and what follows from that. It doesn't wait for timers that aren't due.
+    /// now, and what follows from that, with the tasks of modules and the requests that
+    /// send something. It doesn't wait for timers that aren't due.
     pub fn finish(&self) {
         self.instance.finish();
     }

@@ -70,7 +70,8 @@ impl Module {
     }
 
     /// Adds a function that runs on another thread, while JavaScript has a promise.
-    /// Several can run at the same time.
+    /// Several can run at the same time. Those that run when the user closes the app have a
+    /// few seconds to finish.
     pub fn task<Arguments>(self, name: &'static str, function: impl Callable<Arguments>) -> Self {
         self.add(name, function, true)
     }

@@ -204,7 +204,8 @@ Instance::Instance(
                                         scriptUrl = state_->scriptUrl,
                                         frames = state_->frames,
                                         modules = std::make_shared<const rust::Box<AppModules>>(
-                                            std::move(modules))](
+                                            std::move(modules)),
+                                        thread = std::weak_ptr(thread)](
                                            jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
@@ -220,7 +221,8 @@ Instance::Instance(
         dimensions,
         environment,
         scriptUrl,
-        modules);
+        modules,
+        thread);
     react::bindHasComponentProvider(runtime, Fabric::hasComponent);
     frames->install(runtime);
   });

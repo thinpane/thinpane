@@ -117,7 +117,7 @@ std::function<void()> JsThread::takeNext(std::unique_lock<std::mutex>& lock) {
       return task;
     }
 
-    if (idleCallback_) {
+    if (idleCallback_ && works_ == 0) {
       return std::exchange(idleCallback_, {});
     }
 
@@ -128,6 +128,23 @@ std::function<void()> JsThread::takeNext(std::unique_lock<std::mutex>& lock) {
     }
   }
   return {};
+}
+
+Work::Work(std::weak_ptr<JsThread> thread) : thread_(std::move(thread)) {
+  if (auto strong = thread_.lock()) {
+    std::lock_guard lock(strong->mutex_);
+    strong->works_++;
+  }
+}
+
+Work::~Work() {
+  if (auto strong = thread_.lock()) {
+    {
+      std::lock_guard lock(strong->mutex_);
+      strong->works_--;
+    }
+    strong->wake_.notify_one();
+  }
 }
 
 void Timers::createTimer(uint32_t id, double delayMs) {

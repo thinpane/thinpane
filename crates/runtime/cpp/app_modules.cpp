@@ -8,6 +8,7 @@
 #include <react/bridging/EventEmitter.h>
 
 #include "js_strings.h"
+#include "js_thread.h"
 #include "promises.h"
 #include "runtime/src/bridge.rs.h"
 #include "settler.h"
@@ -154,7 +155,8 @@ class EmitterListeners final : public EventListeners {
 
 class ValueSettler final : public ValuePromise {
  public:
-  explicit ValueSettler(Settler<Sent> settler) : settler_(std::move(settler)) {}
+  ValueSettler(Settler<Sent> settler, std::weak_ptr<JsThread> thread)
+      : settler_(std::move(settler)), work_(std::move(thread)) {}
 
   void resolve(rust::Vec<Token> value) override {
     settler_.resolve({std::make_shared<const rust::Vec<Token>>(std::move(value))});
@@ -166,6 +168,7 @@ class ValueSettler final : public ValuePromise {
 
  private:
   Settler<Sent> settler_;
+  Work work_;
 };
 
 class AppModule final : public react::TurboModule {
@@ -173,10 +176,12 @@ class AppModule final : public react::TurboModule {
   AppModule(
       const std::string& name,
       std::shared_ptr<react::CallInvoker> jsInvoker,
-      std::shared_ptr<const rust::Box<AppModules>> modules)
+      std::shared_ptr<const rust::Box<AppModules>> modules,
+      std::weak_ptr<JsThread> thread)
       : TurboModule(name, std::move(jsInvoker)),
         functions_((*modules)->functions(name)),
-        modules_(std::move(modules)) {
+        modules_(std::move(modules)),
+        thread_(std::move(thread)) {
     for (const auto& event : (*modules_)->events(name_)) {
       auto emitter = std::make_shared<Emitter>();
       eventEmitterMap_.emplace(std::string(event), emitter);
@@ -236,12 +241,13 @@ class AppModule final : public react::TurboModule {
         name_,
         function,
         std::move(arguments),
-        std::make_unique<ValueSettler>(Settler(jsInvoker_, promise)));
+        std::make_unique<ValueSettler>(Settler(jsInvoker_, promise), thread_));
     return promise.get(runtime);
   }
 
   rust::Vec<ModuleFunction> functions_;
   std::shared_ptr<const rust::Box<AppModules>> modules_;
+  std::weak_ptr<JsThread> thread_;
 };
 
 } // namespace
@@ -249,8 +255,10 @@ class AppModule final : public react::TurboModule {
 std::shared_ptr<react::TurboModule> makeAppModule(
     const std::string& name,
     std::shared_ptr<react::CallInvoker> jsInvoker,
-    std::shared_ptr<const rust::Box<AppModules>> modules) {
-  return std::make_shared<AppModule>(name, std::move(jsInvoker), std::move(modules));
+    std::shared_ptr<const rust::Box<AppModules>> modules,
+    std::weak_ptr<JsThread> thread) {
+  return std::make_shared<AppModule>(
+      name, std::move(jsInvoker), std::move(modules), std::move(thread));
 }
 
 } // namespace host

@@ -14,6 +14,7 @@
 namespace host {
 
 class Environment;
+class JsThread;
 struct AppModules;
 struct Events;
 struct Requests;
@@ -49,6 +50,7 @@ void installNativeModules(
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
     std::shared_ptr<const std::string> scriptUrl,
-    std::shared_ptr<const rust::Box<AppModules>> appModules);
+    std::shared_ptr<const rust::Box<AppModules>> appModules,
+    std::weak_ptr<JsThread> thread);
 
 } // namespace host

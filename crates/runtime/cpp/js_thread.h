@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -32,11 +33,13 @@ class JsThread final : public facebook::react::MessageQueueThread {
   void startTimer(uint32_t id, Clock::duration delay, bool repeat, std::function<void()> fire);
   void stopTimer(uint32_t id);
 
-  // Calls it once, on the thread, when nothing is left to do until a timer is due or
-  // something new comes in.
+  // Calls it once, on the thread, when there's no `Work` and nothing is left to do until a
+  // timer is due or something new comes in.
   void whenIdle(std::function<void()> callback);
 
  private:
+  friend class Work;
+
   struct Timer {
     Clock::time_point due;
     std::optional<Clock::duration> interval;
@@ -51,8 +54,22 @@ class JsThread final : public facebook::react::MessageQueueThread {
   std::deque<std::function<void()>> tasks_;
   std::unordered_map<uint32_t, Timer> timers_;
   std::function<void()> idleCallback_;
+  size_t works_{0};
   bool quitting_{false};
   std::thread thread_;
+};
+
+// Something that's done elsewhere, whose result JavaScript waits for. It ends with this,
+// which can be on any thread, once the result is in the queue.
+class Work {
+ public:
+  explicit Work(std::weak_ptr<JsThread> thread);
+  ~Work();
+  Work(const Work&) = delete;
+  Work& operator=(const Work&) = delete;
+
+ private:
+  std::weak_ptr<JsThread> thread_;
 };
 
 // Connects React Native's TimerManager to the thread's timers.

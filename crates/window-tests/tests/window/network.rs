@@ -70,6 +70,45 @@ fn shows_what_it_fetches() {
 }
 
 #[test]
+fn saves_after_closing() {
+    let server = serve(|request, connection| {
+        if request.starts_with("get /never") {
+            loop {
+                thread::park();
+            }
+        }
+        assert!(request.starts_with("post"), "{request}");
+        thread::sleep(Duration::from_millis(500));
+        write(connection, "200 OK", b"on the server");
+    });
+    let notes = output("saves_after_closing");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command
+        .arg(&*BUNDLE)
+        .arg("SavesInSteps")
+        .env("SERVER", server)
+        .env("NOTES", &notes);
+    let mut app = App::launch(command, 100, 100, 1.0);
+    app.wait_for(|picture| picture.pixel(50, 50) == [255, 0, 0]);
+    let start = Instant::now();
+    assert!(app.close().success());
+    // Otherwise it was only ended.
+    let duration = start.elapsed();
+    assert!(duration < Duration::from_secs(4), "{duration:?}");
+    assert_eq!(fs::read_to_string(notes).unwrap(), "on the server");
+}
+
+#[test]
+fn closes_even_if_it_never_finishes() {
+    let mut app = open("NeverSaves", 100, 100, "");
+    app.wait_for(|picture| picture.pixel(50, 50) == [255, 0, 0]);
+    let start = Instant::now();
+    assert!(app.close().success());
+    let duration = start.elapsed().as_secs();
+    assert!((4..10).contains(&duration), "{duration} s");
+}
+
+#[test]
 fn shows_images_from_the_web() {
     let image = small_image();
     let server = serve(move |request, mut connection| {

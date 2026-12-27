@@ -1,10 +1,13 @@
 #include "networking.h"
 
+#include <optional>
+
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <react/bridging/Bridging.h>
 
 #include "device_events.h"
 #include "js_strings.h"
+#include "js_thread.h"
 #include "network_response.h"
 #include "runtime/src/bridge.rs.h"
 
@@ -22,6 +25,11 @@ class ResponseEvents final : public NetworkResponse {
   ResponseEvents(
       std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs, int32_t requestId)
       : jsInvoker_(std::move(jsInvoker)), blobs_(std::move(blobs)), requestId_(requestId) {}
+
+  // The app doesn't end before the request does.
+  void holdApp(std::weak_ptr<JsThread> thread) {
+    work_.emplace(std::move(thread));
+  }
 
   void sent(double sent, double total) override {
     emit("didSendNetworkData", [sent, total](jsi::Runtime& runtime, int32_t requestId) {
@@ -108,6 +116,7 @@ class ResponseEvents final : public NetworkResponse {
   std::shared_ptr<react::CallInvoker> jsInvoker_;
   SharedBlobs blobs_;
   int32_t requestId_;
+  std::optional<Work> work_;
 };
 
 ResponseKind toResponseKind(const std::string& type) {
@@ -183,10 +192,12 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
   Networking(
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Requests>> requests,
-      SharedBlobs blobs)
+      SharedBlobs blobs,
+      std::weak_ptr<JsThread> thread)
       : NativeNetworkingAndroidCxxSpec(std::move(jsInvoker)),
         requests_(std::move(requests)),
-        blobs_(std::move(blobs)) {}
+        blobs_(std::move(blobs)),
+        thread_(std::move(thread)) {}
 
   void sendRequest(
       jsi::Runtime& runtime,
@@ -214,8 +225,12 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
           HttpHeader{.name = toRust(header.at(0)), .value = toRust(header.at(1))});
     }
     auto id = static_cast<int32_t>(requestId);
-    (*requests_)->send(
-        id, std::move(request), **blobs_, std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id));
+    auto response = std::make_unique<ResponseEvents>(jsInvoker_, blobs_, id);
+    // These change nothing, and can go on for as long as the app runs.
+    if (method != "GET" && method != "HEAD") {
+      response->holdApp(thread_);
+    }
+    (*requests_)->send(id, std::move(request), **blobs_, std::move(response));
   }
 
   void abortRequest(jsi::Runtime&, double requestId) {
@@ -233,6 +248,7 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
  private:
   std::shared_ptr<const rust::Box<Requests>> requests_;
   SharedBlobs blobs_;
+  std::weak_ptr<JsThread> thread_;
 };
 
 } // namespace
@@ -240,9 +256,10 @@ class Networking final : public react::NativeNetworkingAndroidCxxSpec<Networking
 std::shared_ptr<react::TurboModule> makeNetworking(
     std::shared_ptr<react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Requests>> requests,
-    SharedBlobs blobs) {
+    SharedBlobs blobs,
+    std::weak_ptr<JsThread> thread) {
   return std::make_shared<Networking>(
-      std::move(jsInvoker), std::move(requests), std::move(blobs));
+      std::move(jsInvoker), std::move(requests), std::move(blobs), std::move(thread));
 }
 
 } // namespace host

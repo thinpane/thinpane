@@ -311,7 +311,8 @@ void installNativeModules(
     std::shared_ptr<const Dimensions> dimensions,
     std::shared_ptr<Environment> environment,
     std::shared_ptr<const std::string> scriptUrl,
-    std::shared_ptr<const rust::Box<AppModules>> appModules) {
+    std::shared_ptr<const rust::Box<AppModules>> appModules,
+    std::weak_ptr<JsThread> thread) {
   auto make = [jsInvoker = std::move(jsInvoker),
                events = std::move(events),
                requests = std::move(requests),
@@ -320,11 +321,12 @@ void installNativeModules(
                dimensions = std::move(dimensions),
                environment = std::move(environment),
                scriptUrl = std::move(scriptUrl),
-               appModules = std::move(appModules)](
+               appModules = std::move(appModules),
+               thread = std::move(thread)](
                   jsi::Runtime& runtime,
                   const std::string& name) -> std::shared_ptr<react::TurboModule> {
     if ((*appModules)->has(name)) {
-      return makeAppModule(name, jsInvoker, appModules);
+      return makeAppModule(name, jsInvoker, appModules, thread);
     }
     if (name == Clipboard::kModuleName) {
       return std::make_shared<Clipboard>(jsInvoker, events);
@@ -363,7 +365,7 @@ void installNativeModules(
       return makeLinking(jsInvoker, events);
     }
     if (name == "Networking") {
-      return makeNetworking(jsInvoker, requests, blobs);
+      return makeNetworking(jsInvoker, requests, blobs, thread);
     }
     if (name == "Shortcuts") {
       return makeShortcuts(jsInvoker, events);
