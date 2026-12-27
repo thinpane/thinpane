@@ -75,6 +75,8 @@ impl Delegate for Recorder {
 
     fn frame_requested(&self) {}
 
+    fn finished(&self) {}
+
     fn image_requested(&self, _: ImageRequest) {
         unreachable!("no app here asks for one");
     }

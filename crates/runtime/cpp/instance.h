@@ -49,6 +49,7 @@ class Instance {
   void close_window(int32_t window) const;
   void resize(int32_t window, const WindowMetrics& metrics) const;
   void set_visible(bool is_visible) const;
+  void finish() const;
   void set_focused(bool is_focused) const;
   void set_preferences(const Preferences& preferences) const;
   void set_assisted(bool is_assisted) const;

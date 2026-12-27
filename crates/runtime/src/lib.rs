@@ -154,6 +154,12 @@ impl Runtime {
         self.instance.set_visible(is_visible);
     }
 
+    /// Has [`Delegate::finished`] called once JavaScript has done what it was told until
+    /// now, and what follows from that. It doesn't wait for timers that aren't due.
+    pub fn finish(&self) {
+        self.instance.finish();
+    }
+
     /// Tells the app that its windows got or lost the keyboard.
     pub fn set_focused(&self, is_focused: bool) {
         self.instance.set_focused(is_focused);

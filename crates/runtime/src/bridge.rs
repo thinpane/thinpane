@@ -1032,6 +1032,7 @@ pub mod ffi {
         fn error(self: &Events, error: JsError);
         fn transaction_ready(self: &Events, window: i32);
         fn frame_requested(self: &Events);
+        fn finished(self: &Events);
         fn image_size_requested(
             self: &Events,
             source: ImageSource,
@@ -1205,6 +1206,7 @@ pub mod ffi {
         fn close_window(&self, window: i32);
         fn resize(&self, window: i32, metrics: &WindowMetrics);
         fn set_visible(&self, is_visible: bool);
+        fn finish(&self);
         fn set_focused(&self, is_focused: bool);
         fn set_preferences(&self, preferences: &Preferences);
         fn set_assisted(&self, is_assisted: bool);

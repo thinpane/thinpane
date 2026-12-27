@@ -419,7 +419,29 @@ fn closes_when_the_app_is_stuck() {
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
     app.click(50, 50);
     pause(&mut app, 200);
+    let start = Instant::now();
     assert!(app.close().success());
+    let duration = start.elapsed();
+    assert!(duration < Duration::from_secs(10), "{duration:?}");
+}
+
+#[test]
+fn finishes_after_closing() {
+    let printed = output("finishes_after_closing.log");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command
+        .arg(&*BUNDLE)
+        .arg("SavesWhenClosed")
+        .stdout(fs::File::create(&printed).unwrap());
+    let mut app = App::launch(command, 200, 100, 1.0);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+    app.request_close();
+    // The user doesn't have to wait.
+    app.wait_until_closed();
+    let read = || fs::read_to_string(&printed).unwrap();
+    assert!(!read().contains("saved"));
+    assert!(app.wait_until_ended().success());
+    assert!(read().ends_with("background\nsaved\n"), "{}", read());
 }
 
 #[test]

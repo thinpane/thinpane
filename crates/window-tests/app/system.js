@@ -200,6 +200,20 @@ function Stuck({asks}) {
   return <Pressable onPress={loop} style={{flex: 1, backgroundColor: '#ff0000'}} />;
 }
 
+// Says when it has saved, which takes a second and starts once it's closed.
+function SavesWhenClosed() {
+  useEffect(() => {
+    AppState.addEventListener('change', async state => {
+      console.log(state);
+      const end = Date.now() + 1000;
+      while (Date.now() < end);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      console.log('saved');
+    });
+  }, []);
+  return <View style={{flex: 1, backgroundColor: '#ff0000'}} />;
+}
+
 // Turns green if the app's own native module answers a press.
 function CallsModule() {
   const [color, setColor] = useState('#0000ff');
@@ -222,4 +236,5 @@ AppRegistry.registerComponent('Titles', () => Titles);
 AppRegistry.registerComponent('Unsaved', () => Unsaved);
 AppRegistry.registerComponent('WindowButtons', () => WindowButtons);
 AppRegistry.registerComponent('Stuck', () => () => <Stuck asks />);
+AppRegistry.registerComponent('SavesWhenClosed', () => SavesWhenClosed);
 AppRegistry.registerComponent('StuckForever', () => Stuck);

@@ -60,6 +60,8 @@ pub enum Wake {
     Paused(bool),
     /// Metro couldn't make the script, and says why.
     NoScript(String),
+    /// The app has nothing left to do, and can end.
+    Finished,
     /// The app wants something of its windows.
     Windows,
     /// Metro made the script.
@@ -152,6 +154,10 @@ impl Delegate for HostDelegate {
 
     fn frame_requested(&self) {
         let _ = self.proxy.send_event(Wake::Frame);
+    }
+
+    fn finished(&self) {
+        let _ = self.proxy.send_event(Wake::Finished);
     }
 
     fn image_requested(&self, request: ImageRequest) {

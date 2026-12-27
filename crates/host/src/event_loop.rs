@@ -48,6 +48,9 @@ const MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 /// ones may never do, and Wayland doesn't say which are.
 const FRAME_PATIENCE: Duration = Duration::from_millis(100);
 
+/// How long the app can go on without its windows, to finish what it does.
+const END_PATIENCE: Duration = Duration::from_secs(5);
+
 /// Without a script, it comes from Metro at the URL.
 pub fn run(
     app: &App,
@@ -83,6 +86,7 @@ pub fn run(
         preferences,
         font_scale: font_scale(),
         running: None,
+        ending: None,
     })
 }
 
@@ -101,6 +105,18 @@ struct Host<'a> {
     /// How much larger than usual the user wants text.
     font_scale: f32,
     running: Option<RunningApp>,
+    /// After that, once its main window has closed.
+    ending: Option<EndingApp>,
+}
+
+/// An app without windows, which finishes what it does.
+struct EndingApp {
+    /// What it copies has to last.
+    clipboard: Rc<Clipboard>,
+    /// Stops when it's dropped.
+    _runtime: Rc<Runtime>,
+    /// When it ends even if it hasn't finished.
+    deadline: Instant,
 }
 
 struct RunningApp {
@@ -338,7 +354,7 @@ impl Host<'_> {
                 WindowRequest::Open(title, shape) => {
                     self.open_window(event_loop, root, title.as_deref(), shape);
                 }
-                WindowRequest::Close if root == ROOT_TAG => event_loop.exit(),
+                WindowRequest::Close if root == ROOT_TAG => self.end(event_loop),
                 WindowRequest::Close => app.close_window(root),
                 request => {
                     if let Some(window) = app.window(root) {
@@ -347,6 +363,36 @@ impl Host<'_> {
                 }
             }
         }
+    }
+
+    /// Closes the windows, and lets the app finish what it does, like saving something.
+    fn end(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(app) = self.running.take() else {
+            return;
+        };
+        if app.main.is_paused() {
+            // It would only go on if the user could continue it.
+            event_loop.exit();
+            return;
+        }
+        let RunningApp {
+            clipboard,
+            runtime,
+            known,
+            ..
+        } = app;
+        if known.is_visible {
+            runtime.set_visible(false);
+        }
+        if known.is_focused {
+            runtime.set_focused(false);
+        }
+        runtime.finish();
+        self.ending = Some(EndingApp {
+            clipboard,
+            _runtime: runtime,
+            deadline: Instant::now() + END_PATIENCE,
+        });
     }
 
     /// Opens another window, for the app to put something in.
@@ -485,14 +531,14 @@ impl RunningApp {
             }
         }
     }
+}
 
-    fn use_clipboard(&self, request: ClipboardRequest) {
-        match request {
-            ClipboardRequest::Write(text) => self.clipboard.write(Board::Clipboard, text),
-            ClipboardRequest::Read(promise) => {
-                let answer = move |text: String| promise.resolve(&text);
-                self.clipboard.read(Board::Clipboard, answer);
-            }
+fn use_clipboard(clipboard: &Clipboard, request: ClipboardRequest) {
+    match request {
+        ClipboardRequest::Write(text) => clipboard.write(Board::Clipboard, text),
+        ClipboardRequest::Read(promise) => {
+            let answer = move |text: String| promise.resolve(&text);
+            clipboard.read(Board::Clipboard, answer);
         }
     }
 }
@@ -500,6 +546,7 @@ impl RunningApp {
 impl ApplicationHandler<Wake> for Host<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.running.is_none()
+            && self.ending.is_none()
             && let Some(script) = &self.script
         {
             self.running = Some(self.open(event_loop, Some(script)));
@@ -507,6 +554,14 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
+        if let Some(app) = &self.ending {
+            match wake {
+                Wake::Finished => event_loop.exit(),
+                Wake::Clipboard(request) => use_clipboard(&app.clipboard, request),
+                _ => {}
+            }
+            return;
+        }
         // The app may not run yet.
         match wake {
             Wake::Preferences(preferences) => self.preferences = preferences,
@@ -533,7 +588,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 }
             }
             (Wake::Windows, _) => self.handle_window_requests(event_loop),
-            (_, None) => {}
+            (Wake::Finished, _) | (_, None) => {}
             (Wake::Failed, Some(app)) => {
                 // It may have been the last app's.
                 if let Some(problem) = app.failure.get().cloned() {
@@ -583,7 +638,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     window.assist(&request);
                 }
             }
-            (Wake::Clipboard(request), Some(app)) => app.use_clipboard(request),
+            (Wake::Clipboard(request), Some(app)) => use_clipboard(&app.clipboard, request),
             (Wake::Paste(root, place, text), Some(app)) => {
                 if let Some(window) = app.window(root) {
                     window.paste_text(place, &text);
@@ -625,7 +680,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
             WindowEvent::CloseRequested => {
                 // While the app is stuck, only the main window closes without it.
                 if window.request_close() && window.root() == ROOT_TAG {
-                    event_loop.exit();
+                    self.end(event_loop);
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -660,6 +715,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(app) = &self.ending {
+            if Instant::now() >= app.deadline {
+                event_loop.exit();
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(app.deadline));
+            return;
+        }
         let next = self.running.as_mut().and_then(|app| {
             app.report_windows();
             let frame = app.check_frame();
@@ -672,5 +734,6 @@ impl ApplicationHandler<Wake> for Host<'_> {
     fn exiting(&mut self, _: &ActiveEventLoop) {
         // The windows have to go before the event loop they belong to.
         self.running = None;
+        self.ending = None;
     }
 }

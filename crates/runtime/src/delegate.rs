@@ -19,6 +19,8 @@ pub trait Delegate: Send + Sync {
     /// JavaScript or an animation waits for a frame: [`Runtime::start_frame`] and
     /// [`Runtime::run_animations`] have to be called.
     fn frame_requested(&self);
+    /// JavaScript has nothing left to do after [`Runtime::finish`].
+    fn finished(&self);
     fn image_requested(&self, request: ImageRequest);
     /// The app wants to look light or dark, or like the system again.
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>);
@@ -114,6 +116,10 @@ impl Events {
 
     pub fn frame_requested(&self) {
         self.0.frame_requested();
+    }
+
+    pub fn finished(&self) {
+        self.0.finished();
     }
 
     pub fn image_size_requested(

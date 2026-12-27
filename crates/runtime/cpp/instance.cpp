@@ -310,6 +310,10 @@ void Instance::set_visible(bool isVisible) const {
   state_->environment->setVisible(isVisible);
 }
 
+void Instance::finish() const {
+  state_->thread->whenIdle([events = state_->events] { (*events)->finished(); });
+}
+
 void Instance::set_focused(bool isFocused) const {
   state_->environment->setFocused(isFocused);
 }

@@ -32,6 +32,10 @@ class JsThread final : public facebook::react::MessageQueueThread {
   void startTimer(uint32_t id, Clock::duration delay, bool repeat, std::function<void()> fire);
   void stopTimer(uint32_t id);
 
+  // Calls it once, on the thread, when nothing is left to do until a timer is due or
+  // something new comes in.
+  void whenIdle(std::function<void()> callback);
+
  private:
   struct Timer {
     Clock::time_point due;
@@ -46,6 +50,7 @@ class JsThread final : public facebook::react::MessageQueueThread {
   std::condition_variable wake_;
   std::deque<std::function<void()>> tasks_;
   std::unordered_map<uint32_t, Timer> timers_;
+  std::function<void()> idleCallback_;
   bool quitting_{false};
   std::thread thread_;
 };

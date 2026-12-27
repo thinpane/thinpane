@@ -70,6 +70,14 @@ void JsThread::stopTimer(uint32_t id) {
   timers_.erase(id);
 }
 
+void JsThread::whenIdle(std::function<void()> callback) {
+  {
+    std::lock_guard lock(mutex_);
+    idleCallback_ = std::move(callback);
+  }
+  wake_.notify_one();
+}
+
 void JsThread::run() {
   std::unique_lock lock(mutex_);
   while (auto task = takeNext(lock)) {
@@ -107,6 +115,10 @@ std::function<void()> JsThread::takeNext(std::unique_lock<std::mutex>& lock) {
       auto task = std::move(tasks_.front());
       tasks_.pop_front();
       return task;
+    }
+
+    if (idleCallback_) {
+      return std::exchange(idleCallback_, {});
     }
 
     if (next != timers_.end()) {

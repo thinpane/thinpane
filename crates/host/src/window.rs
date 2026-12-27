@@ -316,6 +316,11 @@ impl OpenWindow {
         self.window.request_redraw();
     }
 
+    /// Whether JavaScript is stopped at a breakpoint.
+    pub fn is_paused(&self) -> bool {
+        self.paused.is_some()
+    }
+
     /// The app needs a frame.
     pub fn request_frame(&mut self) {
         if self.frames.request(Instant::now()) {
