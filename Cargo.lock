@@ -220,7 +220,7 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 [[package]]
 name = "anyrender"
 version = "0.16.0"
-source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
+source = "git+https://github.com/thinpane/anyrender?rev=e81e0a6ef9fefff76a28f831b8411872fb5bdfba#e81e0a6ef9fefff76a28f831b8411872fb5bdfba"
 dependencies = [
  "image_filters_types",
  "kurbo",
@@ -232,7 +232,7 @@ dependencies = [
 [[package]]
 name = "anyrender_skia"
 version = "0.14.0"
-source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
+source = "git+https://github.com/thinpane/anyrender?rev=e81e0a6ef9fefff76a28f831b8411872fb5bdfba#e81e0a6ef9fefff76a28f831b8411872fb5bdfba"
 dependencies = [
  "anyrender",
  "ash",
@@ -2236,7 +2236,7 @@ dependencies = [
 [[package]]
 name = "image_filters_types"
 version = "0.1.0"
-source = "git+https://github.com/thinpane/anyrender?rev=057a5c58d2a23a69f44e43fed7a91014f3a9f66f#057a5c58d2a23a69f44e43fed7a91014f3a9f66f"
+source = "git+https://github.com/thinpane/anyrender?rev=e81e0a6ef9fefff76a28f831b8411872fb5bdfba#e81e0a6ef9fefff76a28f831b8411872fb5bdfba"
 dependencies = [
  "kurbo",
  "peniko",
