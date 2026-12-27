@@ -1,5 +1,6 @@
 // The Metro config for apps. One bundle runs on Linux, macOS and Windows.
 
+const fs = require('node:fs');
 const path = require('node:path');
 const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
 
@@ -7,6 +8,8 @@ const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
 // react-native-macos and react-native-windows, and need their native code.
 const PLATFORM = 'thinpane';
 const OVERRIDES = path.join(__dirname, 'overrides');
+// Made by `patch.js`.
+const PATCHED = path.join(__dirname, 'patched');
 // Our modules import React Native's own files with this instead of its name, which
 // Babel adds warnings for that are meant for apps.
 const INTERNALS = /^#react-native\//;
@@ -68,6 +71,16 @@ const overrides = {
   'src/private/devsupport/devmenu/specs/NativeDevMenu.js': path.join(OVERRIDES, 'Unused.js'),
 };
 
+// Our patched versions of a package's modules, by the paths of the originals.
+function findPatched(name, directory) {
+  const patched = path.join(PATCHED, name);
+  return fs
+    .readdirSync(patched, {recursive: true, withFileTypes: true})
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .map(file => [path.join(directory, path.relative(patched, file)), file]);
+}
+
 function getThinpaneConfig(projectRoot) {
   const reactNative = path.dirname(
     require.resolve('react-native/package.json', {paths: [projectRoot]}),
@@ -79,6 +92,15 @@ function getThinpaneConfig(projectRoot) {
     ]),
   );
 
+  const virtualizedLists = path.dirname(
+    require.resolve('@react-native/virtualized-lists/package.json', {paths: [reactNative]}),
+  );
+  const patched = new Map([
+    ...findPatched('react-native', reactNative),
+    ...findPatched('virtualized-lists', virtualizedLists),
+  ]);
+  const originals = new Map([...patched].map(([original, file]) => [file, original]));
+
   const defaults = getDefaultConfig(projectRoot);
   // Cargo's folder has none of the app's files, and too many for Metro to watch.
   const cargoFolder = path.join(projectRoot, 'target').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
@@ -87,10 +109,13 @@ function getThinpaneConfig(projectRoot) {
     resolver: {
       blockList: [defaults.resolver.blockList, new RegExp(`^${cargoFolder}(?:$|[\\\\/])`)].flat(),
       platforms: [PLATFORM],
-      resolveRequest(context, moduleName, platform) {
+      resolveRequest(metroContext, moduleName, platform) {
         if (platform !== PLATFORM) {
-          return context.resolveRequest(context, moduleName, platform);
+          return metroContext.resolveRequest(metroContext, moduleName, platform);
         }
+        // What patched modules import is next to the originals.
+        const origin = metroContext.originModulePath;
+        const context = {...metroContext, originModulePath: originals.get(origin) ?? origin};
         // React Native has no desktop version of its platform-specific modules.
         // Android's are what its own desktop test host runs.
         const name = moduleName.replace(INTERNALS, 'react-native/');
@@ -102,6 +127,9 @@ function getThinpaneConfig(projectRoot) {
           name,
           inReactNative ? 'android' : platform,
         );
+        if (patched.has(resolved.filePath)) {
+          return {type: 'sourceFile', filePath: patched.get(resolved.filePath)};
+        }
         const replacement = replacements.get(resolved.filePath);
         // Ours may use the ones they replace. It can't depend on which module asks, as Metro
         // remembers the answer for its whole folder.

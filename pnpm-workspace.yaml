@@ -1,5 +1,2 @@
 packages:
   - js
-patchedDependencies:
-  '@react-native/virtualized-lists@0.89.1': patches/@react-native__virtualized-lists@0.89.1.patch
-  react-native@0.89.1: patches/react-native@0.89.1.patch

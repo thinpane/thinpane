@@ -1,3 +1,4 @@
 /target
 node_modules
+/js/patched
 /crates/window-tests/app/edited

@@ -3,11 +3,10 @@
 
 set(codegen_directory ${CMAKE_CURRENT_BINARY_DIR}/codegen)
 
-# The package's path contains its version and the hash of our patch.
 if(EXISTS ${codegen_directory}/source.txt)
   file(READ ${codegen_directory}/source.txt codegen_source)
 endif()
-if(NOT "${codegen_source}" STREQUAL "${REACT_NATIVE_DIR}")
+if(NOT "${codegen_source}" STREQUAL "${REACT_NATIVE_SOURCE}")
   file(REMOVE_RECURSE ${codegen_directory})
   file(MAKE_DIRECTORY ${codegen_directory})
   execute_process(
@@ -22,7 +21,7 @@ if(NOT "${codegen_source}" STREQUAL "${REACT_NATIVE_DIR}")
       --outputDir ${codegen_directory}
       --libraryName FBReactNativeSpec
     COMMAND_ERROR_IS_FATAL ANY)
-  file(WRITE ${codegen_directory}/source.txt "${REACT_NATIVE_DIR}")
+  file(WRITE ${codegen_directory}/source.txt "${REACT_NATIVE_SOURCE}")
 endif()
 
 set(codegen_components ${codegen_directory}/jni/react/renderer/components)

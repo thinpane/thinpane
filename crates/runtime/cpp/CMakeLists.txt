@@ -9,10 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF)
 
-# React Native's CMake files find their siblings through these.
-set(REACT_COMMON_DIR ${REACT_NATIVE_DIR}/ReactCommon)
-set(REACT_ANDROID_DIR ${REACT_NATIVE_DIR}/ReactAndroid)
-
+include(react-native.cmake)
 include(third-party.cmake)
 include(hermes.cmake)
 

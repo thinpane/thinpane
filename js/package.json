@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "license": "MIT",
   "main": "index.js",
+  "scripts": {
+    "prepare": "node patch.js"
+  },
   "peerDependencies": {
     "react": "*",
     "react-native": "*"

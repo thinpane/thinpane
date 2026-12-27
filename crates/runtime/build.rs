@@ -15,10 +15,12 @@ fn main() {
         "cpp",
         "src/bridge.rs",
         "../../patches/hermes.patch",
-        "../../pnpm-lock.yaml",
+        "../../patches/react-native.patch",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }
+    let package = react_native.join("package.json");
+    println!("cargo:rerun-if-changed={}", package.display());
 
     let windows = env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows";
 

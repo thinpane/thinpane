@@ -49,8 +49,7 @@ On Linux, the tests also run apps in invisible windows, which needs a GPU. How
 things are drawn is compared with the pictures in
 `crates/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
 accepts new ones: look at them before committing.
-Changes to React Native go through `pnpm patch` and are listed in
-`patches/README.md`.
+Changes to React Native are patches, which `patches/README.md` lists and explains.
 
 ## Rules
 
