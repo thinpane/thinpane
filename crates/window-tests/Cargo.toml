@@ -4,6 +4,7 @@ description = "Tests of what apps look like and how they respond, in a real wind
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]
