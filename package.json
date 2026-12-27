@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/thinpane/thinpane.git"
   },
-  "main": "js/index.js",
+  "main": "js/index.ts",
   "types": "js/types/index.d.ts",
   "bin": {
     "thinpane": "js/cli.js"
@@ -22,6 +22,7 @@
     "!crates/window-tests",
     "js",
     "!js/patch.js",
+    "!js/react-native-internals.d.ts",
     "!js/tsconfig.json",
     "patches"
   ],

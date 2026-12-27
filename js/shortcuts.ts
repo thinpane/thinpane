@@ -1,7 +1,18 @@
 import {useContext, useEffect, useEffectEvent, useMemo} from 'react';
-import {DeviceEventEmitter, RootTagContext, TurboModuleRegistry} from 'react-native';
+import {
+  DeviceEventEmitter,
+  RootTagContext,
+  TurboModuleRegistry,
+  type TurboModule,
+} from 'react-native';
 
-const Shortcuts = TurboModuleRegistry.getEnforcing('Shortcuts');
+interface Spec extends TurboModule {
+  /** The window is known by the tag of its root view. */
+  add(window: number, id: number, keys: string): void;
+  remove(window: number, id: number): void;
+}
+
+const Shortcuts = TurboModuleRegistry.getEnforcing<Spec>('Shortcuts');
 
 let lastId = 0;
 
@@ -16,12 +27,9 @@ let lastId = 0;
  * for `Space`.
  *
  * If several components want the same keys, the one that did last gets them.
- *
- * @param {string} keys
- * @param {(() => void) | null} [handler]
  */
-export function useShortcut(keys, handler) {
-  const window = useContext(RootTagContext);
+export function useShortcut(keys: string, handler?: (() => void) | null) {
+  const window = Number(useContext(RootTagContext));
   const isActive = handler != null;
   // Made while rendering, because effects run for children first, and a child is newer
   // than what it's in.
@@ -32,7 +40,7 @@ export function useShortcut(keys, handler) {
       return;
     }
     Shortcuts.add(window, id, keys);
-    const subscription = DeviceEventEmitter.addListener('shortcutPressed', pressed => {
+    const subscription = DeviceEventEmitter.addListener('shortcutPressed', (pressed: number) => {
       if (pressed === id) {
         onPress();
       }

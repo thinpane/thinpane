@@ -1,50 +1,40 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
-import {
-  BackHandler,
-  DeviceEventEmitter,
-  StyleSheet,
-  TurboModuleRegistry,
-  View,
-} from 'react-native';
+import {useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react';
+import {DeviceEventEmitter, StyleSheet, View} from 'react-native';
 import AppContainer from '#react-native/Libraries/ReactNative/AppContainer';
-import ReactFabric from '#react-native/Libraries/Renderer/shims/ReactFabric';
+import ReactFabric, {
+  type Container,
+} from '#react-native/Libraries/Renderer/shims/ReactFabric';
 
-import {addWindow, findWindow, MAIN, removeWindow, useOwnWindow} from './open-windows';
+import {
+  addWindow,
+  findWindow,
+  MAIN,
+  NativeWindow,
+  removeWindow,
+  useOwnState,
+  useOwnWindow,
+  type OpenWindow,
+  type WindowActions,
+  type WindowState,
+  type Wishes,
+} from './open-windows';
 import AlertDialogs from './overrides/AlertDialog';
 
-const NativeWindow = TurboModuleRegistry.getEnforcing('Window');
-
-// What components want of a window has an id that's greater for newer ones.
+// Of what components want of a window.
 let lastId = 0;
 
-function setUp(window, title, close) {
-  const {tag} = window;
-  return Object.assign(window, {
-    titles: new Map(),
-    closeHandlers: new Map(),
-    // When no component wants another.
-    ownTitle: title,
-    // What the native side was told.
-    title,
-    // It always does for those that only the app can close.
-    asksBeforeClosing: tag !== MAIN,
-    state: {isMaximized: false, isFullScreen: false},
-    actions: {
-      close,
-      minimize: () => NativeWindow.minimize(tag),
-      setMaximized: isMaximized => NativeWindow.setMaximized(tag, isMaximized),
-      setFullScreen: isFullScreen => NativeWindow.setFullScreen(tag, isFullScreen),
-    },
-  });
+export interface WindowProps {
+  /** The main window's first title if there's none. */
+  title?: string | null;
+  width?: number;
+  height?: number;
+  /** How small the user can make it. */
+  minWidth?: number;
+  minHeight?: number;
+  /** Called when the user closes it, which only happens once this isn't mounted any more. */
+  onRequestClose?: () => void;
+  children?: ReactNode;
 }
-
-setUp(findWindow(MAIN), null, () => BackHandler.exitApp()).state = NativeWindow.getState();
 
 /**
  * Another window of the app, which is open for as long as this is mounted. What's in it can
@@ -52,17 +42,6 @@ setUp(findWindow(MAIN), null, () => BackHandler.exitApp()).state = NativeWindow.
  * even if others are open.
  *
  * The sizes are in logical pixels and without the title bar. They're only for when it opens.
- *
- * @param {object} props
- * @param {string | null} [props.title] The main window's first title if there's none.
- * @param {number} [props.width]
- * @param {number} [props.height]
- * @param {number} [props.minWidth] How small the user can make it.
- * @param {number} [props.minHeight]
- * @param {() => void} [props.onRequestClose] Called when the user closes it, which only
- *   happens once this isn't mounted any more.
- * @param {import('react').ReactNode} [props.children]
- * @returns {import('react').ReactNode}
  */
 export function Window({
   title = null,
@@ -72,13 +51,13 @@ export function Window({
   minHeight = 0,
   onRequestClose,
   children,
-}) {
+}: WindowProps): ReactNode {
   // Nothing until the window is there.
-  const [opened, setOpened] = useState(null);
+  const [opened, setOpened] = useState<{window: OpenWindow; container: Container} | null>(null);
   const close = useEffectEvent(() => onRequestClose?.());
   useEffect(() => {
-    const window = setUp(addWindow(), title, () => close());
-    const subscription = DeviceEventEmitter.addListener('windowOpened', tag => {
+    const window = addWindow(title, () => close());
+    const subscription = DeviceEventEmitter.addListener('windowOpened', (tag: number) => {
       if (tag === window.tag) {
         // The renderer takes its containers like this.
         setOpened({window, container: {containerTag: tag, publicInstance: null}});
@@ -101,13 +80,7 @@ export function Window({
     return null;
   }
   return ReactFabric.createPortal(
-    // Touches in it aren't for what's around this, like in a `Modal`.
-    <View
-      pointerEvents="box-none"
-      onStartShouldSetResponder={() => true}
-      // Fingers can still scroll.
-      onShouldBlockNativeResponder={() => false}
-      style={styles.root}>
+    <View pointerEvents="box-none" {...responder} style={styles.root}>
       <AppContainer rootTag={opened.window.tag}>
         {children}
         <AlertDialogs />
@@ -117,6 +90,13 @@ export function Window({
   );
 }
 
+// Touches in it aren't for what's around this, like in a `Modal`.
+const responder = {
+  onStartShouldSetResponder: () => true,
+  // Fingers can still scroll. React Native's types don't have this one.
+  onShouldBlockNativeResponder: () => false,
+};
+
 const styles = StyleSheet.create({root: {flex: 1}});
 
 /**
@@ -125,25 +105,9 @@ const styles = StyleSheet.create({root: {flex: 1}});
  *
  * `close` doesn't ask first, unlike the window's close button. In a `Window`, it calls
  * `onRequestClose`.
- *
- * @returns {{
- *   isMaximized: boolean,
- *   isFullScreen: boolean,
- *   close: () => void,
- *   minimize: () => void,
- *   setMaximized: (isMaximized: boolean) => void,
- *   setFullScreen: (isFullScreen: boolean) => void,
- * }}
  */
-export function useWindow() {
-  const window = useOwnWindow();
-  const state = useSyncExternalStore(subscribe, () => window.state);
-  return {...state, ...window.actions};
-}
-
-function subscribe(onChange) {
-  const subscription = DeviceEventEmitter.addListener('windowStateChanged', onChange);
-  return () => subscription.remove();
+export function useWindow(): WindowState & WindowActions {
+  return {...useOwnState(), ...useOwnWindow().actions};
 }
 
 /**
@@ -151,10 +115,8 @@ function subscribe(onChange) {
  * or the one of its `Window`.
  *
  * If several components do, the window has the title of the one that did last.
- *
- * @param {string | null} [title]
  */
-export function useWindowTitle(title) {
+export function useWindowTitle(title?: string | null) {
   const window = useOwnWindow();
   useWish(window, window.titles, title, updateTitle);
 }
@@ -165,21 +127,24 @@ export function useWindowTitle(title) {
  * `close` of `useWindow` doesn't ask.
  *
  * If several components do, only the one that did last is asked.
- *
- * @param {(() => void) | null} [handler]
  */
-export function useCloseRequest(handler) {
+export function useCloseRequest(handler?: (() => void) | null) {
   const window = useOwnWindow();
   useWish(window, window.closeHandlers, handler, updateClosing);
 }
 
-function useWish(window, wishes, value, update) {
+function useWish<T>(
+  window: OpenWindow,
+  wishes: Wishes<T>,
+  value: T | null | undefined,
+  update: (window: OpenWindow) => void,
+) {
   const isActive = value != null;
   // Made while rendering, because effects run for children first, and a child is newer
   // than what it's in.
   const id = useMemo(() => (isActive ? ++lastId : null), [isActive]);
   useEffect(() => {
-    if (id != null) {
+    if (id != null && value != null) {
       wishes.set(id, value);
       update(window);
     }
@@ -195,11 +160,11 @@ function useWish(window, wishes, value, update) {
   }, [id]);
 }
 
-function newest(wishes) {
+function newest<T>(wishes: Wishes<T>) {
   return wishes.get(Math.max(...wishes.keys())) ?? null;
 }
 
-function updateTitle(window) {
+function updateTitle(window: OpenWindow) {
   const wanted = newest(window.titles) ?? window.ownTitle;
   if (wanted !== window.title) {
     window.title = wanted;
@@ -207,7 +172,7 @@ function updateTitle(window) {
   }
 }
 
-function updateClosing(window) {
+function updateClosing(window: OpenWindow) {
   const wanted = window.tag !== MAIN || window.closeHandlers.size > 0;
   if (wanted !== window.asksBeforeClosing) {
     window.asksBeforeClosing = wanted;
@@ -215,15 +180,7 @@ function updateClosing(window) {
   }
 }
 
-// Added before any component's, which read the state.
-DeviceEventEmitter.addListener('windowStateChanged', ({window: tag, ...state}) => {
-  const window = findWindow(tag);
-  if (window) {
-    window.state = state;
-  }
-});
-
-DeviceEventEmitter.addListener('windowCloseRequested', tag => {
+DeviceEventEmitter.addListener('windowCloseRequested', (tag: number) => {
   const window = findWindow(tag);
   if (!window) {
     return;
