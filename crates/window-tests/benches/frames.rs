@@ -160,8 +160,6 @@ mod linux {
             println!("Photos are there {wait} ms after scrolling {speed} px a frame");
         }
 
-        println!("\n{:32}{:>8}{:>8}", "Memory of photos", "MB", "GPU MB");
-        let mut window = open("PhotosOnPress", small);
         let report = |moment: &str, window: &mut App| {
             let measured = window.measure(Duration::from_secs(1), 60, |_| {});
             println!(
@@ -169,6 +167,8 @@ mod linux {
                 measured.memory_mb, measured.gpu_memory_mb
             );
         };
+        println!("\n{:32}{:>8}{:>8}", "Memory of photos", "MB", "GPU MB");
+        let mut window = open("PhotosOnPress", small);
         report("Before", &mut window);
         for _ in 0..3 {
             window.click(100, 100);
@@ -178,6 +178,26 @@ mod linux {
             report("Scrolled", &mut window);
             window.click(100, 100);
             report("Removed", &mut window);
+        }
+
+        println!("\n{:32}{:>8}{:>8}", "Memory of windows", "MB", "GPU MB");
+        let mut window = open("Windows", small);
+        report("Without others", &mut window);
+        let mut opened = 0;
+        for _ in 0..2 {
+            for count in 1..=3 {
+                window.click(100, 100);
+                opened += 1;
+                window.use_window(opened);
+                window.wait_for(|picture| !picture.is_blank());
+                window.use_window(0);
+                report(&format!("With {count} others"), &mut window);
+            }
+            window.click(900, 100);
+            window.use_window(opened);
+            window.wait_until_closed();
+            window.use_window(0);
+            report("Closed", &mut window);
         }
     }
 

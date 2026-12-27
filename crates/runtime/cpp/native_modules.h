@@ -20,7 +20,7 @@ struct Requests;
 struct WebSockets;
 struct WindowMetrics;
 
-// The window's size as JavaScript's `Dimensions` knows it. JavaScript reads it
+// The main window's size as JavaScript's `Dimensions` knows it. JavaScript reads it
 // once from its own thread, then follows `didUpdateDimensions` events.
 class Dimensions {
  public:
@@ -33,6 +33,9 @@ class Dimensions {
   mutable std::mutex mutex_;
   folly::dynamic value_;
 };
+
+// The size of a window as `useWindowDimensions` gives it.
+folly::dynamic toWindowSize(const WindowMetrics& metrics);
 
 // Makes the native modules available to JavaScript, first those of the app. `scriptUrl`
 // is where the app's script is from, and only used on JavaScript's thread.

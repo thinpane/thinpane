@@ -278,6 +278,10 @@ void Instance::start_fast_refresh(rust::Str path, rust::Str host, uint16_t port)
 void Instance::open_window(int32_t window, const WindowMetrics& metrics) const {
   state_->fabric->open(window, metrics);
   state_->react->callFunctionOnModule(
+      "RCTDeviceEventEmitter",
+      "emit",
+      folly::dynamic::array("windowResized", window, toWindowSize(metrics)));
+  state_->react->callFunctionOnModule(
       "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowOpened", window));
 }
 
@@ -293,6 +297,11 @@ void Instance::resize(int32_t window, const WindowMetrics& metrics) const {
         "RCTDeviceEventEmitter",
         "emit",
         folly::dynamic::array("didUpdateDimensions", state_->dimensions->get()));
+  } else {
+    state_->react->callFunctionOnModule(
+        "RCTDeviceEventEmitter",
+        "emit",
+        folly::dynamic::array("windowResized", window, toWindowSize(metrics)));
   }
   state_->fabric->resize(window, metrics);
 }
@@ -363,6 +372,11 @@ void Instance::key(int32_t tag, const KeyPress& key) const {
 void Instance::shortcut(int32_t id) const {
   state_->react->callFunctionOnModule(
       "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
+}
+
+void Instance::window_focused(int32_t window) const {
+  state_->react->callFunctionOnModule(
+      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("windowFocused", window));
 }
 
 void Instance::ask_to_close(int32_t window) const {

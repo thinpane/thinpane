@@ -1,5 +1,15 @@
 import {createContext, useContext, useEffect, useState} from 'react';
-import {Animated, AppRegistry, Modal, Pressable, ScrollView, TextInput, View} from 'react-native';
+import {
+  Alert,
+  Animated,
+  AppRegistry,
+  Modal,
+  Pressable,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {useCloseRequest, useShortcut, useWindow, useWindowTitle, Window} from 'thinpane';
 
 import {FocusedButton} from './input';
@@ -120,8 +130,59 @@ function Stepping() {
   return <View style={[square, {left: step * 5}]} />;
 }
 
+// Half as wide as the window.
+function Half() {
+  const {width} = useWindowDimensions();
+  return <View style={{width: width / 2, flex: 1, backgroundColor: '#0000ff'}} />;
+}
+
+function FullScreenHalf() {
+  const {isFullScreen, setFullScreen} = useWindow();
+  useShortcut('F11', () => setFullScreen(!isFullScreen));
+  return <Half />;
+}
+
+function Halves() {
+  return (
+    <>
+      <Half />
+      <Window width={300} height={200}>
+        <FullScreenHalf />
+      </Window>
+    </>
+  );
+}
+
+// The left half of both windows shows an alert, which makes them green when it's closed. The
+// right half of the other window closes it and shows one.
+function AlertingWindows() {
+  const [isOpen, setIsOpen] = useState(true);
+  const [isRead, setIsRead] = useState(false);
+  const alert = () => Alert.alert('Saved', null, [{onPress: () => setIsRead(true)}]);
+  const buttonStyle = {flex: 1, backgroundColor: isRead ? '#00ff00' : '#ffffff'};
+  const closeAndAlert = () => {
+    setIsOpen(false);
+    alert();
+  };
+  return (
+    <>
+      <Pressable onPress={alert} style={buttonStyle} />
+      {isOpen && (
+        <Window width={400} height={300}>
+          <View style={{flex: 1, flexDirection: 'row'}}>
+            <Pressable onPress={alert} style={buttonStyle} />
+            <Pressable onPress={closeAndAlert} style={buttonStyle} />
+          </View>
+        </Window>
+      )}
+    </>
+  );
+}
+
 const square = {width: 50, height: 50, backgroundColor: '#ff0000'};
 
 AppRegistry.registerComponent('Windows', () => Windows);
 AppRegistry.registerComponent('Animated window', () => Guarded);
 AppRegistry.registerComponent('Stepping window', () => () => <Guarded usesJavaScript />);
+AppRegistry.registerComponent('Halves', () => Halves);
+AppRegistry.registerComponent('Alerting windows', () => AlertingWindows);

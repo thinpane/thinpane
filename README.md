@@ -36,9 +36,9 @@ This is an early prototype, and anything can still change.
 - **Windows 11** works, but is only tried by hand now and then.
 - **macOS** has never been tried.
 
-Most of React Native works, with what a desktop needs: hover, keyboard focus, shortcuts,
-text selection, input methods, screen readers and native scrolling. So do Fast Refresh and
-React Native DevTools, and apps can have native modules in Rust.
+Most of React Native works, with what a desktop needs: several windows, hover, keyboard
+focus, shortcuts, text selection, input methods, screen readers and native scrolling. So do
+Fast Refresh and React Native DevTools, and apps can have native modules in Rust.
 
 What's missing so far:
 

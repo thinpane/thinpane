@@ -65,6 +65,10 @@ const overrides = {
     'PlatformColorValueTypes.js',
   ),
   'Libraries/Utilities/Platform.android.js': path.join(OVERRIDES, 'Platform.js'),
+  'Libraries/Utilities/useWindowDimensions.js': path.join(
+    OVERRIDES,
+    'useWindowDimensions.js',
+  ),
   'Libraries/Vibration/Vibration.js': path.join(OVERRIDES, 'Vibration.js'),
   [`${SPECS}/NativeExceptionsManager.js`]: path.join(OVERRIDES, 'Unused.js'),
   [`${SPECS}/NativeStatusBarManagerAndroid.js`]: path.join(OVERRIDES, 'Unused.js'),

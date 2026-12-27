@@ -285,6 +285,10 @@ class SourceCode final : public react::NativeSourceCodeCxxSpec<SourceCode> {
 
 } // namespace
 
+folly::dynamic toWindowSize(const WindowMetrics& metrics) {
+  return toDynamic(metrics)["window"];
+}
+
 Dimensions::Dimensions(const WindowMetrics& metrics) : value_(toDynamic(metrics)) {}
 
 void Dimensions::set(const WindowMetrics& metrics) {

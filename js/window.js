@@ -1,5 +1,4 @@
 import {
-  useContext,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -9,28 +8,24 @@ import {
 import {
   BackHandler,
   DeviceEventEmitter,
-  RootTagContext,
   StyleSheet,
   TurboModuleRegistry,
   View,
 } from 'react-native';
+import AppContainer from '#react-native/Libraries/ReactNative/AppContainer';
 import ReactFabric from '#react-native/Libraries/Renderer/shims/ReactFabric';
+
+import {addWindow, findWindow, MAIN, removeWindow, useOwnWindow} from './open-windows';
+import AlertDialogs from './overrides/AlertDialog';
 
 const NativeWindow = TurboModuleRegistry.getEnforcing('Window');
 
-// The tag of the main window's root view. React Native's all end in 1, and it has 11 for
-// what shows errors.
-const MAIN = 1;
-let lastTag = 11;
-
-// Those that are open, by the tags of their root views.
-const windows = new Map();
-// What components want of them has an id that's greater for newer ones.
+// What components want of a window has an id that's greater for newer ones.
 let lastId = 0;
 
-function track(tag, title, close) {
-  const window = {
-    tag,
+function setUp(window, title, close) {
+  const {tag} = window;
+  return Object.assign(window, {
     titles: new Map(),
     closeHandlers: new Map(),
     // When no component wants another.
@@ -46,12 +41,10 @@ function track(tag, title, close) {
       setMaximized: isMaximized => NativeWindow.setMaximized(tag, isMaximized),
       setFullScreen: isFullScreen => NativeWindow.setFullScreen(tag, isFullScreen),
     },
-  };
-  windows.set(tag, window);
-  return window;
+  });
 }
 
-track(MAIN, null, () => BackHandler.exitApp()).state = NativeWindow.getState();
+setUp(findWindow(MAIN), null, () => BackHandler.exitApp()).state = NativeWindow.getState();
 
 /**
  * Another window of the app, which is open for as long as this is mounted. What's in it can
@@ -84,8 +77,7 @@ export function Window({
   const [opened, setOpened] = useState(null);
   const close = useEffectEvent(() => onRequestClose?.());
   useEffect(() => {
-    lastTag += 10;
-    const window = track(lastTag, title, () => close());
+    const window = setUp(addWindow(), title, () => close());
     const subscription = DeviceEventEmitter.addListener('windowOpened', tag => {
       if (tag === window.tag) {
         // The renderer takes its containers like this.
@@ -95,7 +87,7 @@ export function Window({
     NativeWindow.open(window.tag, title, width, height, minWidth, minHeight);
     return () => {
       subscription.remove();
-      windows.delete(window.tag);
+      removeWindow(window);
       NativeWindow.close(window.tag);
     };
   }, []);
@@ -109,17 +101,18 @@ export function Window({
     return null;
   }
   return ReactFabric.createPortal(
-    <RootTagContext.Provider value={opened.window.tag}>
-      {/* Touches in it aren't for what's around this, like in a `Modal`. */}
-      <View
-        pointerEvents="box-none"
-        onStartShouldSetResponder={() => true}
-        // Fingers can still scroll.
-        onShouldBlockNativeResponder={() => false}
-        style={styles.root}>
+    // Touches in it aren't for what's around this, like in a `Modal`.
+    <View
+      pointerEvents="box-none"
+      onStartShouldSetResponder={() => true}
+      // Fingers can still scroll.
+      onShouldBlockNativeResponder={() => false}
+      style={styles.root}>
+      <AppContainer rootTag={opened.window.tag}>
         {children}
-      </View>
-    </RootTagContext.Provider>,
+        <AlertDialogs />
+      </AppContainer>
+    </View>,
     opened.container,
   );
 }
@@ -146,12 +139,6 @@ export function useWindow() {
   const window = useOwnWindow();
   const state = useSyncExternalStore(subscribe, () => window.state);
   return {...state, ...window.actions};
-}
-
-function useOwnWindow() {
-  const tag = useContext(RootTagContext);
-  // It's the same even if the window closes before the component is gone.
-  return useMemo(() => windows.get(tag), [tag]);
 }
 
 function subscribe(onChange) {
@@ -230,14 +217,14 @@ function updateClosing(window) {
 
 // Added before any component's, which read the state.
 DeviceEventEmitter.addListener('windowStateChanged', ({window: tag, ...state}) => {
-  const window = windows.get(tag);
+  const window = findWindow(tag);
   if (window) {
     window.state = state;
   }
 });
 
 DeviceEventEmitter.addListener('windowCloseRequested', tag => {
-  const window = windows.get(tag);
+  const window = findWindow(tag);
   if (!window) {
     return;
   }

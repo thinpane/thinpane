@@ -242,6 +242,11 @@ impl Runtime {
         self.instance.shortcut(id);
     }
 
+    /// Tells the app which window the user is using, whenever one gets the keyboard.
+    pub fn window_focused(&self, window: i32) {
+        self.instance.window_focused(window);
+    }
+
     /// Asks the app what to do when the user closes a window, if it wants that.
     pub fn ask_to_close(&self, window: i32) {
         self.instance.ask_to_close(window);

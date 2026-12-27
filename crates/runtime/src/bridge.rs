@@ -1220,6 +1220,7 @@ pub mod ffi {
         fn accessibility_action(&self, tag: i32, name: &str);
         fn key(&self, tag: i32, key: &KeyPress);
         fn shortcut(&self, id: i32);
+        fn window_focused(&self, window: i32);
         fn ask_to_close(&self, window: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn scrolled(&self, tag: i32, offset: Offset);

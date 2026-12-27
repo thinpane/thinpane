@@ -549,6 +549,10 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 // Those are the last app's then.
                 if !app.main.has_problem() {
                     app.runtime.start_errors();
+                    // It may be behind the one that's in use, or on another screen.
+                    if app.others.iter().any(OpenWindow::is_focused) {
+                        app.main.ask_for_attention();
+                    }
                 }
             }
             (Wake::Frame, Some(app)) => app.request_frame(),

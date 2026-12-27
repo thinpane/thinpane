@@ -1,7 +1,8 @@
-import {useEffect, useRef, useSyncExternalStore} from 'react';
+import {useContext, useEffect, useRef, useSyncExternalStore} from 'react';
 import {
   Modal,
   Pressable,
+  RootTagContext,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,9 +15,10 @@ import {
 import {closeAlert, currentAlert, subscribe} from './Alert';
 import {ACCENT, FilledButton} from './Button';
 
-/** Shows the alerts, one at a time. What's behind them stays the same from one to the next. */
+/** Shows the window's alerts, one at a time. What's behind them stays the same in between. */
 export default function AlertDialogs() {
-  const alert = useSyncExternalStore(subscribe, currentAlert);
+  const tag = useContext(RootTagContext);
+  const alert = useSyncExternalStore(subscribe, () => currentAlert(tag));
   return (
     alert && (
       <Modal transparent animationType="fade" onRequestClose={() => requestClose(alert)}>

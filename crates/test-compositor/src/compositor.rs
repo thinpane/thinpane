@@ -20,7 +20,8 @@ use smithay::{
     },
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
     delegate_fractional_scale, delegate_output, delegate_primary_selection, delegate_seat,
-    delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_shm, delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration,
+    delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
@@ -81,6 +82,9 @@ use smithay::{
         shm::{ShmHandler, ShmState},
         tablet_manager::TabletSeatHandler,
         viewporter::ViewporterState,
+        xdg_activation::{
+            XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
+        },
     },
 };
 
@@ -101,6 +105,7 @@ const TEXT: &str = "text/plain;charset=utf-8";
 pub struct Compositor {
     compositor: CompositorState,
     xdg_shell: XdgShellState,
+    activation: XdgActivationState,
     shm: ShmState,
     dmabuf: DmabufState,
     seats: SeatState<Self>,
@@ -145,6 +150,8 @@ pub struct Window {
     /// The same when it's neither maximized nor full screen.
     usual_size: Option<Size<i32, Logical>>,
     pub is_minimized: bool,
+    /// Whether it asked for the user's attention.
+    pub wants_attention: bool,
     /// What it shows.
     pub picture: Option<Picture>,
     /// How many frames it has shown.
@@ -162,6 +169,7 @@ impl Window {
             size,
             usual_size: size,
             is_minimized: false,
+            wants_attention: false,
             picture: None,
             frames: 0,
             is_hidden: false,
@@ -212,6 +220,7 @@ impl Compositor {
         Self {
             compositor: CompositorState::new::<Self>(display),
             xdg_shell: XdgShellState::new::<Self>(display),
+            activation: XdgActivationState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
             dmabuf,
             seats,
@@ -731,6 +740,24 @@ impl XdgDecorationHandler for Compositor {
     fn unset_mode(&mut self, _: ToplevelSurface) {}
 }
 
+impl XdgActivationHandler for Compositor {
+    fn activation_state(&mut self) -> &mut XdgActivationState {
+        &mut self.activation
+    }
+
+    fn request_activation(
+        &mut self,
+        _: XdgActivationToken,
+        _: XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        let mut windows = self.windows.values_mut();
+        if let Some(window) = windows.find(|window| *window.toplevel.wl_surface() == surface) {
+            window.wants_attention = true;
+        }
+    }
+}
+
 impl DmabufHandler for Compositor {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
         &mut self.dmabuf
@@ -855,5 +882,6 @@ delegate_primary_selection!(Compositor);
 delegate_seat!(Compositor);
 delegate_shm!(Compositor);
 delegate_viewporter!(Compositor);
+delegate_xdg_activation!(Compositor);
 delegate_xdg_decoration!(Compositor);
 delegate_xdg_shell!(Compositor);

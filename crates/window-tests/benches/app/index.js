@@ -13,6 +13,7 @@ import {
   View,
   useAnimatedValue,
 } from 'react-native';
+import {Window} from 'thinpane';
 
 // Made up, and always the same.
 const NAMES = ['Ada', 'Bruno', 'Chiara', 'Dmitri', 'Eleni'];
@@ -173,11 +174,31 @@ const styles = StyleSheet.create({
   time: {fontSize: 11, color: '#00000080', alignSelf: 'flex-end'},
 });
 
+// Clicks in the left half open windows with a chat each, and in the right half close them all.
+function Windows() {
+  const [count, setCount] = useState(0);
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      <Pressable
+        onPress={() => setCount(count + 1)}
+        style={{flex: 1, backgroundColor: '#168acd'}}
+      />
+      <Pressable onPress={() => setCount(0)} style={{flex: 1, backgroundColor: '#c03d33'}} />
+      {Array.from({length: count}, (_, index) => (
+        <Window key={index} width={1000} height={800}>
+          <Chat />
+        </Window>
+      ))}
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
 AppRegistry.registerComponent('List', () => List);
 AppRegistry.registerComponent('Photos', () => Photos);
 AppRegistry.registerComponent('PhotosOnPress', () => PhotosOnPress);
+AppRegistry.registerComponent('Windows', () => Windows);
 AppRegistry.registerComponent('Turning', () => Turning);
 AppRegistry.registerComponent('Indicator', () => Indicator);
 AppRegistry.registerComponent('IndicatorBelow', () => () => (

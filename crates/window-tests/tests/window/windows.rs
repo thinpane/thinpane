@@ -176,3 +176,55 @@ fn animates_while_the_main_window_is_hidden() {
         app.wait_for(|picture| picture.pixel(175, 25) == RED);
     }
 }
+
+#[test]
+fn windows_have_their_own_size() {
+    let is_half = |picture: &Picture| {
+        let half = picture.width() / 2;
+        picture.pixel(half - 5, 10) == BLUE && picture.pixel(half + 5, 10) != BLUE
+    };
+    let mut app = open("Halves", 200, 100);
+    app.wait_for(is_half);
+    app.use_window(1);
+    app.wait_for(|picture| picture.width() == 300 && is_half(picture));
+    app.press_key(&[], Key::F11);
+    app.wait_for(|picture| picture.width() > 300 && is_half(picture));
+    app.use_window(0);
+    let picture = app.wait_for(is_half);
+    assert_eq!(picture.width(), 200);
+}
+
+#[test]
+fn shows_alerts_in_the_window_in_use() {
+    // Its backdrop makes everything darker.
+    let has_alert = |picture: &Picture| {
+        let [red, green, blue] = picture.pixel(5, 5);
+        red.max(green).max(blue) < 200
+    };
+    let mut app = open("Alerting windows", 400, 300);
+    app.use_window(1);
+    app.wait_for(|picture| picture.pixel(5, 5) == WHITE);
+    app.click(50, 50);
+    app.wait_for(has_alert);
+    app.use_window(0);
+    app.wait_for(|picture| picture.pixel(5, 5) == WHITE);
+    app.use_window(1);
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| picture.pixel(5, 5) == GREEN);
+
+    app.use_window(0);
+    app.focus(true);
+    app.click(50, 50);
+    app.wait_for(has_alert);
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| picture.pixel(5, 5) == GREEN);
+
+    // The main window has it when the one it's for closes.
+    app.use_window(1);
+    app.wait_for(|picture| picture.pixel(5, 5) == GREEN);
+    app.focus(true);
+    app.click(350, 50);
+    app.wait_until_closed();
+    app.use_window(0);
+    app.wait_for(has_alert);
+}

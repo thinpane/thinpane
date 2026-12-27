@@ -40,6 +40,9 @@ fn shows_error(picture: &Picture) -> bool {
 }
 #[cfg(debug_assertions)]
 const FATAL: [u8; 3] = [243, 83, 105];
+/// What tells about errors that don't cover the window.
+#[cfg(debug_assertions)]
+const BAR: [u8; 3] = [51, 51, 51];
 
 /// Opens it with a file for what it prints.
 fn open(printed: &Path) -> App {
@@ -87,7 +90,7 @@ fn reloads_in_the_same_window() {
 #[cfg(debug_assertions)]
 fn closes_other_windows_to_reload() {
     let printed = output("reload-windows.log");
-    let entry = "crates/window-tests/app/reload.js";
+    let entry = "crates/window-tests/app/development_windows.js";
     let mut app = open_other(entry, "ReloadingWindow", &printed, (300, 100));
     for other in 1..=2 {
         app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
@@ -101,6 +104,24 @@ fn closes_other_windows_to_reload() {
     app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
     assert_eq!(app.opened_windows(), 3);
     assert!(app.close().success());
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn shows_errors_of_other_windows() {
+    let _turn = take_turn();
+    let printed = output("other-window-errors.log");
+    let entry = "crates/window-tests/app/development_windows.js";
+    let mut app = open_other(entry, "FailingWindow", &printed, (300, 200));
+    app.use_window(1);
+    app.wait_for(|picture| picture.pixel(50, 50) == GREEN);
+    app.click(50, 50);
+    app.wait_for(|picture| picture.pixel(200, 252) == BAR);
+    // What's above the bar still works.
+    app.click(350, 50);
+    app.use_window(0);
+    app.wait_for_attention();
+    app.wait_for(shows_error);
 }
 
 #[test]
@@ -151,7 +172,6 @@ fn says_where_errors_are() {
 #[cfg(debug_assertions)]
 fn shows_errors_in_the_window() {
     let _turn = take_turn();
-    const BAR: [u8; 3] = [51, 51, 51];
     // Stands in for the editor, and writes what it's asked to open.
     let opened = output("code.opened");
     let _ = fs::remove_file(&opened);

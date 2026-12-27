@@ -1,5 +1,9 @@
-// Queues dialogs, which `AlertDialog` shows next to the app. They take what React Native
-// has for iOS, and `cancelable` and `onDismiss` from Android.
+// Queues dialogs, which `AlertDialog` shows in the window that's in use. They take what
+// React Native has for iOS, and `cancelable` and `onDismiss` from Android.
+
+import {DeviceEventEmitter} from 'react-native';
+
+import {findWindow, MAIN, windowInUse} from '../open-windows';
 
 let alerts = [];
 let lastId = 0;
@@ -10,15 +14,18 @@ function setAlerts(next) {
   listeners.forEach(listener => listener());
 }
 
-/** The one that's shown, if any. The others wait for it. */
-export function currentAlert() {
-  return alerts[0];
+/** The one that a window shows, if any. Its others wait for it. */
+export function currentAlert(tag) {
+  // The main window has those of windows that closed.
+  return alerts.find(alert => (findWindow(alert.window) ? alert.window : MAIN) === tag);
 }
 
 export function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+DeviceEventEmitter.addListener('windowClosed', () => setAlerts(alerts));
 
 /** Closes an alert, and then calls a function if it was still open. */
 export function closeAlert(alert, callback) {
@@ -52,6 +59,7 @@ export default class Alert {
     }
     const alert = {
       id: ++lastId,
+      window: windowInUse().tag,
       title,
       message,
       buttons,

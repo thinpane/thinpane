@@ -605,6 +605,23 @@ impl App {
         }
     }
 
+    /// Runs the app until the window asks for the user's attention.
+    #[track_caller]
+    pub fn wait_for_attention(&mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !self
+            .compositor
+            .find_window()
+            .is_some_and(|window| window.wants_attention)
+        {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::Exited => panic!("the app ended"),
+                Progress::TimedOut => panic!("the window never asked for attention"),
+            }
+        }
+    }
+
     /// Presses the window's close button, which the app may not agree with.
     pub fn request_close(&self) {
         self.compositor.close_window();

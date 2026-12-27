@@ -30,7 +30,7 @@ use winit::{
     event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoopProxy},
     keyboard::PhysicalKey,
-    window::{Fullscreen, Window, WindowId},
+    window::{Fullscreen, UserAttentionType, Window, WindowId},
 };
 
 use closing::{Answer, Closing};
@@ -404,6 +404,12 @@ impl OpenWindow {
         self.next_change
     }
 
+    /// Has the desktop tell the user to look at it, in its own way.
+    pub fn ask_for_attention(&self) {
+        let kind = UserAttentionType::Critical;
+        self.window.request_user_attention(Some(kind));
+    }
+
     pub fn request_redraw(&self) {
         self.window.request_redraw();
     }
@@ -480,7 +486,9 @@ impl OpenWindow {
             WindowEvent::Ime(event) => self.handle_input_method(event),
             WindowEvent::MouseWheel { delta, phase, .. } => self.scroll(delta, phase),
             WindowEvent::Focused(is_focused) => {
-                if !is_focused {
+                if is_focused {
+                    self.runtime.window_focused(self.root());
+                } else {
                     self.let_go_of_all();
                 }
                 self.is_focused = is_focused;

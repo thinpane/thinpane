@@ -64,6 +64,7 @@ class Instance {
   void accessibility_action(int32_t tag, rust::Str name) const;
   void key(int32_t tag, const KeyPress& key) const;
   void shortcut(int32_t id) const;
+  void window_focused(int32_t window) const;
   void ask_to_close(int32_t window) const;
   void text_input(int32_t tag, const TextInputEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
