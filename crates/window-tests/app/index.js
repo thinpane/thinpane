@@ -6,6 +6,7 @@ import './clipboard';
 import './direction';
 import './input';
 import './list';
+import './libraries';
 import './modal';
 import './network';
 import './scroll';

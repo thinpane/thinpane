@@ -16,6 +16,7 @@
     "@react-native/dev-middleware": "0.89.1",
     "@react-native/metro-config": "0.89.1",
     "launch-editor": "3.0.0",
-    "metro": "0.88.2"
+    "metro": "0.88.2",
+    "react-native-safe-area-context": "5.11.1"
   }
 }

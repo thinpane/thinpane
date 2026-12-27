@@ -47,6 +47,10 @@ const overrides = {
     OVERRIDES,
     'LogBoxInspectorContainer.js',
   ),
+  'Libraries/NativeComponent/NativeComponentRegistry.js': path.join(
+    OVERRIDES,
+    'NativeComponentRegistry.js',
+  ),
   'Libraries/NativeComponent/PlatformBaseViewConfig.js': path.join(
     OVERRIDES,
     'PlatformBaseViewConfig.js',
@@ -99,8 +103,9 @@ function getThinpaneConfig(projectRoot) {
           inReactNative ? 'android' : platform,
         );
         const replacement = replacements.get(resolved.filePath);
-        // Some use the one they replace.
-        const isNeeded = replacement && replacement !== context.originModulePath;
+        // Ours may use the ones they replace. It can't depend on which module asks, as Metro
+        // remembers the answer for its whole folder.
+        const isNeeded = replacement && !INTERNALS.test(moduleName);
         return isNeeded ? {type: 'sourceFile', filePath: replacement} : resolved;
       },
     },
