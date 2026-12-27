@@ -1,15 +1,34 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// Finds an installed package the way Node does, as package managers put them in
+/// different places.
+fn find_package(name: &str, from: &Path) -> PathBuf {
+    let script = format!("process.stdout.write(require.resolve('{name}/package.json'))");
+    let node = Command::new("node")
+        .args(["-e", &script])
+        .current_dir(from)
+        .output()
+        .expect("failed to run Node");
+    assert!(
+        node.status.success(),
+        "{name} is not installed:\n{}",
+        String::from_utf8_lossy(&node.stderr),
+    );
+    let package = PathBuf::from(String::from_utf8(node.stdout).unwrap());
+    package.parent().unwrap().to_owned()
+}
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let node_modules = manifest_dir.join("../../node_modules");
-    assert!(
-        node_modules.exists(),
-        "React Native is not installed. Run `pnpm install` first."
-    );
-    let react_native = dunce::canonicalize(node_modules.join("react-native")).unwrap();
-    let codegen = dunce::canonicalize(node_modules.join("@react-native/codegen")).unwrap();
+    // Some package managers link to the folder our dependencies are next to.
+    let manifest_dir = dunce::canonicalize(manifest_dir).unwrap();
+    let react_native = find_package("react-native", &manifest_dir);
+    let codegen = find_package("@react-native/codegen", &manifest_dir);
 
     for path in [
         "cpp",

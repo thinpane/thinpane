@@ -1,4 +1,4 @@
-//! Gets the app's JavaScript from Metro, which `js/start.js` runs, and asks it where
+//! Gets the app's JavaScript from Metro, which `thinpane start` runs, and asks it where
 //! errors come from.
 
 use std::{
@@ -25,7 +25,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// Where the script is, if the app runs in development mode.
 pub fn url() -> Option<Url> {
     let url = env::var("THINPANE_DEV_URL").ok()?;
-    Some(Url::parse(&url).expect("`js/start.js` passes a valid address"))
+    Some(Url::parse(&url).expect("`thinpane start` passes a valid address"))
 }
 
 pub struct DevServer {
@@ -106,7 +106,7 @@ impl DevServer {
         }
     }
 
-    /// Lets React Native DevTools debug the app, which `js/start.js` opens.
+    /// Lets React Native DevTools debug the app, which `thinpane start` opens.
     pub fn debugger(&self, app: &App) -> Debugger {
         let mut url = self
             .url

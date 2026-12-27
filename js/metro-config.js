@@ -1,8 +1,9 @@
-// The Metro config for apps. One bundle runs on Linux, macOS and Windows.
+// How Metro bundles apps. One bundle runs on Linux, macOS and Windows.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
+const metro = require('metro');
 
 // Not `macos` or `windows`: libraries' files for those are written for
 // react-native-macos and react-native-windows, and need their native code.
@@ -81,7 +82,11 @@ function findPatched(name, directory) {
     .map(file => [path.join(directory, path.relative(patched, file)), file]);
 }
 
-function getThinpaneConfig(projectRoot) {
+// Adds what we need to a project's own config, which may be the one of its mobile app.
+async function loadConfig(projectRoot) {
+  const config = await metro.loadConfig({cwd: projectRoot}, getDefaultConfig(projectRoot));
+  const {blockList, resolveRequest} = config.resolver;
+
   const reactNative = path.dirname(
     require.resolve('react-native/package.json', {paths: [projectRoot]}),
   );
@@ -101,18 +106,14 @@ function getThinpaneConfig(projectRoot) {
   ]);
   const originals = new Map([...patched].map(([original, file]) => [file, original]));
 
-  const defaults = getDefaultConfig(projectRoot);
   // Cargo's folder has none of the app's files, and too many for Metro to watch.
   const cargoFolder = path.join(projectRoot, 'target').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
-  return mergeConfig(defaults, {
+  return mergeConfig(config, {
     resolver: {
-      blockList: [defaults.resolver.blockList, new RegExp(`^${cargoFolder}(?:$|[\\\\/])`)].flat(),
+      blockList: [blockList ?? [], new RegExp(`^${cargoFolder}(?:$|[\\\\/])`)].flat(),
       platforms: [PLATFORM],
       resolveRequest(metroContext, moduleName, platform) {
-        if (platform !== PLATFORM) {
-          return metroContext.resolveRequest(metroContext, moduleName, platform);
-        }
         // What patched modules import is next to the originals.
         const origin = metroContext.originModulePath;
         const context = {...metroContext, originModulePath: originals.get(origin) ?? origin};
@@ -122,7 +123,7 @@ function getThinpaneConfig(projectRoot) {
         const inReactNative =
           context.originModulePath.startsWith(reactNative + path.sep) ||
           name.startsWith('react-native/');
-        const resolved = context.resolveRequest(
+        const resolved = (resolveRequest ?? context.resolveRequest)(
           context,
           name,
           inReactNative ? 'android' : platform,
@@ -140,4 +141,4 @@ function getThinpaneConfig(projectRoot) {
   });
 }
 
-module.exports = {getDefaultConfig: getThinpaneConfig};
+module.exports = {loadConfig};

@@ -1,11 +1,11 @@
-// Bundles an app into one file, and puts its images next to it:
-//   node js/bundle.js <entry> <output>
-// It's compiled for Hermes, so that the app starts sooner.
+// Bundles an app into one file, and puts its images next to it. It's compiled for
+// Hermes, so that the app starts sooner.
 
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const {loadConfig, runBuild} = require('metro');
+const {runBuild} = require('metro');
+const {loadConfig} = require('./metro-config');
 
 // Where React Native looks for an image, relative to the bundle.
 function assetPath({httpServerLocation, name, type}, scale) {
@@ -37,12 +37,8 @@ function compile(code, out) {
   }
 }
 
-async function main([entry, out]) {
-  if (!entry || !out) {
-    throw new Error('Usage: node js/bundle.js <entry> <output>');
-  }
-  const root = path.join(__dirname, '..');
-  const config = await loadConfig({config: path.join(root, 'metro.config.js')});
+async function bundle(root, entry, out) {
+  const config = await loadConfig(root);
   await fs.mkdir(path.dirname(out), {recursive: true});
   const {code, assets} = await runBuild(config, {entry, platform: 'thinpane', assets: true});
   compile(code, out);
@@ -55,7 +51,4 @@ async function main([entry, out]) {
   }
 }
 
-main(process.argv.slice(2)).catch(error => {
-  console.error(error);
-  process.exitCode = 1;
-});
+module.exports = {bundle};

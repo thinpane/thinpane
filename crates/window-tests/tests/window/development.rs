@@ -57,7 +57,7 @@ pub fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32
     let mut command = Command::new("node");
     command
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .args(["js/start.js", entry])
+        .args(["js/cli.js", "start", entry])
         .arg(env!("CARGO_BIN_EXE_window-tests"))
         .args(["no-bundle.js", name])
         .env("FONTCONFIG_FILE", fonts)

@@ -1,6 +1,5 @@
 // Runs an app in development mode: Metro gives it its JavaScript, and what
 // changes in it while the app runs.
-//   node js/start.js <entry> <command that starts the app>...
 
 const {spawn} = require('node:child_process');
 const path = require('node:path');
@@ -11,9 +10,8 @@ const {
 } = require('@react-native/debugger-shell');
 const {createDevMiddleware} = require('@react-native/dev-middleware');
 const {default: launchEditor} = require('launch-editor');
-const {loadConfig, runServer} = require('metro');
-
-const ROOT = path.join(__dirname, '..');
+const {runServer} = require('metro');
+const {loadConfig} = require('./metro-config');
 
 // Nothing outside of this computer can connect.
 const HOST = '127.0.0.1';
@@ -26,8 +24,8 @@ const EDITED = 'e';
 // React Native asks for this when a file in an error is clicked.
 const FILES = '/open-stack-frame';
 
-function isInProject(file) {
-  const fromRoot = path.relative(ROOT, file);
+function isInside(root, file) {
+  const fromRoot = path.relative(root, file);
   return !fromRoot.startsWith('..') && !path.isAbsolute(fromRoot);
 }
 
@@ -41,14 +39,14 @@ function openInEditor(file, line) {
   );
 }
 
-async function openFile(request, response) {
+async function openFile(root, request, response) {
   // Any website can send requests here too, but not in JSON.
   if (request.headers['content-type'] !== 'application/json') {
     response.writeHead(403).end();
     return;
   }
   const {file, lineNumber} = await json(request);
-  if (isInProject(file)) {
+  if (isInside(root, file)) {
     openInEditor(file, lineNumber);
   }
   response.end();
@@ -82,8 +80,8 @@ function createDebugger(port) {
   });
 }
 
-async function startMetro(apps) {
-  const config = await loadConfig({config: path.join(ROOT, 'metro.config.js')});
+async function startMetro(root, apps) {
+  const config = await loadConfig(root);
   let middleware;
   const websocketEndpoints = {};
   const {httpServer} = await runServer(
@@ -124,7 +122,7 @@ async function startMetro(apps) {
             apps.add(response);
             response.on('close', () => apps.delete(response));
           } else if (request.url === FILES) {
-            openFile(request, response).catch(next);
+            openFile(root, request, response).catch(next);
           } else {
             next();
           }
@@ -141,12 +139,9 @@ function listenForKeys(onKey) {
   process.stdin.on('data', onKey);
 }
 
-async function main([entry, command, ...args]) {
-  if (!entry || !command) {
-    throw new Error('Usage: node js/start.js <entry> <command that starts the app>...');
-  }
+async function start(root, entry, command, ...args) {
   const apps = new Set();
-  const port = await startMetro(apps);
+  const port = await startMetro(root, apps);
   const bundle = entry.replace(/\.[^./]+$/, '.bundle');
   const url = `http://${HOST}:${port}/${bundle}?platform=thinpane&dev=true&minify=false`;
 
@@ -185,7 +180,4 @@ async function main([entry, command, ...args]) {
   }
 }
 
-main(process.argv.slice(2)).catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+module.exports = {start};

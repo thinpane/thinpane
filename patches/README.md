@@ -1,8 +1,9 @@
 # Patches
 
 Fixes to upstream code, carried here until they land. They're for the versions in
-`package.json`, and never change `node_modules`. CMake applies those of C++ to a copy when it builds, and
-`js/patch.js` puts JavaScript files with the changes in `js/patched`, which Metro uses instead.
+`package.json`, and never change `node_modules`. CMake applies those of C++ to a copy when it
+builds, and `js/patch.js` puts JavaScript files with the changes in `js/patched`, which Metro
+uses instead.
 
 To change one, edit a copy of the package in a Git repository, and make the patch with
 `git diff`. Then run `node js/patch.js`, as `pnpm install` only does when it has something to
@@ -21,4 +22,4 @@ install.
 | `react-native` | Outside of Android and iOS, `ScrollView` ignores `refreshControl` | Not proposed yet |
 | `react-native` | Outside of Android and iOS, `LogBox` has a header that's too low, and no fixed-width font for code | Not proposed yet |
 | `virtualized-lists` | Lists place sticky headers at 0 when measuring them, since 0.70, so a `SectionList` can go blank for a moment while scrolling | [Open, #59199](https://github.com/react/react-native/pull/59199) |
-| [`winit@0.30.13`](https://github.com/thinpane/winit/tree/windows-touchpad) | On Windows, touchpads look like a mouse wheel, so scrolling with one isn't smooth and doesn't tell when fingers are lifted. It's a branch of a fork, which `Cargo.toml` points at | Not proposed yet, [asked for in #4602](https://github.com/rust-windowing/winit/issues/4602) |
+| [`winit@0.30.13`](https://github.com/thinpane/winit/tree/windows-touchpad) | On Windows, touchpads look like a mouse wheel, so scrolling with one isn't smooth and doesn't tell when fingers are lifted. It's a branch of a fork, which `cargo-config.toml` points at | Not proposed yet, [asked for in #4602](https://github.com/rust-windowing/winit/issues/4602) |

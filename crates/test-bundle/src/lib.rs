@@ -7,7 +7,7 @@ use std::{path::Path, process::Command};
 pub fn bundle(entry: &str, output: &Path) {
     let metro = Command::new("node")
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .args(["js/bundle.js", entry])
+        .args(["js/cli.js", "bundle", entry])
         .arg(output)
         .output()
         .expect("failed to run Metro");

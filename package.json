@@ -1,24 +1,49 @@
 {
+  "name": "thinpane",
+  "description": "React Native for desktop apps, without a browser inside",
+  "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git"
+  },
+  "main": "js/index.js",
+  "bin": {
+    "thinpane": "js/cli.js"
+  },
+  "files": [
+    "Cargo.toml",
+    "cargo-config.toml",
+    "crates",
+    "!crates/*/tests",
+    "!crates/test-*",
+    "!crates/window-tests",
+    "js",
+    "!js/patch.js",
+    "patches"
+  ],
   "scripts": {
-    "start": "node js/start.js examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
-    "counter": "node js/bundle.js examples/counter/index.js target/counter/index.bundle && cargo run --bin counter target/counter/index.bundle"
+    "prepare": "node js/patch.js",
+    "start": "node js/cli.js start examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
+    "counter": "node js/cli.js bundle examples/counter/index.js target/counter/index.bundle && cargo run --bin counter target/counter/index.bundle"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "0.89.1"
   },
   "dependencies": {
-    "react": "19.3.1",
-    "react-native": "0.89.1",
-    "thinpane": "workspace:*"
-  },
-  "devDependencies": {
-    "@react-native/babel-preset": "0.89.1",
     "@react-native/codegen": "0.89.1",
     "@react-native/debugger-shell": "0.89.1",
     "@react-native/dev-middleware": "0.89.1",
     "@react-native/metro-config": "0.89.1",
-    "diff": "10.0.1",
     "launch-editor": "3.0.0",
-    "metro": "0.88.2",
+    "metro": "0.88.2"
+  },
+  "devDependencies": {
+    "diff": "10.0.1",
+    "react": "19.3.1",
+    "react-native": "0.89.1",
     "react-native-safe-area-context": "5.11.1"
   }
 }
