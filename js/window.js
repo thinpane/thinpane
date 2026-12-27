@@ -17,6 +17,15 @@ let state = Window.getState();
  * How the window is shown, which the user can change too, and functions that change it.
  *
  * `close` doesn't ask first, unlike the window's close button.
+ *
+ * @returns {{
+ *   isMaximized: boolean,
+ *   isFullScreen: boolean,
+ *   close: () => void,
+ *   minimize: () => void,
+ *   setMaximized: (isMaximized: boolean) => void,
+ *   setFullScreen: (isFullScreen: boolean) => void,
+ * }}
  */
 export function useWindow() {
   const {isMaximized, isFullScreen} = useSyncExternalStore(subscribe, getState);
@@ -52,6 +61,8 @@ function setFullScreen(isFullScreen) {
  * Gives the window a title. If it's null, the window has the one it opened with.
  *
  * If several components do, the window has the title of the one that did last.
+ *
+ * @param {string | null} [title]
  */
 export function useWindowTitle(title) {
   useWish(titles, title, updateTitle);
@@ -62,6 +73,8 @@ export function useWindowTitle(title) {
  * the window closes. `BackHandler.exitApp()` closes it without asking.
  *
  * If several components do, only the one that did last is asked.
+ *
+ * @param {(() => void) | null} [handler]
  */
 export function useCloseRequest(handler) {
   useWish(closeHandlers, handler, updateClosing);

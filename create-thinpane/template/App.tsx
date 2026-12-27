@@ -6,7 +6,7 @@ export default function App() {
   return (
     <View style={styles.window}>
       <Text style={styles.title}>Hello from React Native</Text>
-      <Text style={styles.hint}>Edit App.js, and the window follows.</Text>
+      <Text style={styles.hint}>Edit App.tsx, and the window follows.</Text>
       <Button title={`Pressed ${count} times`} onPress={() => setCount(count + 1)} />
     </View>
   );

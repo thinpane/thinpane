@@ -9,6 +9,7 @@
     "url": "git+https://github.com/thinpane/thinpane.git"
   },
   "main": "js/index.js",
+  "types": "js/types/index.d.ts",
   "bin": {
     "thinpane": "js/cli.js"
   },
@@ -21,10 +22,11 @@
     "!crates/window-tests",
     "js",
     "!js/patch.js",
+    "!js/tsconfig.json",
     "patches"
   ],
   "scripts": {
-    "prepare": "node js/patch.js",
+    "prepare": "node js/patch.js && tsc -p js",
     "start": "node js/cli.js start examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
     "counter": "node js/cli.js bundle target/counter/index.bundle examples/counter/index.js && cargo run --bin counter target/counter/index.bundle"
   },
@@ -41,9 +43,12 @@
     "metro": "0.88.2"
   },
   "devDependencies": {
+    "@react-native/typescript-config": "0.89.1",
+    "@types/react": "19.3.4",
     "diff": "10.0.1",
     "react": "19.3.1",
     "react-native": "0.89.1",
-    "react-native-safe-area-context": "5.11.1"
+    "react-native-safe-area-context": "5.11.1",
+    "typescript": "7.1.2"
   }
 }

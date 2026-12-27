@@ -16,6 +16,9 @@ let lastId = 0;
  * for `Space`.
  *
  * If several components want the same keys, the one that did last gets them.
+ *
+ * @param {string} keys
+ * @param {(() => void) | null} [handler]
  */
 export function useShortcut(keys, handler) {
   const isActive = handler != null;

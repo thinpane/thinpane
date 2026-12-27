@@ -41,6 +41,7 @@ fn opens() {
         .current_dir(&app)
         .arg("install")
         .arg(&package));
+    run(Command::new("npx").current_dir(&app).arg("tsc"));
 
     // Kept, so that the next time is faster.
     let target = outputs.join("template");
