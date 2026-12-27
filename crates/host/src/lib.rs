@@ -42,9 +42,11 @@ use std::{
     path::{self, Path},
 };
 
+use components::Component;
 use text::FontFile;
 use url::Url;
 
+pub use components;
 pub use modules::{Bytes, Emitter, Error as ModuleError, Module};
 
 /// An app from a bundle made by Metro.
@@ -70,6 +72,8 @@ pub struct App<'a> {
     /// What makes the native modules it has of its own. They're made again whenever it
     /// reloads.
     pub modules: &'a [fn() -> Module],
+    /// What makes the native components it has of its own, often those of a package.
+    pub components: &'a [fn() -> Vec<Component>],
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -138,6 +142,7 @@ mod tests {
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],
             modules: &[],
+            components: &[],
         };
         let error = run(&app).unwrap_err().to_string();
         assert!(

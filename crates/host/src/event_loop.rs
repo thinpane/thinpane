@@ -13,7 +13,7 @@ use std::{
 use cache::Cache;
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Preferences, ROOT_TAG, Runtime,
+    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Native, Preferences, ROOT_TAG, Runtime,
     WindowRequest, WindowShape,
 };
 use text::FontFile;
@@ -280,16 +280,20 @@ impl Host<'_> {
             failure: Arc::clone(&failure),
         };
         let modules = self.app.modules.iter().map(|make| make());
+        let native = Native {
+            modules: [i18n_manager, words::module()]
+                .into_iter()
+                .chain(modules)
+                .collect(),
+            components: self.app.components.iter().flat_map(|make| make()).collect(),
+        };
         let runtime = Runtime::new(
             delegate,
             client.clone(),
             self.fonts,
             metrics,
             self.preferences,
-            [i18n_manager, words::module()]
-                .into_iter()
-                .chain(modules)
-                .collect(),
+            native,
             self.debugger.as_ref(),
         );
         if let Some(script) = script {

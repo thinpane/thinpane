@@ -20,5 +20,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         bundle: &bundle,
         fonts: &[],
         modules: &[],
+        components: &[],
     })
 }

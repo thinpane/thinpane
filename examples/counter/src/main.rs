@@ -19,5 +19,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         bundle: Path::new(&bundle),
         fonts: &[],
         modules: &[],
+        components: &[],
     })
 }

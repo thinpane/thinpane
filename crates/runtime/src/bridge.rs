@@ -3,6 +3,7 @@
 #![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
 
 use crate::{
+    app_components::{AppComponents, ElementHandle},
     app_modules::{AppModules, copy_bytes},
     blobs::Blobs,
     debugger::DebuggerEvents,
@@ -972,8 +973,9 @@ pub mod ffi {
         is_full_screen: bool,
     }
 
-    /// A value that JavaScript and an app's own modules pass to each other. What's in an
-    /// array or an object comes right after it, and each property after its name.
+    /// A value that JavaScript and an app's own modules or components pass to each other.
+    /// What's in an array or an object comes right after it, and each property after its
+    /// name.
     struct Token {
         kind: TokenKind,
         /// Or 1 if it's `true`.
@@ -1026,6 +1028,20 @@ pub mod ffi {
             promise: UniquePtr<ValuePromise>,
         );
         fn copy_bytes(bytes: &[u8]) -> Vec<u8>;
+
+        type AppComponents;
+        fn has(self: &AppComponents, component: &str) -> bool;
+        fn names(self: &AppComponents) -> Vec<String>;
+        fn is_nested(self: &AppComponents, component: &str) -> bool;
+        fn make(
+            self: &AppComponents,
+            component: &str,
+            properties: Vec<Token>,
+        ) -> Box<ElementHandle>;
+
+        #[cxx_name = "Element"]
+        type ElementHandle;
+        fn problem(self: &ElementHandle) -> &str;
 
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -1115,6 +1131,7 @@ pub mod ffi {
         type Transaction;
         fn create(self: &mut Transaction, tag: i32);
         fn set_modal(self: &mut Transaction, tag: i32, animation: ModalAnimation);
+        fn set_element(self: &mut Transaction, tag: i32, element: &ElementHandle);
         fn delete_view(self: &mut Transaction, tag: i32);
         fn insert(self: &mut Transaction, tag: i32, parent: i32, index: i32, view: ViewData);
         fn remove(self: &mut Transaction, tag: i32, parent: i32, index: i32);
@@ -1196,6 +1213,7 @@ pub mod ffi {
             metrics: &WindowMetrics,
             preferences: &Preferences,
             modules: Box<AppModules>,
+            components: Box<AppComponents>,
             debugger: SharedPtr<Debugger>,
         ) -> UniquePtr<Instance>;
         fn load_script(&self, source: &[u8], url: &str);

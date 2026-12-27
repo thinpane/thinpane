@@ -27,7 +27,7 @@ One codebase, meant to run on Linux, Windows and macOS.
 - **Made for the desktop.** Several windows, hover, keyboard focus, shortcuts, text
   selection, input methods, screen readers and native scrolling.
 - **Good to work with.** Fast Refresh, React Native DevTools, TypeScript, and native modules
-  in Rust.
+  and components in Rust.
 
 ```jsx
 import {useState} from 'react';

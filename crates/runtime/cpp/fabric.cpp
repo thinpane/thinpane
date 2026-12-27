@@ -15,6 +15,7 @@
 #include <react/renderer/runtimescheduler/RuntimeScheduler.h>
 
 #include "accessibility.h"
+#include "app_components.h"
 #include "image_view.h"
 #include "modal.h"
 #include "runtime/src/bridge.rs.h"
@@ -90,10 +91,14 @@ void addUnsupported(
 }
 
 std::unique_ptr<const react::ComponentDescriptorProviderRegistry> makeComponents(
-    std::shared_ptr<rust::Box<Events>> events) {
+    std::shared_ptr<rust::Box<Events>> events,
+    const std::shared_ptr<const rust::Box<AppComponents>>& appComponents) {
   auto components = std::make_unique<react::ComponentDescriptorProviderRegistry>();
   for (const auto& component : supportedComponents()) {
     components->add(component);
+  }
+  for (const auto& name : (*appComponents)->names()) {
+    components->add(appComponentProvider(std::string(name), appComponents, events));
   }
   components->setComponentDescriptorProviderRequest(
       [&components = *components, events = std::move(events)](react::ComponentName name) {
@@ -203,9 +208,10 @@ const react::ParagraphState& getParagraph(const react::ShadowView& view) {
 Fabric::Fabric(
     react::ReactInstance& react,
     std::shared_ptr<rust::Box<Events>> events,
-    rust::Box<TextContext> textContext)
+    rust::Box<TextContext> textContext,
+    std::shared_ptr<const rust::Box<AppComponents>> appComponents)
     : events_(std::move(events)),
-      components_(makeComponents(events_)),
+      components_(makeComponents(events_, appComponents)),
       textLayouts_(std::make_shared<const TextLayouts>(std::move(textContext))),
       windowSizes_(std::make_shared<WindowSizes>()),
       choreographer_(
@@ -344,6 +350,10 @@ void Fabric::takeTransaction(react::SurfaceId window, Transaction& transaction) 
     // Any view can have them, in many of its properties.
     for (const auto& [tag, view] : views_) {
       if (windowOf(view.surfaceId) == window) {
+        if (appComponentProps(view)) {
+          // It's made again, with the new ones.
+          setProps(tag, folly::dynamic::object());
+        }
         transaction.update(tag, toViewData(view));
         setContent(transaction, view);
       }
@@ -361,6 +371,7 @@ void Fabric::takeTransaction(react::SurfaceId window, Transaction& transaction) 
       return false;
     }
     transaction.update(tag, toViewData(view));
+    setElement(transaction, view);
     if (isImage(view)) {
       transaction.set_image(tag, toImage(view));
     } else if (isTextInput(view)) {
@@ -428,6 +439,7 @@ void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler
           focused.push_back(newView.tag);
         }
         transaction.create(newView.tag);
+        setElement(transaction, newView);
         break;
       case react::ShadowViewMutation::Delete:
         views_.erase(oldView.tag);
@@ -461,6 +473,7 @@ void Fabric::takeMutations(Transaction& transaction, const react::SurfaceHandler
         }
         transaction.update(newView.tag, toViewData(newView));
         if (newView.props != oldView.props) {
+          setElement(transaction, newView);
           transaction.set_accessibility(newView.tag, toAccessibility(newView));
         }
         setContent(transaction, newView);
@@ -920,6 +933,12 @@ void Fabric::setContent(Transaction& transaction, const react::ShadowView& view)
     transaction.set_image(view.tag, toImage(view));
   } else if (isTextInput(view)) {
     transaction.set_text_input(view.tag, toTextInput(view));
+  }
+}
+
+void Fabric::setElement(Transaction& transaction, const react::ShadowView& view) const {
+  if (const auto* props = appComponentProps(view); props) {
+    transaction.set_element(view.tag, **props->element);
   }
 }
 

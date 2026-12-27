@@ -15,7 +15,7 @@ use std::{
 
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
-    LogLevel, Preferences, Runtime, WindowMetrics, WindowRequest,
+    LogLevel, Native, Preferences, Runtime, WindowMetrics, WindowRequest,
 };
 use url::Url;
 
@@ -128,7 +128,7 @@ impl App {
                 accent_color: 0xff12_3456,
                 accent_text_color: 0xffff_ffff,
             },
-            Vec::new(),
+            Native::default(),
             None,
         );
         runtime.load_script(&BUNDLE, "file:///app.js");

@@ -6,6 +6,7 @@ use std::{
 };
 
 mod accessibility;
+mod components;
 mod focus;
 mod key_scrolling;
 mod modals;
@@ -35,6 +36,7 @@ use crate::{
 };
 
 pub use accessibility::{ROOT, Request};
+use components::{Custom, Part};
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
 use modals::{Modal, stand_in, stand_in_view};
@@ -49,6 +51,8 @@ pub struct ViewTree {
     pub root: i32,
     /// By tag. Always contains the root.
     views: HashMap<i32, View>,
+    /// What's nested in views of the app's components, by tag.
+    parts: HashMap<i32, Part>,
     /// How many were drawn.
     frames: FrameCount,
     /// Those whose scroll offset may change with their content.
@@ -86,6 +90,8 @@ struct View {
     text: Option<Text>,
     image: Option<ImageView>,
     input: Option<TextField>,
+    /// If a component of the app draws it.
+    custom: Option<Box<Custom>>,
     /// What assistive tools are told, if there's anything.
     accessibility: Option<Box<Accessibility>>,
     /// What can be pressed in its text.
@@ -138,6 +144,7 @@ impl ViewTree {
         Self {
             root,
             views: HashMap::from([root, ERRORS_ROOT_TAG].map(|tag| (tag, View::default()))),
+            parts: HashMap::new(),
             frames: FrameCount::default(),
             scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
@@ -190,6 +197,7 @@ impl ViewTree {
                     self.delete(tag);
                 }
             }
+            MountOperation::SetElement { tag, element } => self.set_element(tag, element),
             MountOperation::SetModal { tag, animation } => self.set_modal(tag, animation),
             MountOperation::Insert {
                 tag,
@@ -197,11 +205,22 @@ impl ViewTree {
                 index,
                 view,
             } => {
+                if let Some(nested) = self.nested_mut(parent) {
+                    nested.insert(index, tag);
+                    self.set_around(tag, Some(parent));
+                    self.forget_drawing(parent);
+                    self.update(tag, view);
+                    return;
+                }
                 let child = if self.is_modal(tag) {
                     let child = stand_in(tag);
                     self.views.insert(child, stand_in_view(&view));
                     child
                 } else {
+                    if self.parts.contains_key(&tag) {
+                        // It isn't in a view of a component, so it doesn't mean anything.
+                        self.views.insert(tag, stand_in_view(&view));
+                    }
                     tag
                 };
                 let around = self.view_mut(parent);
@@ -213,7 +232,13 @@ impl ViewTree {
                 self.update(tag, view);
             }
             MountOperation::Remove { parent, .. } if self.is_closing(parent) => {}
-            MountOperation::Remove { parent, index, .. } => {
+            MountOperation::Remove { tag, parent, index } => {
+                if let Some(nested) = self.nested_mut(parent) {
+                    nested.remove(index);
+                    self.set_around(tag, None);
+                    self.forget_drawing(parent);
+                    return;
+                }
                 let around = self.view_mut(parent);
                 let tag = around.children.remove(index);
                 around.extents.remove(index);
@@ -222,7 +247,9 @@ impl ViewTree {
             }
             MountOperation::Update { tag, view } => self.update(tag, view),
             MountOperation::SetAccessibility { tag, accessibility } => {
-                self.view_mut(tag).accessibility = accessibility;
+                if !self.parts.contains_key(&tag) {
+                    self.view_mut(tag).accessibility = accessibility;
+                }
             }
             MountOperation::SetText {
                 tag,
@@ -287,6 +314,7 @@ impl ViewTree {
 
     fn delete(&mut self, tag: i32) {
         self.views.remove(&tag);
+        self.parts.remove(&tag);
         self.scrollable.remove(&tag);
         self.loading.remove(&tag);
         self.fields.remove(&tag);
@@ -296,6 +324,9 @@ impl ViewTree {
     }
 
     fn update(&mut self, tag: i32, data: ViewData) {
+        if self.parts.contains_key(&tag) {
+            return;
+        }
         let Offset { x, y } = data.scrolling.range;
         // One that can't scroll yet may have to when it gets more items, and one
         // that can't any more may have to scroll back.
@@ -483,6 +514,7 @@ impl ViewTree {
         let has_content = view.text.is_some()
             || view.image.is_some()
             || view.input.is_some()
+            || view.custom.is_some()
             || !view.children.is_empty();
         let clips = data.clips && has_content;
         let inside = boxes::inside(data);
@@ -509,6 +541,11 @@ impl ViewTree {
                 && is_visible(inside.rect)
             {
                 field.draw(scene, transform, inside.rect, self.shows_cursor);
+            }
+            if let Some(custom) = &view.custom
+                && is_visible(size(data).to_rect())
+            {
+                self.draw_custom(tag, custom, scene, size(data), transform);
             }
             self.draw_children(view, scene, visible, transform);
             self.draw_scrollbars(tag, scene, transform);

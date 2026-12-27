@@ -1906,6 +1906,7 @@ dependencies = [
  "smithay-clipboard",
  "sys-locale",
  "text",
+ "thinpane-components",
  "unicode-segmentation",
  "url",
  "windows",
@@ -3851,6 +3852,7 @@ dependencies = [
  "serde",
  "test-bundle",
  "text",
+ "thinpane-components",
  "tungstenite",
  "url",
 ]
@@ -4531,6 +4533,17 @@ dependencies = [
  "parley",
  "peniko",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "thinpane-components"
+version = "0.0.0"
+dependencies = [
+ "anyrender",
+ "kurbo",
+ "modules",
+ "peniko",
+ "serde",
 ]
 
 [[package]]
@@ -5245,6 +5258,7 @@ dependencies = [
  "host",
  "image",
  "network",
+ "serde",
  "serde_json",
  "test-bundle",
  "test-compositor",

@@ -13,15 +13,16 @@ use std::{
 };
 
 use anyrender::{Paint, Scene, recording::RenderCommand};
+use components::{Component, Nested};
 use modules::{Bytes, Emitter, Module};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
     Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LayoutDirection,
-    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, Offset, PointerAction,
-    PointerEvent, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase,
-    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics, WindowRequest,
+    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, Native, Offset,
+    PointerAction, PointerEvent, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime,
+    ScrollPhase, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch, TouchPhase,
+    Transform, ViewData, WindowMetrics, WindowRequest,
 };
 use serde::{Deserialize, Serialize};
 use text::TextLayout;
@@ -192,7 +193,8 @@ impl Tree {
                 assert_eq!(self.node(*tag).parent.take(), Some(*parent));
             }
             MountOperation::Update { tag, view } => self.node(*tag).view = Some(view.clone()),
-            MountOperation::ScrollTo { .. }
+            MountOperation::SetElement { .. }
+            | MountOperation::ScrollTo { .. }
             | MountOperation::ScrollToEnd { .. }
             | MountOperation::FlashScrollbars { .. }
             | MountOperation::Focus { .. }
@@ -288,6 +290,20 @@ fn system_words() -> Module {
     Module::new("SystemWords").function("getConstants", move || Ok(words.clone()))
 }
 
+/// One that's only its name and its color.
+fn test_components() -> Vec<Component> {
+    #[derive(Deserialize)]
+    struct Label {
+        name: String,
+        #[serde(default)]
+        color: u32,
+    }
+
+    vec![Component::nested("Label", |label: Label| {
+        format!("{} {:x}", label.name, label.color)
+    })]
+}
+
 struct App {
     runtime: Runtime,
     events: Receiver<Event>,
@@ -311,7 +327,10 @@ impl App {
             &[],
             window,
             PREFERENCES,
-            vec![module, system_words()],
+            Native {
+                modules: vec![module, system_words()],
+                components: test_components(),
+            },
             None,
         );
         runtime.load_script(&BUNDLE, "file:///app/index.js");
@@ -1327,6 +1346,50 @@ fn finds_the_same_modules_again() {
 }
 
 #[test]
+fn makes_the_components_of_apps() {
+    let app = App::start("ShowsComponents");
+    let mut log = Vec::new();
+    // Those made until one of them is this.
+    let mut make = |until: &str| {
+        let mut made = Vec::new();
+        while !made.iter().any(|name| name == until) {
+            match app.next() {
+                Event::TransactionReady => {
+                    let operations = app.runtime.take_transaction(ROOT_TAG);
+                    made.extend(operations.into_iter().filter_map(|operation| {
+                        let MountOperation::SetElement { element, .. } = operation else {
+                            return None;
+                        };
+                        let element = Nested::new(element, Vec::new());
+                        Some(element.get::<String>().cloned().unwrap_or_default())
+                    }));
+                }
+                Event::Log(message) => log.push(message),
+                Event::Error(error) => panic!("{error:?}"),
+            }
+        }
+        made.sort();
+        made
+    };
+    // One has no name.
+    assert_eq!(
+        make("second 1000000"),
+        ["", "first ff123456", "second 1000000"]
+    );
+    // Only what changed. What's gone is missing again.
+    app.runtime.set_preferences(Preferences {
+        color_scheme: ColorScheme::Dark,
+        ..PREFERENCES
+    });
+    assert_eq!(make("third 0"), ["third 0"]);
+    log.retain(|message| !message.starts_with("Running"));
+    assert_eq!(
+        log,
+        ["Label can't use its properties: missing field `name`"]
+    );
+}
+
+#[test]
 fn passes_binary_data() {
     let mut log = App::start("PassesBytes").log_until("done");
     log.retain(|message| !message.starts_with("Running"));
@@ -1569,7 +1632,7 @@ fn starts_in_dark_mode() {
             color_scheme: ColorScheme::Dark,
             ..PREFERENCES
         },
-        Vec::new(),
+        Native::default(),
         None,
     );
     runtime.load_script(&BUNDLE, "file:///app/index.js");
@@ -1596,7 +1659,7 @@ fn rejects_apps_compiled_for_another_hermes() {
         &[],
         WINDOW,
         PREFERENCES,
-        Vec::new(),
+        Native::default(),
         None,
     );
     runtime.load_script(&script, "file:///app/index.js");

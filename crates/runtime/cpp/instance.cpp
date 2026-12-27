@@ -155,6 +155,7 @@ Instance::Instance(
     const WindowMetrics& metrics,
     const Preferences& preferences,
     rust::Box<AppModules> modules,
+    rust::Box<AppComponents> components,
     std::shared_ptr<Debugger> debugger)
     : state_(std::make_unique<State>()) {
   setFeatureFlags();
@@ -185,7 +186,10 @@ Instance::Instance(
       state_->debugger ? &state_->debugger->target() : nullptr);
   timerManager->setRuntimeExecutor(state_->react->getBufferedRuntimeExecutor());
 
-  state_->fabric = std::make_unique<Fabric>(*state_->react, events, std::move(textContext));
+  auto appComponents =
+      std::make_shared<const rust::Box<AppComponents>>(std::move(components));
+  state_->fabric = std::make_unique<Fabric>(
+      *state_->react, events, std::move(textContext), appComponents);
   state_->frames = std::make_shared<AnimationFrames>(
       state_->react->getBufferedRuntimeExecutor(), [events] { (*events)->frame_requested(); });
 
@@ -205,6 +209,7 @@ Instance::Instance(
                                         frames = state_->frames,
                                         modules = std::make_shared<const rust::Box<AppModules>>(
                                             std::move(modules)),
+                                        appComponents = std::move(appComponents),
                                         thread = std::weak_ptr(thread)](
                                            jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
@@ -223,7 +228,9 @@ Instance::Instance(
         scriptUrl,
         modules,
         thread);
-    react::bindHasComponentProvider(runtime, Fabric::hasComponent);
+    react::bindHasComponentProvider(runtime, [appComponents](const std::string& name) {
+      return Fabric::hasComponent(name) || (*appComponents)->has(name);
+    });
     frames->install(runtime);
   });
 }
@@ -443,6 +450,7 @@ std::unique_ptr<Instance> new_instance(
     const WindowMetrics& metrics,
     const Preferences& preferences,
     rust::Box<AppModules> modules,
+    rust::Box<AppComponents> components,
     std::shared_ptr<Debugger> debugger) {
   return std::make_unique<Instance>(
       std::move(events),
@@ -453,6 +461,7 @@ std::unique_ptr<Instance> new_instance(
       metrics,
       preferences,
       std::move(modules),
+      std::move(components),
       std::move(debugger));
 }
 

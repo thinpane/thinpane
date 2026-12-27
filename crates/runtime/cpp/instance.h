@@ -9,6 +9,7 @@ namespace host {
 
 class Debugger;
 enum class ScrollPhase : uint8_t;
+struct AppComponents;
 struct AppModules;
 struct Blobs;
 struct Events;
@@ -38,6 +39,7 @@ class Instance {
       const WindowMetrics& metrics,
       const Preferences& preferences,
       rust::Box<AppModules> modules,
+      rust::Box<AppComponents> components,
       std::shared_ptr<Debugger> debugger);
   ~Instance();
 
@@ -95,6 +97,7 @@ std::unique_ptr<Instance> new_instance(
     const WindowMetrics& metrics,
     const Preferences& preferences,
     rust::Box<AppModules> modules,
+    rust::Box<AppComponents> components,
     std::shared_ptr<Debugger> debugger);
 
 } // namespace host

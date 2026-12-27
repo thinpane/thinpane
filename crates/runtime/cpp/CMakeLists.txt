@@ -114,6 +114,7 @@ include(codegen.cmake)
 add_library(host STATIC
   accessibility.cpp
   animation_frames.cpp
+  app_components.cpp
   app_modules.cpp
   blobs.cpp
   debugger.cpp

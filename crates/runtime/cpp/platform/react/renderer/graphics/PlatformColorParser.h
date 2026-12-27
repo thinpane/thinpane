@@ -14,14 +14,18 @@ namespace facebook::react {
 // React Native's, which isn't used.
 SharedColor parsePlatformColor(const ContextContainer&, int32_t, const RawValue&);
 
+// From the names in `PlatformColorValueTypes.js`.
+inline Color toSystemColor(const std::string& name) {
+  return name == "AccentColor" ? SystemColor::Accent : SystemColor::AccentText;
+}
+
 // Reads what `PlatformColorValueTypes.js` makes.
 inline SharedColor parseSystemColor(const ContextContainer&, int32_t, const RawValue& value) {
   using Object = std::unordered_map<std::string, RawValue>;
   if (value.hasType<Object>()) {
     const auto color = static_cast<Object>(value);
     if (const auto name = color.find("system"); name != color.end()) {
-      const auto isAccent = static_cast<std::string>(name->second) == "AccentColor";
-      return Color(isAccent ? SystemColor::Accent : SystemColor::AccentText);
+      return toSystemColor(static_cast<std::string>(name->second));
     }
   }
   return clearColor();

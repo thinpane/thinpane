@@ -3,8 +3,10 @@
 use std::{ops::Range, sync::Arc};
 
 use ::text::TextLayout;
+use components::Element;
 
 use crate::{
+    app_components::ElementHandle,
     ffi::{Accessibility, Image, ModalAnimation, Offset, TextInput, TextLink, ViewData},
     text::{LayoutHandle, TextContext},
 };
@@ -32,6 +34,12 @@ pub enum MountOperation {
     SetModal {
         tag: i32,
         animation: ModalAnimation,
+    },
+    /// Follows `Create` for one of the app's components, and `Update` if it may have
+    /// changed.
+    SetElement {
+        tag: i32,
+        element: Element,
     },
     /// Adds a view to a parent, at an index among its children.
     Insert {
@@ -138,6 +146,13 @@ impl Transaction {
     pub fn set_modal(&mut self, tag: i32, animation: ModalAnimation) {
         self.operations
             .push(MountOperation::SetModal { tag, animation });
+    }
+
+    pub fn set_element(&mut self, tag: i32, element: &ElementHandle) {
+        self.operations.push(MountOperation::SetElement {
+            tag,
+            element: element.element.clone(),
+        });
     }
 
     pub fn delete_view(&mut self, tag: i32) {

@@ -33,6 +33,7 @@ class LayoutAnimationDriver;
 namespace host {
 
 enum class ScrollPhase : uint8_t;
+struct AppComponents;
 struct Events;
 struct KeyPress;
 struct PointerEvent;
@@ -51,9 +52,10 @@ class Fabric final : facebook::react::SchedulerDelegate,
   Fabric(
       facebook::react::ReactInstance& react,
       std::shared_ptr<rust::Box<Events>> events,
-      rust::Box<TextContext> textContext);
+      rust::Box<TextContext> textContext,
+      std::shared_ptr<const rust::Box<AppComponents>> appComponents);
 
-  // Whether we have a component, by its name in JavaScript.
+  // Whether React Native has a component here, by its name in JavaScript.
   static bool hasComponent(const std::string& name);
 
   void start(const std::string& app, const WindowMetrics& metrics);
@@ -115,6 +117,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void setProps(facebook::react::Tag tag, const folly::dynamic& props);
   const facebook::react::ShadowView* findImage(facebook::react::Tag tag) const;
   void setContent(Transaction& transaction, const facebook::react::ShadowView& view) const;
+  // Only does something for components the app has of its own.
+  void setElement(Transaction& transaction, const facebook::react::ShadowView& view) const;
   void setText(Transaction& transaction, const facebook::react::ShadowView& view) const;
   TextLayouts::Layout getTextLayout(const facebook::react::ShadowView& view) const;
   // The view itself, or what's inside its text.

@@ -1,5 +1,6 @@
 //! React Native's C++ runtime, driven from Rust.
 
+mod app_components;
 mod app_modules;
 mod blobs;
 mod bridge;
@@ -15,11 +16,13 @@ mod transaction;
 use std::sync::Arc;
 
 use ::text::FontFile;
+use components::Component;
 use cxx::{SharedPtr, UniquePtr};
 use modules::{Event, Module};
 use network::Client;
 use url::Url;
 
+use app_components::AppComponents;
 use app_modules::AppModules;
 use bridge::ffi;
 use delegate::Events;
@@ -46,6 +49,13 @@ pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextProm
 pub use text::TextContext;
 pub use transaction::{ERRORS_ROOT_TAG, MountOperation, ROOT_TAG};
 
+/// What an app has in Rust. It's in JavaScript under its names.
+#[derive(Default)]
+pub struct Native {
+    pub modules: Vec<Module>,
+    pub components: Vec<Component>,
+}
+
 /// A JavaScript runtime on its own thread. Dropping it stops the thread. Its windows are
 /// known by the tags of their root views, which is [`ROOT_TAG`] for the main one.
 pub struct Runtime {
@@ -67,19 +77,20 @@ impl Drop for Runtime {
 
 impl Runtime {
     /// Its requests share the client's connections and cookies. Text can use the
-    /// fonts, besides the system's. JavaScript can call the modules.
+    /// fonts, besides the system's. JavaScript can use what's native in
+    /// the app.
     pub fn new(
         delegate: impl Delegate + 'static,
         client: Arc<Client>,
         fonts: &[FontFile],
         metrics: WindowMetrics,
         preferences: Preferences,
-        modules: Vec<Module>,
+        native: Native,
         debugger: Option<&Debugger>,
     ) -> Self {
         let blobs = Blobs::default();
         let text = TextContext::new(fonts);
-        let modules = AppModules::new(modules);
+        let modules = AppModules::new(native.modules);
         let events = modules.all_events();
         let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
@@ -90,6 +101,7 @@ impl Runtime {
             &metrics,
             &preferences,
             Box::new(modules),
+            Box::new(AppComponents::new(native.components)),
             debugger.map_or_else(SharedPtr::null, |debugger| debugger.0.clone()),
         );
         Self {

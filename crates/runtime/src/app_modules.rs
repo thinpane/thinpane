@@ -110,7 +110,7 @@ pub fn copy_bytes(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// The values that follow each other.
-fn to_values(tokens: Vec<Token>) -> Vec<Value> {
+pub fn to_values(tokens: Vec<Token>) -> Vec<Value> {
     let mut tokens = tokens.into_iter();
     let mut values = Vec::new();
     while let Some(token) = tokens.next() {

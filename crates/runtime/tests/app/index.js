@@ -10,6 +10,7 @@ import {
   Image,
   LayoutAnimation,
   Linking,
+  PlatformColor,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,7 @@ import {
   useColorScheme,
   useWindowDimensions,
 } from 'react-native';
+import Label from './LabelNativeComponent';
 import resolveAssetSource from 'react-native/Libraries/Image/resolveAssetSource';
 
 function App() {
@@ -362,6 +364,18 @@ function TextSizes() {
   );
 }
 
+// The first has no name, and the last changes in dark mode.
+function ShowsComponents() {
+  const isDark = useColorScheme() === 'dark';
+  return (
+    <>
+      <Label />
+      <Label name="first" color={PlatformColor('AccentColor')} />
+      <Label name={isDark ? 'third' : 'second'} color={isDark ? undefined : '#00000001'} />
+    </>
+  );
+}
+
 function Unsupported() {
   return (
     <>
@@ -701,6 +715,7 @@ AppRegistry.registerComponent('System', () => System);
 AppRegistry.registerComponent('TextLayouts', () => TextLayouts);
 AppRegistry.registerComponent('StyledTyping', () => StyledTyping);
 AppRegistry.registerComponent('Typing', () => Typing);
+AppRegistry.registerComponent('ShowsComponents', () => ShowsComponents);
 AppRegistry.registerComponent('Unsupported', () => Unsupported);
 AppRegistry.registerComponent('ViewsInText', () => ViewsInText);
 AppRegistry.registerComponent('Broken', () => () => {

@@ -16,7 +16,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 pub use bytes::Bytes;
 pub use emitter::{Emitter, Event};
-pub use value::Value;
+pub use value::{Error as ValueError, Value};
 
 /// Why a function failed. Most errors turn into it with `?`, and so do texts.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -151,12 +151,13 @@ impl Function {
                 "{name} returned what JavaScript can't have: {reason}"
             )),
             Ok(Err(Failure::Function(error))) => Err(error.to_string()),
-            Err(panic) => Err(format!("{name} panicked: {}", message(&*panic))),
+            Err(panic) => Err(format!("{name} panicked: {}", panic_message(&*panic))),
         }
     }
 }
 
-fn message(panic: &(dyn Any + Send)) -> &str {
+/// What a panic that was caught said.
+pub fn panic_message(panic: &(dyn Any + Send)) -> &str {
     if let Some(message) = panic.downcast_ref::<String>() {
         message
     } else {

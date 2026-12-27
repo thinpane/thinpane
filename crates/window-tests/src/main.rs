@@ -2,7 +2,16 @@
 
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
-use host::{App, Module, ModuleError};
+use host::{
+    App, Module, ModuleError,
+    components::{
+        Component, Nested, View,
+        anyrender::{AntiAliasing, PaintScene, Scene},
+        kurbo::{Affine, Point, Size},
+        peniko::{Color, Fill},
+    },
+};
+use serde::Deserialize;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -23,6 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "/app/fonts/Cantarell-Bold.otf"
         ))],
         modules: &[greetings, notes, server],
+        components: &[|| vec![plot(), dot()]],
     })
 }
 
@@ -53,4 +63,59 @@ fn notes() -> Module {
 /// Tells apps where the server of a test is.
 fn server() -> Module {
     Module::new("Server").function("address", || Ok(env::var("SERVER").ok()))
+}
+
+/// Shows the dots in it on a line, which starts with those of plots in it.
+struct Plot;
+
+fn plot() -> Component {
+    #[derive(Deserialize)]
+    struct Properties {}
+
+    Component::view("Plot", |_: Properties| Plot)
+}
+
+#[derive(Deserialize)]
+struct Dot {
+    color: u32,
+    size: f64,
+}
+
+fn dot() -> Component {
+    Component::nested("Dot", |dot: Dot| dot)
+}
+
+fn dots(nested: &[Nested]) -> Vec<&Dot> {
+    let (plots, dots): (Vec<_>, _) = nested
+        .iter()
+        .partition(|nested| nested.get::<Plot>().is_some());
+    let inner = plots.into_iter().flat_map(|plot| dots_in(plot));
+    inner
+        .chain(dots.into_iter().filter_map(Nested::get))
+        .collect()
+}
+
+fn dots_in(plot: &Nested) -> Vec<&Dot> {
+    dots(&plot.nested)
+}
+
+impl View for Plot {
+    fn draw(&self, nested: &[Nested], size: Size) -> Scene {
+        let mut scene = Scene::new();
+        let mut x = 0.0;
+        for dot in dots(nested) {
+            let [alpha, red, green, blue] = dot.color.to_be_bytes();
+            let origin = Point::new(x, (size.height - dot.size) / 2.0);
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                Color::from_rgba8(red, green, blue, alpha),
+                None,
+                &Size::new(dot.size, dot.size).to_rect().with_origin(origin),
+                AntiAliasing::Enabled,
+            );
+            x += dot.size;
+        }
+        scene
+    }
 }

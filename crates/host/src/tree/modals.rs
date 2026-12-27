@@ -158,6 +158,7 @@ impl ViewTree {
     }
 
     fn collect(&self, tag: i32, views: &mut HashSet<i32>) {
+        views.extend(self.all_nested(tag));
         for &child in &self.views[&tag].children {
             views.insert(child);
             self.collect(child, views);
