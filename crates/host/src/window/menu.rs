@@ -16,7 +16,7 @@ impl OpenWindow {
             let scale = self.window.scale_factor();
             let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
             let look = Look {
-                is_dark: self.color_scheme.unwrap_or(self.system_color_scheme) == ColorScheme::Dark,
+                is_dark: self.color_scheme == ColorScheme::Dark,
                 font_scale: self.metrics.font_scale,
                 scale,
                 is_mirrored: self.metrics.direction != LayoutDirection::LeftToRight,

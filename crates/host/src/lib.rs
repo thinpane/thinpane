@@ -10,6 +10,7 @@ mod delegate;
 mod development;
 mod direction;
 mod downloads;
+mod event_loop;
 mod filter;
 mod fingers;
 mod frames;
@@ -85,14 +86,14 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     if cfg!(debug_assertions)
         && let Some(url) = development::url()
     {
-        window::run(app, &fonts, &url, None)?;
+        event_loop::run(app, &fonts, &url, None)?;
         return Ok(());
     }
     let bundle = app.bundle;
     let script = fs::read(bundle)
         .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
     let url = Url::from_file_path(path::absolute(bundle)?).expect("absolute paths have URLs");
-    window::run(app, &fonts, &url, Some(script))?;
+    event_loop::run(app, &fonts, &url, Some(script))?;
     Ok(())
 }
 
