@@ -111,7 +111,12 @@ async function loadConfig(projectRoot) {
   const originals = new Map([...patched].map(([original, file]) => [file, original]));
 
   // Cargo's folder has none of the app's files, and too many for Metro to watch.
-  const cargoFolder = path.join(projectRoot, 'target').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  // On Windows, Metro looks for it with either kind of slash.
+  const cargoFolder = path
+    .join(projectRoot, 'target')
+    .split(path.sep)
+    .map(name => name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+    .join('[\\\\/]');
 
   return mergeConfig(config, {
     resolver: {
