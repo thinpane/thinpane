@@ -1,4 +1,9 @@
-# Thinpane
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/name-dark.svg">
+    <img src="assets/logo/name-light.svg" alt="Thinpane" width="360">
+  </picture>
+</h1>
 
 React Native for desktop apps, without a browser inside. One codebase is meant to run on
 Linux, Windows and macOS.
