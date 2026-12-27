@@ -38,7 +38,7 @@ pub use accessibility::{ROOT, Request};
 use focus::Focus;
 pub use key_scrolling::KeyScroll;
 use modals::{Modal, stand_in, stand_in_view};
-use scrolling::{CALM, Glide};
+use scrolling::{CALM, Glide, LastSwipe};
 pub use scrolling::{QUICK, Throw};
 use selection::Selection;
 use snapping::Turn;
@@ -57,6 +57,8 @@ pub struct ViewTree {
     scrolled: BTreeSet<i32>,
     /// Those that are on their way somewhere.
     glides: BTreeMap<i32, Glide>,
+    /// The last swipe that each view went on after, even if it has stopped.
+    last_swipes: BTreeMap<i32, LastSwipe>,
     /// Those that aren't any more since the app was told.
     arrived: Vec<i32>,
     /// The last use of the wheel on a view that snaps.
@@ -140,6 +142,7 @@ impl ViewTree {
             scrollable: BTreeSet::new(),
             scrolled: BTreeSet::new(),
             glides: BTreeMap::new(),
+            last_swipes: BTreeMap::new(),
             arrived: Vec::new(),
             turn: None,
             loading: BTreeSet::new(),
@@ -289,6 +292,7 @@ impl ViewTree {
         self.fields.remove(&tag);
         self.bars.remove(tag);
         self.glides.remove(&tag);
+        self.last_swipes.remove(&tag);
     }
 
     fn update(&mut self, tag: i32, data: ViewData) {

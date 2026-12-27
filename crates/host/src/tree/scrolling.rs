@@ -40,7 +40,7 @@ enum Pace {
 /// A view that was thrown.
 pub struct Throw {
     pub tag: i32,
-    /// In logical pixels a second.
+    /// The one of the swipe, in logical pixels a second.
     pub velocity: Vec2,
     /// Where it will stop.
     pub target: Vec2,
@@ -52,6 +52,39 @@ pub(super) const CLOSE: f64 = 0.5;
 /// How fast something thrown gets to where it snaps, at least, if that isn't about as far
 /// as it would go by itself. It's what `decelerationRate="fast"` means.
 const SNAP_FRICTION: f64 = 10.0;
+
+/// Swipes that follow each other add up, like in Chromium, so that far away places are a few
+/// of them away. What they stop has to be at least this fast, and so does the new one, in
+/// logical pixels a second.
+const FAST: f64 = 350.0;
+/// How long the new one can take. After more, the user stopped to look at something.
+const FOLLOWS: Duration = Duration::from_millis(500);
+/// How fast they can get together. Nothing can be made out at that speed.
+const MAX_SPEED: f64 = 24000.0;
+
+pub(super) struct LastSwipe {
+    start: Instant,
+    /// At its start.
+    velocity: Vec2,
+    friction: f64,
+    /// When the view still went on.
+    seen: Instant,
+}
+
+impl LastSwipe {
+    /// The velocity of one that follows it.
+    fn add_to(&self, velocity: Vec2, now: Instant) -> Vec2 {
+        let passed = self.seen.saturating_duration_since(self.start);
+        let speed = self.velocity.hypot() * (-self.friction * passed.as_secs_f64()).exp();
+        let is_same_way = self.velocity.dot(velocity) > 0.0;
+        let follows = now.saturating_duration_since(self.seen) <= FOLLOWS;
+        if !is_same_way || !follows || speed < FAST || velocity.hypot() < FAST {
+            return velocity;
+        }
+        let sum = self.velocity + velocity;
+        sum * (MAX_SPEED / sum.hypot()).min(1.0)
+    }
+}
 
 impl Glide {
     /// Where it is at a time, and whether that's the end.
@@ -283,6 +316,7 @@ impl ViewTree {
         duration: Duration,
         start: Instant,
     ) -> bool {
+        self.last_swipes.remove(&tag);
         let Some((from, range)) = self.position(tag).zip(self.scroll_range(tag)) else {
             return false;
         };
@@ -356,6 +390,9 @@ impl ViewTree {
                 self.arrived.push(tag);
             } else {
                 self.glides.insert(tag, glide);
+                if let Some(swipe) = self.last_swipes.get_mut(&tag) {
+                    swipe.seen = now;
+                }
             }
         }
         !self.glides.is_empty()
@@ -476,7 +513,9 @@ impl ViewTree {
             taken.y = wanted.y;
         }
         let one_at_a_time = data.snapping.one_at_a_time;
-        let free = from + taken / friction;
+        let last = self.last_swipes.get(&tag);
+        let velocity = last.map_or(taken, |last| last.add_to(taken, start));
+        let free = from + velocity / friction;
         let (to, pace) = match self.snap_after_throw(tag, from, free, taken) {
             Some(to) => {
                 let needed = taken.hypot() / (to - from).hypot();
@@ -500,6 +539,16 @@ impl ViewTree {
             return (taken, None);
         }
         self.throw_to(tag, to, pace, start);
+        // What snaps goes to the next place each time.
+        if let Pace::Slowing(friction) = pace {
+            let swipe = LastSwipe {
+                start,
+                velocity,
+                friction,
+                seen: start,
+            };
+            self.last_swipes.insert(tag, swipe);
+        }
         let throw = Throw {
             tag,
             velocity: taken,
@@ -694,6 +743,41 @@ mod tests {
             view: data,
         }]);
         assert_eq!(throw(&mut tree, -200.0), None);
+    }
+
+    #[test]
+    fn adds_up_swipes() {
+        let start = Instant::now();
+        let after = |milliseconds| start + Duration::from_millis(milliseconds);
+        // The first is stopped after a time, and the second ends after another.
+        let velocity_of_second = |first: f64, second: f64, stop, end| {
+            let mut tree = scroll_view();
+            let mut data = tree.views[&TAG].data.clone().unwrap();
+            data.scrolling.range.y = 1e6;
+            tree.apply(vec![MountOperation::Update {
+                tag: TAG,
+                view: data,
+            }]);
+            tree.scroll(POINT, Vec2::new(0.0, 5e5), None);
+            tree.throw(POINT, Vec2::new(0.0, first), start);
+            tree.move_glides(after(stop));
+            // The fingers stop it when they're back.
+            tree.scroll(POINT, Vec2::new(0.0, second / 100.0), None);
+            let from = scroll(&tree);
+            let thrown = tree.throw(POINT, Vec2::new(0.0, second), after(end));
+            assert_eq!(thrown[0].velocity.y, second);
+            // Each millisecond takes 0.2% of the speed.
+            ((thrown[0].target.y - from) * -0.998_f64.ln() * 1000.0).round()
+        };
+        assert_eq!(velocity_of_second(2000.0, 1500.0, 200, 400), 3500.0);
+        assert_eq!(velocity_of_second(-2000.0, -1500.0, 200, 400), -3500.0);
+        assert_eq!(velocity_of_second(20000.0, 8000.0, 200, 400), MAX_SPEED);
+        // The other way, a slow one, and one after a slow one.
+        assert_eq!(velocity_of_second(2000.0, -1500.0, 200, 400), -1500.0);
+        assert_eq!(velocity_of_second(2000.0, 300.0, 200, 400), 300.0);
+        assert_eq!(velocity_of_second(2000.0, 1500.0, 1000, 1200), 1500.0);
+        // After a pause, however fast it was.
+        assert_eq!(velocity_of_second(20000.0, 1500.0, 200, 800), 1500.0);
     }
 
     #[test]
