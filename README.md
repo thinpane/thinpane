@@ -1,3 +1,5 @@
+<div align="center">
+
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/name-dark.svg">
@@ -5,14 +7,27 @@
   </picture>
 </h1>
 
-React Native for desktop apps, without a browser inside. One codebase is meant to run on
-Linux, Windows and macOS.
+**React Native for desktop apps, without a browser inside.**
+
+One codebase, meant to run on Linux, Windows and macOS.
+
+[Try it](#try-it) · [Make an app](#make-an-app) · [Status](#status) · [How it works](#how-it-works)
 
 <img src="examples/counter/screenshot.png" alt="A window with a counter and two buttons" width="480">
 
-Your app is plain React Native: the same components, styles and APIs. React Native's own
-C++ runs it with Hermes, Fabric and Yoga, and a small host in Rust draws it on the GPU with
-Skia. There's no web view and no other UI framework underneath.
+</div>
+
+> [!WARNING]
+> This is an early prototype, and anything can still change. It isn't on npm yet.
+
+## Why Thinpane
+
+- **Plain React Native.** The same components, styles and APIs you use on phones.
+- **No web view.** A small host in Rust draws your app on the GPU.
+- **Made for the desktop.** Several windows, hover, keyboard focus, shortcuts, text
+  selection, input methods, screen readers and native scrolling.
+- **Good to work with.** Fast Refresh, React Native DevTools, TypeScript, and native modules
+  in Rust.
 
 ```jsx
 import {useState} from 'react';
@@ -35,59 +50,83 @@ AppRegistry.registerComponent('Counter', () => Counter);
 
 ## Status
 
-This is an early prototype, and anything can still change.
+| Platform | State |
+| --- | --- |
+| **Linux** | Where it's built and tested, mostly on Wayland |
+| **Windows 11** | Works, but is only tried by hand now and then |
+| **macOS** | Has never been tried |
 
-- **Linux** is where it's built and tested, mostly on Wayland.
-- **Windows 11** works, but is only tried by hand now and then.
-- **macOS** has never been tried.
+Most of React Native works. What's missing so far:
 
-Most of React Native works, with what a desktop needs: several windows, hover, keyboard
-focus, shortcuts, text selection, input methods, screen readers and native scrolling. So do
-Fast Refresh and React Native DevTools, and apps can have native modules in Rust.
-
-What's missing so far:
-
-- It isn't on npm yet, and there's nothing to package apps with.
+- There's nothing to package apps with.
 - Libraries with native code of their own, like `react-native-svg`, don't work.
 
 ## Try it
 
-You need Rust, Node, pnpm, Python, Clang, CMake and Ninja.
+You need Rust, Node, pnpm, Python, Clang, CMake and Ninja, and a few more things on each
+system:
 
-On Linux, you also need the development packages of ICU, libxkbcommon, Fontconfig and
-FreeType.
+<details>
+<summary><b>Linux</b></summary>
 
-On Windows, you also need Visual Studio's Build Tools with the Windows SDK, and LLVM's `bin`
-folder in the `PATH`. Smart App Control has to be off, as it blocks what Cargo builds, and
-long paths on. As an administrator:
+The development packages of ICU, libxkbcommon, Fontconfig and FreeType.
 
-```powershell
-Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' LongPathsEnabled 1
-```
+</details>
 
-Then:
+<details>
+<summary><b>Windows</b></summary>
+
+- Visual Studio's Build Tools with the Windows SDK.
+- LLVM's `bin` folder in the `PATH`.
+- Smart App Control off, as it blocks what Cargo builds.
+- Long paths on. As an administrator:
+
+  ```powershell
+  Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' LongPathsEnabled 1
+  ```
+
+</details>
+
+Then, in a clone of this repository:
 
 ```sh
 pnpm install
-pnpm counter   # a demo app
-pnpm start     # the same, following edits: r reloads it, j debugs it, and q quits
+pnpm counter
 ```
 
-The first build compiles Hermes and React Native's C++, which takes minutes. The app is in
-[`examples/counter`](examples/counter).
+This opens the demo app in [`examples/counter`](examples/counter). The first build compiles
+Hermes and React Native's C++, which takes minutes.
+
+To see your edits as you make them, use `pnpm start` instead. In the terminal, `r` reloads
+the app, `j` debugs it and `q` quits.
 
 ## Make an app
 
-Until it's on npm, you can make a package from this repository, after `pnpm install` in it, and
-install that. In the folder it's in:
+Until it's on npm, you can make a package from this repository and install that. After
+`pnpm install` in it, go to the folder it's in:
 
 ```sh
 npm pack ./thinpane
 node thinpane/create-thinpane/index.js my-app --no-install
 cd my-app
 npm install ../thinpane-0.0.0.tgz
-npm start          # follows edits
-npm run build      # makes target/release/my-app, which needs the files next to it
+```
+
+Then, in `my-app`:
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | Runs the app, following your edits |
+| `npm run build` | Makes `target/release/my-app`, which needs the files next to it |
+
+## How it works
+
+React Native's own C++ runs your app with Hermes, Fabric and Yoga. Instead of handing the
+result to a phone's interface, it goes to a thin tree of views in Rust, which is drawn on the
+GPU with Skia. There's no other UI framework underneath.
+
+```
+React → Fabric + Yoga → view tree in Rust → GPU
 ```
 
 ## License
