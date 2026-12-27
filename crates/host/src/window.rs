@@ -168,7 +168,7 @@ pub struct Opening<'a> {
 /// Makes a window for an app, without anything in it.
 pub fn create(
     event_loop: &ActiveEventLoop,
-    app: &App,
+    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] app: &App,
     opening: &Opening,
     preferences: &Preferences,
     proxy: EventLoopProxy<Wake>,
