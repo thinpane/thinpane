@@ -18,7 +18,7 @@
     "cargo",
     "crates",
     "!crates/*/tests",
-    "!crates/test-*",
+    "!crates/test-bundle",
     "!crates/window-tests",
     "js",
     "!js/patch.js",
