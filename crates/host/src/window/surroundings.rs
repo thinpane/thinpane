@@ -1,0 +1,281 @@
+//! The shadow around windows whose title bar the app draws, and their round corners. On
+//! Wayland, both are up to the app, and the window's surface is larger than the window.
+//! Everywhere else, the system draws what there is.
+//!
+//! They look like those of libadwaita, GNOME's own.
+
+use anyrender::{
+    AntiAliasing, BoxShadowKind, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene,
+};
+use kurbo::{Affine, BezPath, Rect, Shape, Size, Stroke, Vec2};
+use peniko::{BlendMode, Color, Compose, Fill, Mix};
+use winit::{dpi::PhysicalSize, window::Window};
+#[cfg(target_os = "linux")]
+use winit::{
+    dpi::{LogicalPosition, LogicalSize},
+    platform::wayland::WindowExtWayland,
+};
+
+/// How far the shadow reaches. It's a whole number of pixels on screens with a scale in
+/// quarters.
+#[cfg(any(target_os = "linux", test))]
+const MARGIN: u32 = 24;
+
+const RADIUS: f64 = 15.0;
+
+/// How large the parts with the round corners are, on whole pixels like the margin.
+const CORNER: f64 = 16.0;
+
+/// How far outside the window the mouse can still resize it.
+#[cfg(target_os = "linux")]
+const GRIP: u32 = 10;
+
+/// Its blur and its spread as in CSS, and how dark it is.
+type Shadow = (f64, f64, f32);
+
+const SHADOWS: [Shadow; 3] = [(14.0, 5.0, 0.15), (5.0, 2.0, 0.1), BORDER];
+
+/// Those of windows without the keyboard.
+const FAINT_SHADOWS: [Shadow; 2] = [(10.0, 5.0, 0.08), BORDER];
+
+const BORDER: Shadow = (0.0, 1.0, 0.05);
+
+/// All that there is when a side is at the edge of the screen or at another window.
+const TILED_BORDER: Shadow = (0.0, 1.0, 0.15);
+
+/// A line inside the window's edge, which can be seen on dark ones.
+const OUTLINE: Color = Color::from_rgba8(255, 255, 255, 18);
+
+/// How much larger the surface is than the window, in logical pixels. That's
+/// nothing on the sides that are at the edge of the screen or at another window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Surroundings {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    /// Whether the window has the keyboard.
+    is_focused: bool,
+}
+
+impl Surroundings {
+    /// Those that a window should have.
+    #[cfg(target_os = "linux")]
+    pub fn of(window: &Window, is_focused: bool) -> Self {
+        // X11 has no way to say how large they are.
+        let Some(tiled) = window.tiled_edges() else {
+            return Self::default();
+        };
+        let margin = |is_tiled| if is_tiled { 0 } else { MARGIN };
+        Self {
+            left: margin(tiled.left),
+            top: margin(tiled.top),
+            right: margin(tiled.right),
+            bottom: margin(tiled.bottom),
+            is_focused,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn of(_: &Window, _: bool) -> Self {
+        Self::default()
+    }
+
+    /// Makes room for them. The window keeps its size.
+    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
+    pub fn apply(self, window: &Window) {
+        #[cfg(target_os = "linux")]
+        {
+            window.set_content_margin(self.left, self.top, self.right, self.bottom);
+            window.set_transparent(!self.is_none());
+        }
+    }
+
+    /// Lets the mouse and fingers through where there's only the shadow. Has to be called
+    /// when the window's size has changed.
+    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
+    pub fn let_through(self, window: &Window, size: Size) {
+        #[cfg(target_os = "linux")]
+        {
+            let grip = |margin: u32| margin.min(GRIP) as i32;
+            let (left, top) = (grip(self.left), grip(self.top));
+            let position = LogicalPosition::new(self.left as i32 - left, self.top as i32 - top);
+            let size = LogicalSize::new(
+                size.width.ceil() as i32 + left + grip(self.right),
+                size.height.ceil() as i32 + top + grip(self.bottom),
+            );
+            let region = (!self.is_none()).then_some((position, size));
+            window.set_input_region(region);
+        }
+    }
+
+    fn is_none(self) -> bool {
+        [self.left, self.top, self.right, self.bottom] == [0; 4]
+    }
+
+    /// Whether a side is at the edge of the screen or at another window.
+    fn is_tiled(self) -> bool {
+        [self.left, self.top, self.right, self.bottom].contains(&0)
+    }
+
+    fn shadows(self) -> &'static [Shadow] {
+        if self.is_tiled() {
+            &[TILED_BORDER]
+        } else if self.is_focused {
+            &SHADOWS
+        } else {
+            &FAINT_SHADOWS
+        }
+    }
+
+    /// Where the window is in its surface, in logical pixels.
+    pub fn origin(self) -> Vec2 {
+        Vec2::new(self.left.into(), self.top.into())
+    }
+
+    /// The same in physical pixels, which are whole ones for sharp edges.
+    pub fn physical_origin(self, scale: f64) -> Vec2 {
+        (self.origin() * scale).round()
+    }
+
+    /// The window's size, in logical pixels.
+    pub fn window_size(self, surface: PhysicalSize<u32>, scale: f64) -> Size {
+        let end = (Vec2::new(self.right.into(), self.bottom.into()) * scale).round();
+        let taken = self.physical_origin(scale) + end;
+        Size::new(
+            (f64::from(surface.width) - taken.x).max(0.0) / scale,
+            (f64::from(surface.height) - taken.y).max(0.0) / scale,
+        )
+    }
+
+    /// Draws them, and with `draw` what's in the window. The surface has to be transparent.
+    pub fn draw<S: PaintScene>(
+        self,
+        scene: &mut S,
+        size: Size,
+        transform: Affine,
+        draw: impl FnOnce(&mut S),
+    ) {
+        let area = size.to_rect();
+        let smooth = AntiAliasing::Enabled;
+        if self.is_none() {
+            scene.fill(Fill::NonZero, transform, Color::WHITE, None, &area, smooth);
+            draw(scene);
+            return;
+        }
+        let radius = if self.is_tiled() { 0.0 } else { RADIUS };
+        let shape = rounded(area, radius);
+        self.draw_around(scene, &shape, transform);
+        scene.push_clip_layer(Fill::NonZero, transform, &area);
+        scene.fill(Fill::NonZero, transform, Color::WHITE, None, &area, smooth);
+        draw(scene);
+        scene.pop_layer();
+        if self.is_tiled() {
+            return;
+        }
+        let line = rounded(area.inset(-0.5), RADIUS - 0.5);
+        scene.stroke(&Stroke::new(1.0), transform, OUTLINE, None, &line, smooth);
+
+        // Clipping to the round shape instead would mix the colors of all views on top of
+        // each other at its smooth edge.
+        let mut outside: BezPath = area.to_path(0.1);
+        outside.extend(shape.path_elements(0.1));
+        let (right, bottom) = (area.x1 - CORNER, area.y1 - CORNER);
+        for origin in [(0.0, 0.0), (right, 0.0), (0.0, bottom), (right, bottom)] {
+            let part = Rect::from_origin_size(origin, Size::new(CORNER, CORNER));
+            let push = |scene: &mut S, compose| {
+                let blend = BlendMode::new(Mix::Normal, compose);
+                scene.push_layer(Fill::NonZero, blend, 1.0, transform, &part, None, None);
+            };
+            push(scene, Compose::DestOut);
+            let black = Color::BLACK;
+            scene.fill(Fill::EvenOdd, transform, black, None, &outside, smooth);
+            scene.pop_layer();
+            push(scene, Compose::DestOver);
+            draw_shadows(self.shadows(), scene, &shape, transform);
+            scene.pop_layer();
+        }
+    }
+
+    /// Draws the shadow only where the window doesn't cover it. Under a large window, it would
+    /// take the GPU longer than the rest of the frame.
+    fn draw_around(
+        self,
+        scene: &mut impl PaintScene,
+        shape: &NonUniformRoundedRect,
+        transform: Affine,
+    ) {
+        let window = shape.rect;
+        let left = window.x0 - f64::from(self.left);
+        let top = window.y0 - f64::from(self.top);
+        let right = window.x1 + f64::from(self.right);
+        let bottom = window.y1 + f64::from(self.bottom);
+        for part in [
+            Rect::new(left, top, right, window.y0),
+            Rect::new(left, window.y0, window.x0, window.y1),
+            Rect::new(window.x1, window.y0, right, window.y1),
+            Rect::new(left, window.y1, right, bottom),
+        ] {
+            if !part.is_zero_area() {
+                scene.push_clip_layer(Fill::NonZero, transform, &part);
+                draw_shadows(self.shadows(), scene, shape, transform);
+                scene.pop_layer();
+            }
+        }
+    }
+}
+
+fn rounded(area: Rect, radius: f64) -> NonUniformRoundedRect {
+    let corner = Vec2::new(radius, radius);
+    let radii = NonUniformRoundedRectRadii {
+        top_left: corner,
+        top_right: corner,
+        bottom_right: corner,
+        bottom_left: corner,
+    };
+    NonUniformRoundedRect::new(area, radii)
+}
+
+fn draw_shadows(
+    shadows: &[Shadow],
+    scene: &mut impl PaintScene,
+    shape: &NonUniformRoundedRect,
+    transform: Affine,
+) {
+    for (blur, spread, alpha) in shadows.iter().copied() {
+        scene.draw_box_shadow(
+            transform,
+            shape,
+            Vec2::ZERO,
+            spread,
+            // As CSS defines it.
+            blur / 2.0,
+            Color::BLACK.with_alpha(alpha),
+            BoxShadowKind::OutsetUnclipped,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaves_the_window_its_size() {
+        let all = Surroundings {
+            left: MARGIN,
+            top: MARGIN,
+            right: MARGIN,
+            bottom: MARGIN,
+            is_focused: true,
+        };
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let physical = |logical: f64| (logical * scale) as u32;
+            let surface = PhysicalSize::new(physical(248.0), physical(148.0));
+            assert_eq!(all.window_size(surface, scale), Size::new(200.0, 100.0));
+        }
+        let none = Surroundings::default();
+        let surface = PhysicalSize::new(300, 150);
+        assert_eq!(none.window_size(surface, 1.5), Size::new(200.0, 100.0));
+    }
+}

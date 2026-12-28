@@ -5,10 +5,7 @@ use std::time::Instant;
 use kurbo::{Point, Vec2};
 use runtime::ScrollPhase;
 use text::Unit;
-use winit::{
-    dpi::LogicalPosition,
-    event::{Touch, TouchPhase},
-};
+use winit::event::{Touch, TouchPhase};
 
 use super::{OpenWindow, title_bar::TitleBarPress};
 use crate::{
@@ -21,8 +18,7 @@ const BELOW_FINGER: Vec2 = Vec2::new(0.0, 16.0);
 
 impl OpenWindow {
     pub(super) fn handle_finger(&mut self, touch: &Touch) {
-        let position: LogicalPosition<f64> = touch.location.to_logical(self.window.scale_factor());
-        let position = Point::new(position.x, position.y);
+        let position = self.position(touch.location);
         let id = (touch.device_id, touch.id);
         // Those that were down before it opened aren't for it.
         if self.menu.is_some() && !self.fingers.contains(id) {

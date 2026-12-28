@@ -96,8 +96,9 @@ impl OpenWindow {
     pub(super) fn show_window_menu(&self) {
         // The press may have opened a menu of ours.
         if self.menu.is_none()
-            && let Some(Point { x, y }) = self.pointer.position()
+            && let Some(position) = self.pointer.position()
         {
+            let Point { x, y } = position + self.surroundings.origin();
             self.window.show_window_menu(LogicalPosition::new(x, y));
         }
     }

@@ -1,8 +1,8 @@
 //! Opening and using the menu of a text.
 
-use kurbo::{Point, Size};
+use kurbo::Point;
 use runtime::{ColorScheme, LayoutDirection};
-use winit::{dpi::LogicalSize, event::MouseButton};
+use winit::event::MouseButton;
 
 use super::OpenWindow;
 use crate::menu::{Look, Menu, Pressed};
@@ -14,14 +14,13 @@ impl OpenWindow {
         self.tree.interrupt_composing();
         if let Some((text, offer)) = self.tree.menu() {
             let scale = self.window.scale_factor();
-            let size: LogicalSize<f64> = self.window.inner_size().to_logical(scale);
             let look = Look {
                 is_dark: self.color_scheme == ColorScheme::Dark,
                 font_scale: self.metrics.font_scale,
                 scale,
                 is_mirrored: self.metrics.direction != LayoutDirection::LeftToRight,
             };
-            let size = Size::new(size.width, size.height);
+            let size = self.size();
             self.menu = Some(Menu::new(text, at, size, offer, self.runtime.text(), look));
             self.pointer.reset_cursor(&self.window);
         }

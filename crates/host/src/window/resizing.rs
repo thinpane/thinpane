@@ -1,11 +1,14 @@
 //! Resizes windows from their edges, where the system only does with its own title bar.
 
 use kurbo::{Point, Size};
+#[cfg(target_os = "linux")]
+use winit::platform::wayland::WindowExtWayland;
 use winit::{event::MouseButton, window::ResizeDirection};
 
 use super::OpenWindow;
 
-/// How far from the window's edges the mouse resizes it.
+/// How deep the edges are inside the window. On Wayland, they are in the shadow around it, if
+/// it has one there.
 const EDGE: f64 = 5.0;
 
 /// How far from a corner it does in both directions.
@@ -22,10 +25,21 @@ impl OpenWindow {
             && !cfg!(target_os = "macos")
             && !self.state.is_maximized
             && !self.state.is_full_screen;
-        let size = Size::new(self.metrics.width.into(), self.metrics.height.into());
+        let depth = if self.is_on_wayland() { 0.0 } else { EDGE };
+        let size = self.size();
         let position = self.pointer.position().filter(|_| is_resizable);
         self.pointer
-            .set_edge(position.and_then(|position| edge_at(position, size)));
+            .set_edge(position.and_then(|position| edge_at(position, size, depth)));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_on_wayland(&self) -> bool {
+        self.window.tiled_edges().is_some()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_on_wayland(&self) -> bool {
+        false
     }
 
     /// Returns whether the mouse button is for an edge.
@@ -42,13 +56,13 @@ impl OpenWindow {
     }
 }
 
-/// The edge or corner at a position in a window.
-fn edge_at(position: Point, size: Size) -> Option<ResizeDirection> {
+/// The edge or corner at a position in a window, or around it.
+fn edge_at(position: Point, size: Size, depth: f64) -> Option<ResizeDirection> {
     let left = position.x;
     let right = size.width - position.x;
     let top = position.y;
     let bottom = size.height - position.y;
-    if left.min(right).min(top).min(bottom) >= EDGE {
+    if left.min(right).min(top).min(bottom) >= depth {
         return None;
     }
     let is_west = left < CORNER;

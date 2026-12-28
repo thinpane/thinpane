@@ -282,6 +282,11 @@ impl App {
 
     /// Moves the mouse to a point in the window.
     pub fn move_mouse(&mut self, x: u32, y: u32) {
+        self.compositor.move_mouse(x as i32, y as i32);
+    }
+
+    /// The same for one that may be outside the window, in its shadow.
+    pub fn move_mouse_around(&mut self, x: i32, y: i32) {
         self.compositor.move_mouse(x, y);
     }
 
@@ -581,6 +586,16 @@ impl App {
     /// Maximizes the window as the user would, or gives it its usual size again.
     pub fn maximize(&mut self, is_maximized: bool) {
         self.compositor.maximize_window(is_maximized);
+    }
+
+    /// Puts the window at the left half of the screen, which is 200 by 300.
+    pub fn tile(&mut self) {
+        self.compositor.tile_window();
+    }
+
+    /// What the window shows, together with the shadow around it.
+    pub fn surroundings(&self) -> Option<&Picture> {
+        self.compositor.find_window()?.surroundings.as_ref()
     }
 
     /// Moves the window to the other screen, which is 500 by 200 instead of 400 by 300, or

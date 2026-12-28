@@ -181,7 +181,14 @@ impl Host<'_> {
         let clipboard = Rc::new(Clipboard::new(event_loop.owned_display_handle()));
         // The app starts on its own thread while the renderer does on this one.
         let app = self.start_app(script, clipboard, &window);
-        self.show_app(app, WindowParts::new(window, accessibility))
+        self.show_app(
+            app,
+            WindowParts::new(
+                window,
+                accessibility,
+                self.app.title_bar == TitleBar::Custom,
+            ),
+        )
     }
 
     fn main_window(&self) -> Opening<'_> {
@@ -270,7 +277,7 @@ impl Host<'_> {
         window: &Window,
     ) -> StartedApp {
         let (direction, i18n_manager) = direction::start(self.app.id);
-        let metrics = window::metrics(window, self.font_scale, direction);
+        let metrics = window::metrics(window, window::size(window), self.font_scale, direction);
         let client = Arc::new(Client::default());
         let shortcuts = Arc::default();
         let failure = Arc::default();
@@ -430,7 +437,12 @@ impl Host<'_> {
             &self.preferences,
             self.proxy.clone(),
         );
-        let metrics = window::metrics(&window, self.font_scale, app.main.direction());
+        let metrics = window::metrics(
+            &window,
+            window::size(&window),
+            self.font_scale,
+            app.main.direction(),
+        );
         app.runtime.open_window(root, metrics);
         app.others.push(OpenWindow::new(
             &opening,
@@ -440,7 +452,7 @@ impl Host<'_> {
                 shortcuts: Arc::clone(&app.shortcuts),
                 metrics,
             },
-            WindowParts::new(window, accessibility),
+            WindowParts::new(window, accessibility, shape.has_custom_title_bar),
             &self.preferences,
             self.proxy.clone(),
         ));

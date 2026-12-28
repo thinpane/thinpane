@@ -23,6 +23,30 @@ impl Picture {
         }
     }
 
+    /// A part of it.
+    pub(crate) fn part(&self, (left, top): (u32, u32), (width, height): (u32, u32)) -> Self {
+        let mut pixels = Vec::new();
+        for y in top..top + height {
+            let start = (y as usize * self.width as usize + left as usize) * 4;
+            pixels.extend(&self.pixels[start..start + width as usize * 4]);
+        }
+        Self::new(width, height, pixels)
+    }
+
+    /// Puts it on a color, which shows through where it's transparent.
+    pub fn on(&self, color: [u8; 3]) -> Self {
+        let mut picture = self.clone();
+        for pixel in picture.pixels.as_chunks_mut::<4>().0 {
+            let hidden = 255 - u16::from(pixel[3]);
+            for (channel, behind) in pixel.iter_mut().zip(color) {
+                // It's already multiplied by the alpha.
+                *channel += (u16::from(behind) * hidden / 255) as u8;
+            }
+            pixel[3] = 255;
+        }
+        picture
+    }
+
     pub fn width(&self) -> u32 {
         self.width
     }

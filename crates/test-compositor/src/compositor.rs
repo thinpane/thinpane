@@ -162,6 +162,8 @@ pub struct Window {
     pub menu: Option<(i32, i32)>,
     /// What it shows.
     pub picture: Option<Picture>,
+    /// The same with the shadow around it.
+    pub surroundings: Option<Picture>,
     /// How many frames it has shown.
     pub frames: u64,
     /// Whether it's behind others, where desktops don't ask for any more.
@@ -183,6 +185,7 @@ impl Window {
             resized: Vec::new(),
             menu: None,
             picture: None,
+            surroundings: None,
             frames: 0,
             is_hidden: false,
             held: Vec::new(),
@@ -261,15 +264,24 @@ impl Compositor {
         }
     }
 
-    pub fn move_mouse(&mut self, x: u32, y: u32) {
+    /// Outside the window, there may be a part of its shadow that doesn't take the mouse.
+    pub fn move_mouse(&mut self, x: i32, y: i32) {
         let window = self.surface().clone();
+        let origin = self.origin();
+        let position = Point::from((x, y)) - origin;
+        let takes_mouse = with_states(&window, |states| {
+            let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+            let region = attributes.current().input_region.as_ref();
+            region.is_none_or(|region| region.contains(position))
+        });
         let event = MotionEvent {
             location: middle(x, y),
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time(),
         };
         let mouse = self.mouse.clone();
-        mouse.motion(self, Some((window, (0.0, 0.0).into())), &event);
+        let window = takes_mouse.then_some((window, origin.to_f64()));
+        mouse.motion(self, window, &event);
         mouse.frame(self);
     }
 
@@ -399,12 +411,13 @@ impl Compositor {
         let window = self.surface().clone();
         let event = touch::DownEvent {
             slot: Some(finger).into(),
-            location: middle(x, y),
+            location: middle(x as i32, y as i32),
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time(),
         };
         let touchscreen = self.touchscreen.clone();
-        touchscreen.down(self, Some((window, (0.0, 0.0).into())), &event);
+        let origin = self.origin().to_f64();
+        touchscreen.down(self, Some((window, origin)), &event);
         touchscreen.frame(self);
     }
 
@@ -417,11 +430,12 @@ impl Compositor {
         let window = self.surface().clone();
         let event = touch::MotionEvent {
             slot: Some(finger).into(),
-            location: middle(x, y),
+            location: middle(x as i32, y as i32),
             time: self.time(),
         };
         let touchscreen = self.touchscreen.clone();
-        touchscreen.motion(self, Some((window, (0.0, 0.0).into())), &event);
+        let origin = self.origin().to_f64();
+        touchscreen.motion(self, Some((window, origin)), &event);
     }
 
     pub fn lift_finger(&mut self, finger: u32) {
@@ -470,6 +484,32 @@ impl Compositor {
             pending.size
         });
         window.toplevel.send_configure();
+    }
+
+    /// Puts the window at the left half of the screen, like GNOME does.
+    pub fn tile_window(&mut self) {
+        let window = self.window().toplevel.clone();
+        let Some(window) = self.find_toplevel(&window) else {
+            return;
+        };
+        let size = Size::from((SCREEN.0 / 2, SCREEN.1));
+        window.size = Some(size);
+        window.toplevel.with_pending_state(|state| {
+            for edge in [
+                xdg_toplevel::State::TiledLeft,
+                xdg_toplevel::State::TiledTop,
+                xdg_toplevel::State::TiledBottom,
+            ] {
+                state.states.set(edge);
+            }
+            state.size = Some(size);
+        });
+        window.toplevel.send_configure();
+    }
+
+    /// Where the window's surface is, which is larger if it has a shadow.
+    fn origin(&self) -> Point<i32, Logical> {
+        geometry(self.surface()).map_or_else(Point::default, |area| Point::default() - area.loc)
     }
 
     pub fn change_screen(&mut self) {
@@ -569,6 +609,28 @@ impl Compositor {
     }
 }
 
+/// Which part of its surface a window is.
+fn geometry(surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
+    with_states(surface, |states| {
+        let mut state = states.cached_state.get::<SurfaceCachedState>();
+        state.current().geometry
+    })
+}
+
+fn without_shadow(surface: &WlSurface, picture: &Picture, scale: f64) -> Picture {
+    let Some(area) = geometry(surface) else {
+        return picture.clone();
+    };
+    let area = area.to_f64().to_physical(scale).to_i32_round::<i32>();
+    let start = (area.loc.x.max(0) as u32, area.loc.y.max(0) as u32);
+    // The first frame may have another scale.
+    let size = (
+        (area.size.w as u32).min(picture.width().saturating_sub(start.0)),
+        (area.size.h as u32).min(picture.height().saturating_sub(start.1)),
+    );
+    picture.part(start, size)
+}
+
 fn add_screen(display: &DisplayHandle, name: &str, size: Size<i32, Logical>, scale: f64) -> Output {
     let properties = PhysicalProperties {
         size: (0, 0).into(),
@@ -658,6 +720,8 @@ impl CompositorHandler for Compositor {
                 let picture = self.copies_frames.then(|| self.read(&buffer));
                 let window = self.windows.get_mut(&number).unwrap();
                 if let Some(picture) = picture {
+                    let surroundings = picture;
+                    let picture = without_shadow(surface, &surroundings, self.scale);
                     // An app can draw before it knows the scale.
                     let is_expected = window.size.is_none_or(|size| {
                         let size = size.to_f64().to_physical(self.scale).to_i32_round::<i32>();
@@ -665,6 +729,7 @@ impl CompositorHandler for Compositor {
                     });
                     if is_expected {
                         window.picture = Some(picture);
+                        window.surroundings = Some(surroundings);
                     }
                 }
                 window.frames += 1;
@@ -751,6 +816,8 @@ impl XdgShellHandler for Compositor {
         _: Serial,
         position: Point<i32, Logical>,
     ) {
+        let area = geometry(window.wl_surface()).unwrap_or_default();
+        let position = position - area.loc;
         if let Some(window) = self.find_toplevel(&window) {
             window.menu = Some((position.x, position.y));
         }
@@ -841,7 +908,7 @@ impl ShmHandler for Compositor {
 }
 
 /// The middle of a pixel.
-fn middle(x: u32, y: u32) -> Point<f64, Logical> {
+fn middle(x: i32, y: i32) -> Point<f64, Logical> {
     (f64::from(x) + 0.5, f64::from(y) + 0.5).into()
 }
 

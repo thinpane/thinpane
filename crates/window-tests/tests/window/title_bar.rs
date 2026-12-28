@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use test_compositor::{App, Picture};
 
-use crate::open;
+use crate::{assert_picture, open, open_scaled};
 
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -75,25 +75,32 @@ fn resizes_from_the_edges() {
     let mut app = open("TitleBar", 200, 100);
     app.wait_for(is_ready);
     for (x, y, edge, cursor) in [
-        (100, 0, "Top", "n-resize"),
-        (100, 99, "Bottom", "s-resize"),
-        (0, 50, "Left", "w-resize"),
-        (199, 50, "Right", "e-resize"),
-        (0, 0, "TopLeft", "nw-resize"),
-        (190, 2, "TopRight", "ne-resize"),
-        (2, 90, "BottomLeft", "sw-resize"),
-        (199, 99, "BottomRight", "se-resize"),
+        (100, -1, "Top", "n-resize"),
+        (100, 109, "Bottom", "s-resize"),
+        (-10, 50, "Left", "w-resize"),
+        (200, 50, "Right", "e-resize"),
+        (-3, -3, "TopLeft", "nw-resize"),
+        (190, -2, "TopRight", "ne-resize"),
+        (-2, 90, "BottomLeft", "sw-resize"),
+        (205, 105, "BottomRight", "se-resize"),
     ] {
-        app.click(x, y);
+        app.move_mouse_around(x, y);
+        app.press();
+        app.release();
         app.wait_for_resize(edge);
         app.wait_for_cursor(Some(cursor));
     }
-    // The button in the corner is only pressed away from it.
-    app.click(25, 20);
+    // Further away, presses are for what's behind the window.
+    app.move_mouse_around(-11, 50);
+    app.press();
+    app.release();
+    // The button reaches to the edge.
+    app.click(0, 20);
     app.wait_for(counts(1));
     app.wait_for_cursor(Some("default"));
-    // What's held can be dragged to an edge.
+    // What's held can be dragged over it.
     app.press();
+    app.move_mouse_around(-5, 20);
     app.move_mouse(1, 20);
     app.release();
     app.wait_for(counts(2));
@@ -103,6 +110,80 @@ fn resizes_from_the_edges() {
     app.click(0, 20);
     app.wait_for(counts(3));
     assert!(app.take_resized().is_empty());
+}
+
+/// Checks the window with its shadow, on a color that isn't in either.
+fn assert_surroundings(app: &App, name: &str) {
+    let picture = app.surroundings().unwrap().on([128, 192, 255]);
+    assert_picture(name, &picture);
+}
+
+#[test]
+fn has_a_shadow_and_round_corners() {
+    for (scale, suffix) in [(1.0, ""), (1.5, "@1.5x"), (2.0, "@2x")] {
+        let mut app = open_scaled("TitleBar", 200, 100, scale);
+        app.wait_for(|picture| picture.pixel(100, 20) == YELLOW);
+        // It looks different until it has the keyboard.
+        app.run_for(Duration::from_millis(200));
+        assert_surroundings(&app, &format!("TitleBar{suffix}"));
+        if scale == 1.0 {
+            app.focus(false);
+            app.run_for(Duration::from_millis(200));
+            assert_surroundings(&app, "TitleBarUnfocused");
+        }
+    }
+}
+
+#[test]
+fn has_no_shadow_where_it_is_tiled() {
+    let mut app = open("TitleBar", 200, 100);
+    app.wait_for(is_ready);
+    app.tile();
+    app.wait_for(|picture| picture.height() == 300 && is_ready(picture));
+    app.run_for(Duration::from_millis(100));
+    assert_surroundings(&app, "TitleBarTiled");
+    app.move_mouse_around(203, 150);
+    app.press();
+    app.release();
+    app.wait_for_resize("Right");
+}
+
+#[test]
+fn keeps_its_size_when_it_was_maximized() {
+    // This one chooses its size itself.
+    let mut app = open("Other window with TitleBar", 200, 100);
+    app.use_window(1);
+    for _ in 0..3 {
+        app.wait_for(|picture| {
+            (picture.width(), picture.height()) == (200, 100) && picture.pixel(100, 80) == RED
+        });
+        app.maximize(true);
+        app.wait_for(|picture| picture.width() == 400 && picture.pixel(100, 80) == BLUE);
+        let surroundings = app.surroundings().unwrap();
+        assert_eq!((surroundings.width(), surroundings.height()), (400, 300));
+        app.maximize(false);
+    }
+}
+
+#[test]
+fn fingers_press_what_is_in_it() {
+    let mut app = open("TitleBar", 200, 100);
+    app.wait_for(is_ready);
+    app.tap(45, 5);
+    app.wait_for(counts(1));
+}
+
+#[test]
+fn input_methods_know_where_the_cursor_is() {
+    let mut app = open("TitleBarSearch", 200, 100);
+    app.wait_for(is_ready);
+    app.click(20, 20);
+    // It's in the shadow's surface, which is 24 larger on each side.
+    let typing = app.wait_for_typing(|typing| typing.is_enabled && typing.cursor != [0; 4]);
+    let [x, y, ..] = typing.cursor;
+    assert_eq!(x, 24);
+    assert!((24..64).contains(&y), "{y}");
+    assert_eq!(app.moves(), 0);
 }
 
 #[test]
