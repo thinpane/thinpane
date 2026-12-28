@@ -141,6 +141,25 @@ fn is_only_for_itself() {
 }
 
 #[test]
+fn has_buttons_for_fingers() {
+    let mut app = open("Plain window", 1.0);
+    app.wait_for(is_ready);
+    // One that's left does nothing.
+    app.put_finger(0, CLOSE.0, CLOSE.1);
+    app.move_finger(0, EMPTY.0, EMPTY.1);
+    app.lift_finger(0);
+    app.tap(MAXIMIZE.0, MAXIMIZE.1);
+    app.wait_for(is_maximized);
+    app.tap(EMPTY.0, EMPTY.1);
+    app.tap(EMPTY.0 + 5, EMPTY.1);
+    app.wait_for(|picture| picture.width() == 300 && is_ready(picture));
+    app.tap(25, HEIGHT + 5);
+    app.wait_for(counts(1));
+    app.tap(CLOSE.0, CLOSE.1);
+    assert!(app.wait_until_ended().success());
+}
+
+#[test]
 fn leaves_the_app_its_size() {
     let mut app = App::launch_without_title_bars(command("Plain window"), None, 1.0);
     let has_size = |picture: &Picture| {

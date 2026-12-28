@@ -39,11 +39,16 @@ impl Address {
 
     /// The same for a user with another language.
     pub fn open_in(&self, language: &str, app: &str, width: i32, height: i32) -> App {
+        let mut command = self.command(app);
+        command.env("LANGUAGE", language);
+        App::launch(command, width, height, 1.0)
+    }
+
+    pub fn command(&self, app: &str) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
         command.arg(&*BUNDLE).arg(app);
-        command.env("LANGUAGE", language);
         command.env("DBUS_SESSION_BUS_ADDRESS", self.to_string());
-        App::launch(command, width, height, 1.0)
+        command
     }
 }
 

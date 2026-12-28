@@ -25,6 +25,9 @@ impl OpenWindow {
             self.use_menu_with_finger(touch.phase, position);
             return;
         }
+        if self.touch_default_title_bar(id, touch.phase, position) {
+            return;
+        }
         let modifiers = self.pointer.modifiers();
         match touch.phase {
             TouchPhase::Started => {

@@ -37,6 +37,7 @@ use crate::{
     shortcuts::Shortcuts,
     text_size,
     window::{self, AppParts, OpenWindow, Opening, WindowParts},
+    window_buttons::{self, Buttons},
     words,
 };
 
@@ -61,8 +62,9 @@ pub fn run(
     // when one was requested.
     let event_loop = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    // Both are asked for at the same time.
+    // All are asked for at the same time.
     let font_scale = text_size::follow(proxy.clone());
+    let buttons = window_buttons::follow(proxy.clone());
     let (preferences, _subscription) = appearance::follow_preferences(proxy.clone());
     let server = script.is_none().then(|| {
         let mut server = DevServer::new(url.clone(), proxy.clone());
@@ -84,6 +86,7 @@ pub fn run(
         proxy,
         preferences,
         font_scale: font_scale(),
+        buttons: buttons(),
         running: None,
         ending: None,
     })
@@ -103,6 +106,8 @@ struct Host<'a> {
     preferences: Preferences,
     /// How much larger than usual the user wants text.
     font_scale: f32,
+    /// Those of our title bar.
+    buttons: Buttons,
     running: Option<RunningApp>,
     /// After that, once its main window has closed.
     ending: Option<EndingApp>,
@@ -203,6 +208,7 @@ impl Host<'_> {
                 has_custom_title_bar: title_bar == TitleBar::Custom,
             },
             color_scheme: None,
+            buttons: self.buttons,
         }
     }
 
@@ -421,6 +427,7 @@ impl Host<'_> {
             title: title.unwrap_or(self.app.title),
             shape,
             color_scheme: app.color_scheme,
+            buttons: self.buttons,
         };
         let (window, accessibility) = window::create(
             event_loop,
@@ -581,6 +588,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         match wake {
             Wake::Preferences(preferences) => self.preferences = preferences,
             Wake::TextSize(font_scale) => self.font_scale = font_scale,
+            Wake::WindowButtons(buttons) => self.buttons = buttons,
             _ => {}
         }
         match (wake, &mut self.running) {
@@ -678,6 +686,9 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 for window in app.windows() {
                     window.resize(font_scale);
                 }
+            }
+            (Wake::WindowButtons(buttons), Some(app)) => {
+                app.windows().for_each(|window| window.set_buttons(buttons));
             }
             (Wake::ColorSchemeChosen(color_scheme), Some(app)) => {
                 app.color_scheme = color_scheme;

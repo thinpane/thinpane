@@ -18,6 +18,7 @@ use crate::{
     development::Sources,
     links,
     shortcuts::{Shortcut, Shortcuts},
+    window_buttons::Buttons,
 };
 
 /// What other threads ask of the main one. Windows are known by the tags of their root views.
@@ -34,6 +35,9 @@ pub enum Wake {
     Preferences(Preferences),
     /// How much larger than usual the user wants text.
     TextSize(f32),
+    /// Which buttons our title bar has changed.
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+    WindowButtons(Buttons),
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
     Clipboard(ClipboardRequest),

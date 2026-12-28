@@ -17,7 +17,7 @@ use crate::{
 const SCROLL_DISTANCE: f64 = 8.0;
 
 /// How far apart taps can be to count as one double tap.
-const DOUBLE_TAP_DISTANCE: f64 = 20.0;
+pub const DOUBLE_TAP_DISTANCE: f64 = 20.0;
 
 /// How long a finger has to stay for the menu of a text.
 const HOLD_TIME: Duration = Duration::from_millis(500);

@@ -36,6 +36,8 @@ const REDUCED_MOTION: Setting = ("org.freedesktop.appearance", "reduced-motion")
 const MIDDLE_BUTTON_PASTES: Setting = ("org.gnome.desktop.interface", "gtk-enable-primary-paste");
 const TEXT_SIZE: Setting = ("org.gnome.desktop.interface", "text-scaling-factor");
 
+const WINDOW_BUTTONS: Setting = ("org.gnome.desktop.wm.preferences", "button-layout");
+
 /// What the color scheme can be.
 const DARK: u32 = 1;
 const LIGHT: u32 = 2;
@@ -77,6 +79,15 @@ struct Desktop {
 impl Desktop {
     /// Opens an app on a desktop with these settings.
     fn open<const N: usize>(name: &str, settings: [(Setting, Value<'static>); N]) -> (Self, App) {
+        let (desktop, address) = Self::new(name, settings);
+        (desktop, address.open(name, 200, 240))
+    }
+
+    /// Starts one without an app.
+    fn new<const N: usize>(
+        name: &str,
+        settings: [(Setting, Value<'static>); N],
+    ) -> (Self, Address) {
         let address = Address::new(name);
         let runtime = Runtime::new().unwrap();
         let listener = address.listen(&runtime);
@@ -96,7 +107,7 @@ impl Desktop {
                 connections.lock().unwrap().push(connection);
             }
         });
-        (desktop, address.open(name, 200, 240))
+        (desktop, address)
     }
 
     fn change(&self, setting: Setting, value: impl Into<Value<'static>>) {
@@ -182,6 +193,29 @@ fn follows_what_the_user_needs() {
     desktop.change(REDUCED_MOTION, 0_u32);
     desktop.change(CONTRAST, 1_u32);
     app.wait_for(|picture| has_colors(picture, RED, GREEN));
+}
+
+#[test]
+fn has_the_buttons_that_the_user_wants() {
+    let (desktop, address) =
+        Desktop::new("WindowButtons", [(WINDOW_BUTTONS, "appmenu:close".into())]);
+    let command = address.command("Plain window");
+    let mut app = App::launch_without_title_bars(command, Some((300, 132)), 1.0);
+    // The first and the last places on both sides, and where there are none.
+    let shows = |picture: &Picture, buttons: [bool; 4]| {
+        let bar = picture.pixel(80, 24);
+        buttons == [16, 44, 256, 284].map(|x| picture.pixel(x, 24) != bar)
+    };
+    // It never shows the wrong ones first.
+    let first = app.wait_for(|picture| picture.pixel(100, 100) == RED);
+    assert!(shows(&first, [false, false, false, true]));
+    desktop.change(WINDOW_BUTTONS, "close,maximize:");
+    app.wait_for(|picture| shows(picture, [true, true, false, false]));
+    app.click(290, 16);
+    app.click(44, 16);
+    app.wait_for(|picture| picture.width() == 400 && picture.pixel(100, 100) == BLUE);
+    app.click(0, 0);
+    assert!(app.wait_until_ended().success());
 }
 
 #[test]

@@ -6,12 +6,18 @@ use kurbo::{Affine, BezPath, Cap, Circle, Point, Rect, Shape, Size, Stroke, Vec2
 use peniko::{Color, Fill};
 use runtime::{ColorScheme, TextContext};
 use text::{Style, TextLayout};
-use winit::{dpi::LogicalSize, event::MouseButton, window::Window};
+use winit::{
+    dpi::LogicalSize,
+    event::{MouseButton, TouchPhase},
+    window::Window,
+};
 
 use super::{OpenWindow, WindowShape};
 use crate::{
     delegate::Wake,
+    fingers::{DOUBLE_TAP_DISTANCE, FingerId},
     input::{Clicks, DOUBLE_CLICK_DISTANCE, DRAG_DISTANCE, Frame},
+    window_buttons::{Button, Buttons},
 };
 
 /// In logical pixels. It's a whole number of physical ones on screens with a scale in quarters.
@@ -30,9 +36,6 @@ const MARGIN: f64 = HEIGHT as f64 / 2.0;
 
 /// How thick the lines of the icons are.
 const LINE: f64 = 1.5;
-
-/// From left to right.
-const BUTTONS: [Button; 3] = [Button::Minimize, Button::Maximize, Button::Close];
 
 struct Colors {
     bar: Color,
@@ -60,17 +63,10 @@ const CIRCLE_OPACITY: f32 = 0.1;
 const HOVERED_OPACITY: f32 = 0.17;
 const PRESSED_OPACITY: f32 = 0.3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Button {
-    Minimize,
-    Maximize,
-    Close,
-}
-
-/// What the main mouse button is held on.
+/// What the main mouse button or a finger is held on.
 enum Pressed {
     Button(Button),
-    /// Anywhere else on it.
+    /// Anywhere else on it, and only by the mouse.
     Bar(Point),
 }
 
@@ -79,6 +75,7 @@ enum Pressed {
 pub struct Look {
     /// The window's.
     pub width: f64,
+    pub buttons: Buttons,
     pub is_dark: bool,
     pub is_focused: bool,
     pub is_maximized: bool,
@@ -89,13 +86,16 @@ pub struct Look {
 }
 
 /// All of its positions are the app's, which starts below it.
-#[derive(Default)]
 pub struct DefaultTitleBar {
+    buttons: Buttons,
     drawn: Option<(Look, TextLayout)>,
-    /// What's under the mouse.
+    /// What's under the mouse, or under the finger that presses.
     hovered: Option<Button>,
     pressed: Option<Pressed>,
+    /// The one that presses, if it isn't the mouse.
+    finger: Option<FingerId>,
     clicks: Clicks,
+    taps: Clicks,
 }
 
 /// Makes a window that was just made larger by the title bar.
@@ -113,6 +113,25 @@ pub fn make_room(window: &Window, shape: WindowShape) {
 }
 
 impl DefaultTitleBar {
+    pub fn new(buttons: Buttons) -> Self {
+        Self {
+            buttons,
+            drawn: None,
+            hovered: None,
+            pressed: None,
+            finger: None,
+            clicks: Clicks::default(),
+            taps: Clicks::default(),
+        }
+    }
+
+    /// Lets go of what's held, which may not be there any more.
+    pub fn set_buttons(&mut self, buttons: Buttons) {
+        self.buttons = buttons;
+        self.hovered = None;
+        self.cancel();
+    }
+
     /// Has to be called before it's drawn.
     pub fn update(&mut self, title: &str, look: Look, context: &TextContext) {
         let is_same = |(last, text): &(Look, TextLayout)| *last == look && text.text() == title;
@@ -126,7 +145,9 @@ impl DefaultTitleBar {
             ..Style::default()
         };
         // It's in the middle of the window, so it has as much space on the left.
-        let buttons = MARGIN + DISTANCE * BUTTONS.len() as f64;
+        let Buttons { left, right } = look.buttons;
+        let count = [left, right].map(|side| side.iter().flatten().count());
+        let buttons = MARGIN + DISTANCE * count[0].max(count[1]) as f64;
         let width = (look.width - 2.0 * buttons).max(0.0);
         let text = context.layout_title(title, style, width as f32, look.scale as f32);
         self.drawn = Some((look, text));
@@ -155,8 +176,7 @@ impl DefaultTitleBar {
         let start = (start * look.scale).round() / look.scale;
         title.draw(scene, transform * Affine::translate(start), None);
 
-        for button in BUTTONS {
-            let center = center(button, look.width);
+        for (button, center) in places(look.buttons, look.width) {
             let is_hovered = self.hovered == Some(button);
             let opacity = match self.pressed {
                 Some(Pressed::Button(pressed)) if pressed == button && is_hovered => {
@@ -177,7 +197,7 @@ impl DefaultTitleBar {
         scene.pop_layer();
     }
 
-    /// Whether the main mouse button is held on it.
+    /// Whether the main mouse button or a finger is held on it.
     pub fn is_pressed(&self) -> bool {
         self.pressed.is_some()
     }
@@ -185,10 +205,15 @@ impl DefaultTitleBar {
     /// Lets go of it without doing anything.
     pub fn cancel(&mut self) {
         self.pressed = None;
+        self.finger = None;
     }
 
     /// The mouse is somewhere else now. Returns whether that looks different.
     pub fn leave(&mut self) -> bool {
+        // The finger is still there.
+        if self.finger.is_some() {
+            return false;
+        }
         self.pressed = None;
         self.hovered.take().is_some()
     }
@@ -209,17 +234,29 @@ impl Look {
     }
 }
 
-fn center(button: Button, width: f64) -> Point {
-    let after = BUTTONS.iter().rev().position(|other| *other == button);
-    let after = after.unwrap_or_default() as f64;
-    Point::new(width - MARGIN - after * DISTANCE, -f64::from(HEIGHT) / 2.0)
+/// The buttons with their centers.
+fn places(buttons: Buttons, width: f64) -> impl Iterator<Item = (Button, Point)> {
+    let y = -f64::from(HEIGHT) / 2.0;
+    let left = buttons.left.into_iter().flatten().enumerate();
+    let left = left.map(|(index, button)| (button, MARGIN + index as f64 * DISTANCE));
+    // From the edge, too.
+    let right = buttons.right.into_iter().rev().flatten().enumerate();
+    let right = right.map(move |(index, button)| {
+        let x = width - MARGIN - index as f64 * DISTANCE;
+        (button, x)
+    });
+    left.chain(right)
+        .map(move |(button, x)| (button, Point::new(x, y)))
 }
 
 /// The one at a position on the title bar. They reach up to each other and to the edges of the
 /// window, where they're easy to find.
-fn button_at(position: Point, width: f64) -> Option<Button> {
-    let mut buttons = BUTTONS.into_iter().rev();
-    buttons.find(|button| position.x >= center(*button, width).x - DISTANCE / 2.0)
+fn button_at(position: Point, buttons: Buttons, width: f64) -> Option<Button> {
+    // What's between the edge and the center of a button next to it.
+    let x = position.x.clamp(MARGIN, (width - MARGIN).max(MARGIN));
+    places(buttons, width)
+        .find(|(_, center)| (center.x - x).abs() <= DISTANCE / 2.0)
+        .map(|(button, _)| button)
 }
 
 /// Its lines, around its center.
@@ -252,6 +289,7 @@ impl OpenWindow {
     pub(super) fn update_default_title_bar(&mut self) {
         let look = Look {
             width: self.size().width,
+            buttons: self.title_bar.buttons,
             is_dark: self.color_scheme == ColorScheme::Dark,
             is_focused: self.is_focused,
             is_maximized: self.window.is_maximized(),
@@ -264,13 +302,17 @@ impl OpenWindow {
 
     /// Has to be called when the mouse moved, or when the window has changed.
     pub(super) fn hover_default_title_bar(&mut self) {
+        if self.title_bar.finger.is_some() {
+            return;
+        }
         let width = self.size().width;
+        let buttons = self.title_bar.buttons;
         let is_on_bar = self.pointer.frame() == Some(Frame::TitleBar);
         let position = self.pointer.position();
         let hovered = position
             // While it's held, the mouse can be anywhere.
             .filter(|position| is_on_bar && position.y < 0.0)
-            .and_then(|position| button_at(position, width));
+            .and_then(|position| button_at(position, buttons, width));
         if self.title_bar.hovered != hovered {
             self.title_bar.hovered = hovered;
             self.window.request_redraw();
@@ -282,7 +324,7 @@ impl OpenWindow {
         let Some(position) = self.pointer.position().filter(|_| self.is_on_title_bar()) else {
             return false;
         };
-        let pressed = button_at(position, self.size().width);
+        let pressed = button_at(position, self.title_bar.buttons, self.size().width);
         match (button, pressed) {
             (MouseButton::Left, Some(pressed)) => {
                 self.title_bar.pressed = Some(Pressed::Button(pressed));
@@ -318,24 +360,76 @@ impl OpenWindow {
 
     /// Returns whether the main mouse button was held on the title bar.
     pub(super) fn release_default_title_bar(&mut self) -> bool {
+        if self.title_bar.finger.is_some() {
+            return false;
+        }
         let Some(pressed) = self.title_bar.pressed.take() else {
             return false;
         };
-        let hovered = self.title_bar.hovered;
-        if let Pressed::Button(button) = pressed
-            && hovered == Some(button)
-        {
-            match button {
-                Button::Minimize => self.window.set_minimized(true),
-                Button::Maximize => self.window.set_maximized(!self.window.is_maximized()),
-                Button::Close => {
-                    let _ = self.proxy.send_event(Wake::CloseRequested(self.root()));
-                }
-            }
-        }
+        self.finish_press(&pressed);
         // It may be somewhere else by now.
         if let Some(position) = self.pointer.position() {
             self.move_mouse(position);
+        }
+        self.window.request_redraw();
+        true
+    }
+
+    /// Presses the button that something was held on, unless it was moved away.
+    fn finish_press(&mut self, pressed: &Pressed) {
+        let Pressed::Button(button) = *pressed else {
+            return;
+        };
+        if self.title_bar.hovered != Some(button) {
+            return;
+        }
+        match button {
+            Button::Minimize => self.window.set_minimized(true),
+            Button::Maximize => self.window.set_maximized(!self.window.is_maximized()),
+            Button::Close => {
+                let _ = self.proxy.send_event(Wake::CloseRequested(self.root()));
+            }
+        }
+    }
+
+    /// Returns whether a finger is for the title bar. It can press the buttons, but systems
+    /// only let the mouse move windows.
+    pub(super) fn touch_default_title_bar(
+        &mut self,
+        id: FingerId,
+        phase: TouchPhase,
+        position: Point,
+    ) -> bool {
+        let is_on_bar = (-self.surroundings.title_bar()..0.0).contains(&position.y);
+        let button = button_at(position, self.title_bar.buttons, self.size().width);
+        let button = button.filter(|_| is_on_bar);
+        if phase == TouchPhase::Started {
+            // Only one can press.
+            if !is_on_bar || self.title_bar.is_pressed() {
+                return is_on_bar;
+            }
+            if let Some(button) = button {
+                self.title_bar.finger = Some(id);
+                self.title_bar.pressed = Some(Pressed::Button(button));
+            } else if self
+                .title_bar
+                .taps
+                .add(position, DOUBLE_TAP_DISTANCE)
+                .is_multiple_of(2)
+            {
+                self.window.set_maximized(!self.window.is_maximized());
+            }
+        } else if self.title_bar.finger != Some(id) {
+            return false;
+        }
+        self.title_bar.hovered = button;
+        if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+            let pressed = self.title_bar.pressed.take();
+            if let Some(pressed) = pressed.filter(|_| phase == TouchPhase::Ended) {
+                self.finish_press(&pressed);
+            }
+            self.title_bar.finger = None;
+            self.title_bar.hovered = None;
         }
         self.window.request_redraw();
         true

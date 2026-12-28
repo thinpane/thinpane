@@ -65,6 +65,7 @@ use crate::{
     shortcuts::Shortcuts,
     swipe::Swipe,
     tree::{Request, ViewTree},
+    window_buttons::Buttons,
 };
 
 /// A window of the app, and what's in it.
@@ -178,6 +179,8 @@ pub struct Opening<'a> {
     pub shape: WindowShape,
     /// The app's choice, if it doesn't follow the system.
     pub color_scheme: Option<ColorScheme>,
+    /// Those of our title bar.
+    pub buttons: Buttons,
 }
 
 /// Makes a window for an app, without anything in it.
@@ -261,7 +264,7 @@ impl OpenWindow {
             title: opening.title.to_owned(),
             has_custom_title_bar,
             title_bar_press: TitleBarPress::default(),
-            title_bar: DefaultTitleBar::default(),
+            title_bar: DefaultTitleBar::new(opening.buttons),
             surroundings,
             // The app opened the others, so only it can close them.
             closing: Closing::new(opening.root != ROOT_TAG),
@@ -399,6 +402,11 @@ impl OpenWindow {
     pub fn set_color_scheme(&mut self, system: ColorScheme, chosen: Option<ColorScheme>) {
         self.color_scheme = chosen.unwrap_or(system);
         self.window.set_theme(appearance::theme(system, chosen));
+    }
+
+    pub fn set_buttons(&mut self, buttons: Buttons) {
+        self.title_bar.set_buttons(buttons);
+        self.window.request_redraw();
     }
 
     /// Does what the app wants of the window. Opening and closing it isn't up to the window.

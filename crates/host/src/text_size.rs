@@ -32,38 +32,20 @@ pub fn follow(_: EventLoopProxy<Wake>) -> impl FnOnce() -> f32 {
 
 #[cfg(target_os = "linux")]
 mod system {
-    use zbus::{
-        blocking::{Connection, Proxy},
-        zvariant::{OwnedValue, Value},
-    };
+    use zbus::zvariant::Value;
+
+    use crate::settings;
 
     const SETTING: (&str, &str) = ("org.gnome.desktop.interface", "text-scaling-factor");
 
     /// Calls the function with the size now, and then with each new one for as long as the
     /// desktop runs.
     pub fn watch(on_size: impl Fn(f32)) -> zbus::Result<()> {
-        let settings = Proxy::new(
-            &Connection::session()?,
-            "org.freedesktop.portal.Desktop",
-            "/org/freedesktop/portal/desktop",
-            "org.freedesktop.portal.Settings",
-        )?;
-        let (group, name) = SETTING;
-        // Before reading it, so that no change is missed.
-        let changes =
-            settings.receive_signal_with_args("SettingChanged", &[(0, group), (1, name)])?;
-        let now: OwnedValue = settings.call("ReadOne", &SETTING)?;
-        if let Some(scale) = to_scale(&now) {
-            on_size(scale);
-        }
-        for change in changes {
-            let body = change.body();
-            let (_, _, value): (&str, &str, Value) = body.deserialize()?;
-            if let Some(scale) = to_scale(&value) {
+        settings::watch(SETTING, |value| {
+            if let Some(scale) = to_scale(value) {
                 on_size(scale);
             }
-        }
-        Ok(())
+        })
     }
 
     fn to_scale(value: &Value) -> Option<f32> {

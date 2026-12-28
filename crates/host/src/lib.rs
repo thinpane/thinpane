@@ -25,6 +25,8 @@ mod menu;
 mod paused;
 mod problem;
 mod scrollbars;
+#[cfg(target_os = "linux")]
+mod settings;
 mod shortcuts;
 mod swipe;
 mod text_input;
@@ -33,6 +35,7 @@ mod text_styles;
 mod tree;
 mod visibility;
 mod window;
+mod window_buttons;
 mod words;
 mod workers;
 
