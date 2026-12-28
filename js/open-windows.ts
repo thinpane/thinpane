@@ -42,8 +42,8 @@ export interface WindowState {
   isMaximized: boolean;
   isFullScreen: boolean;
   /**
-   * The space that the system's buttons take in a custom title bar, on macOS. Where both are
-   * 0, the title bar needs buttons of its own.
+   * The space that the system's buttons take in a custom title bar, on macOS. It's 0 elsewhere,
+   * and in full screen. `titleBarButtons` says which buttons the title bar needs itself.
    */
   titleBarInsets: {left: number; right: number};
 }
@@ -155,7 +155,7 @@ export function useOwnState() {
 const onResize = (onChange: () => void) => listen('windowResized', onChange);
 const onStateChange = (onChange: () => void) => listen('windowStateChanged', onChange);
 
-function listen(event: string, onChange: () => void) {
+export function listen(event: string, onChange: () => void) {
   const subscription = DeviceEventEmitter.addListener(event, onChange);
   return () => subscription.remove();
 }

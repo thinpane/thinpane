@@ -19,6 +19,7 @@ import {
   type Wishes,
 } from './open-windows';
 import AlertDialogs from './overrides/AlertDialog';
+import {useTitleBarButtons, type TitleBarButtons} from './title-bar-buttons';
 
 // Of what components want of a window.
 let lastId = 0;
@@ -142,8 +143,12 @@ export function WindowDragArea(props: ViewProps): ReactNode {
  * `close` doesn't ask first, unlike the window's close button. In a `Window`, it calls
  * `onRequestClose`.
  */
-export function useWindow(): WindowState & WindowActions {
-  return {...useOwnState(), ...useOwnWindow().actions};
+export function useWindow(): WindowState & TitleBarButtons & WindowActions {
+  return {
+    ...useOwnState(),
+    titleBarButtons: useTitleBarButtons(),
+    ...useOwnWindow().actions,
+  };
 }
 
 /**

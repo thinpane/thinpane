@@ -35,7 +35,7 @@ pub enum Wake {
     Preferences(Preferences),
     /// How much larger than usual the user wants text.
     TextSize(f32),
-    /// Which buttons our title bar has changed.
+    /// Which buttons title bars have changed.
     #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
     WindowButtons(Buttons),
     /// The app wants to look light or dark, or like the system again.

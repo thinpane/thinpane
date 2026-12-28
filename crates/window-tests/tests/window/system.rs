@@ -218,6 +218,45 @@ fn has_the_buttons_that_the_user_wants() {
     assert!(app.wait_until_ended().success());
 }
 
+/// The colors of the squares in an app's own title bar, from the left, where a window that's
+/// 200 wide has them.
+fn own_buttons(picture: &Picture) -> [[u8; 3]; 6] {
+    [10, 30, 50, 150, 170, 190].map(|x| picture.pixel(x, 10))
+}
+
+#[test]
+fn tells_apps_which_buttons_the_user_wants() {
+    for (name, window) in [
+        ("TitleBarButtons", 0),
+        ("Other window with TitleBarButtons", 1),
+    ] {
+        let settings = [(WINDOW_BUTTONS, "appmenu:close".into())];
+        let (desktop, address) = Desktop::new(name, settings);
+        let mut app = address.open(name, 200, 100);
+        app.use_window(window);
+        // It never shows the wrong ones first.
+        let first = app.wait_for(|picture| picture.pixel(100, 10) == YELLOW);
+        assert_eq!(
+            own_buttons(&first),
+            [YELLOW, YELLOW, YELLOW, YELLOW, YELLOW, RED]
+        );
+        desktop.change(WINDOW_BUTTONS, "close,maximize:minimize");
+        app.wait_for(|picture| own_buttons(picture) == [RED, BLUE, YELLOW, YELLOW, YELLOW, GREEN]);
+        desktop.change(WINDOW_BUTTONS, ":");
+        app.wait_for(|picture| own_buttons(picture) == [YELLOW; 6]);
+    }
+}
+
+#[test]
+fn apps_have_all_buttons_if_the_desktop_does_not_say() {
+    let mut app = open("TitleBarButtons", 200, 100);
+    let first = app.wait_for(|picture| picture.pixel(100, 10) == YELLOW);
+    assert_eq!(
+        own_buttons(&first),
+        [YELLOW, YELLOW, YELLOW, GREEN, BLUE, RED]
+    );
+}
+
 #[test]
 fn modals_only_move_if_the_user_wants() {
     let (desktop, mut app) = Desktop::open("SlidingModal", [(REDUCED_MOTION, 1_u32.into())]);

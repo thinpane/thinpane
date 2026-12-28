@@ -38,10 +38,30 @@ function Search() {
   );
 }
 
-function OtherWindow() {
+const BUTTON_COLORS = {minimize: '#00ff00', maximize: '#0000ff', close: '#ff0000'};
+
+// Shows the desktop's buttons as squares on both sides.
+function Buttons() {
+  const {titleBarButtons} = useWindow();
+  const show = names =>
+    names.map(name => (
+      <View key={name} style={{width: 20, height: 20, backgroundColor: BUTTON_COLORS[name]}} />
+    ));
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <WindowDragArea style={{height: 40, flexDirection: 'row', backgroundColor: '#ffff00'}}>
+        {show(titleBarButtons.left)}
+        <View style={{flex: 1}} />
+        {show(titleBarButtons.right)}
+      </WindowDragArea>
+    </View>
+  );
+}
+
+function OtherWindow({children}) {
   return (
     <Window width={200} height={100} titleBar="custom">
-      <TitleBar />
+      {children}
     </Window>
   );
 }
@@ -77,4 +97,14 @@ AppRegistry.registerComponent('TitleBar', () => TitleBar);
 AppRegistry.registerComponent('TitleBarSearch', () => Search);
 AppRegistry.registerComponent('Plain window', () => Plain);
 AppRegistry.registerComponent('Dark window', () => DarkPlain);
-AppRegistry.registerComponent('Other window with TitleBar', () => OtherWindow);
+AppRegistry.registerComponent('TitleBarButtons', () => Buttons);
+AppRegistry.registerComponent('Other window with TitleBar', () => () => (
+  <OtherWindow>
+    <TitleBar />
+  </OtherWindow>
+));
+AppRegistry.registerComponent('Other window with TitleBarButtons', () => () => (
+  <OtherWindow>
+    <Buttons />
+  </OtherWindow>
+));

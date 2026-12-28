@@ -1,11 +1,19 @@
-//! Which buttons our title bar has.
+//! Which buttons title bars have, ours and those that apps draw themselves.
 
+use std::{
+    mem,
+    sync::{Arc, Mutex},
+};
+
+use native::{Emitter, Module};
+use serde::{Serialize, Serializer};
 use winit::event_loop::EventLoopProxy;
 
 use crate::delegate::Wake;
 
 /// One that windows have in their title bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Button {
     Minimize,
     Maximize,
@@ -13,14 +21,21 @@ pub enum Button {
 }
 
 /// Those on both sides, from left to right.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Buttons {
+    #[serde(serialize_with = "serialize_side")]
     pub left: Side,
+    #[serde(serialize_with = "serialize_side")]
     pub right: Side,
 }
 
 /// Each button is there once at most, and what's empty comes last.
 type Side = [Option<Button>; 3];
+
+/// Leaves out what's empty.
+fn serialize_side<S: Serializer>(side: &Side, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(side.iter().flatten())
+}
 
 impl Default for Buttons {
     /// For desktops that don't say.
@@ -58,10 +73,49 @@ pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
     move || first.recv_timeout(TIMEOUT).unwrap_or_default()
 }
 
-/// Elsewhere, there's always a title bar of the system.
+/// Elsewhere, they're always the same.
 #[cfg(not(target_os = "linux"))]
 pub fn follow(_: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
-    Buttons::default
+    || {
+        if cfg!(target_os = "macos") {
+            // The system's own are there, even in title bars that apps draw.
+            Buttons {
+                left: [None; 3],
+                right: [None; 3],
+            }
+        } else {
+            Buttons::default()
+        }
+    }
+}
+
+/// Tells an app which there are, for the title bars it draws.
+pub struct Reporter {
+    buttons: Arc<Mutex<Buttons>>,
+    changes: Emitter<Buttons>,
+}
+
+impl Reporter {
+    /// Comes with the module that the app gets them from.
+    pub fn new(buttons: Buttons) -> (Self, Module) {
+        let buttons = Arc::new(Mutex::new(buttons));
+        let changes = Emitter::new();
+        let current = Arc::clone(&buttons);
+        let module = Module::new("TitleBarButtons")
+            .function("get", move || Ok(*current.lock().unwrap()))
+            .event("onChange", &changes);
+        (Self { buttons, changes }, module)
+    }
+
+    /// Telling it the same again does nothing.
+    pub fn set(&self, buttons: Buttons) {
+        // Kept too, because the app may not listen yet.
+        let last = mem::replace(&mut *self.buttons.lock().unwrap(), buttons);
+        if buttons != last {
+            // It fails only once the app has ended.
+            let _ = self.changes.emit(buttons);
+        }
+    }
 }
 
 /// Reads a layout like `appmenu:minimize,close`.

@@ -37,7 +37,7 @@ use crate::{
     shortcuts::Shortcuts,
     text_size,
     window::{self, AppParts, OpenWindow, Opening, WindowParts},
-    window_buttons::{self, Buttons},
+    window_buttons::{self, Buttons, Reporter},
     words,
 };
 
@@ -106,7 +106,7 @@ struct Host<'a> {
     preferences: Preferences,
     /// How much larger than usual the user wants text.
     font_scale: f32,
-    /// Those of our title bar.
+    /// Those that title bars have.
     buttons: Buttons,
     running: Option<RunningApp>,
     /// After that, once its main window has closed.
@@ -127,6 +127,7 @@ struct RunningApp {
     /// Why the script failed, once it has.
     failure: Arc<OnceLock<String>>,
     images: ImageLoader,
+    buttons: Reporter,
     clipboard: Rc<Clipboard>,
     shortcuts: Arc<Mutex<Shortcuts>>,
     /// The app's choice, if it doesn't follow the system.
@@ -167,6 +168,7 @@ struct Known {
 struct StartedApp {
     failure: Arc<OnceLock<String>>,
     images: ImageLoader,
+    buttons: Reporter,
     window_requests: Receiver<(i32, WindowRequest)>,
     parts: AppParts,
 }
@@ -237,12 +239,14 @@ impl Host<'_> {
         let StartedApp {
             failure,
             images,
+            buttons,
             window_requests,
             parts,
         } = app;
         RunningApp {
             failure,
             images,
+            buttons,
             clipboard: Rc::clone(&parts.clipboard),
             shortcuts: Arc::clone(&parts.shortcuts),
             color_scheme: None,
@@ -287,8 +291,9 @@ impl Host<'_> {
             window_requests: sender,
             failure: Arc::clone(&failure),
         };
+        let (buttons, buttons_module) = Reporter::new(self.buttons);
         let mut native = Native {
-            modules: vec![i18n_manager, words::module()],
+            modules: vec![i18n_manager, words::module(), buttons_module],
             ..Native::default()
         };
         for Native {
@@ -334,6 +339,7 @@ impl Host<'_> {
         StartedApp {
             failure,
             images,
+            buttons,
             window_requests,
             parts: AppParts {
                 runtime: Rc::new(runtime),
@@ -688,6 +694,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
                 }
             }
             (Wake::WindowButtons(buttons), Some(app)) => {
+                app.buttons.set(buttons);
                 app.windows().for_each(|window| window.set_buttons(buttons));
             }
             (Wake::ColorSchemeChosen(color_scheme), Some(app)) => {
