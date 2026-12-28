@@ -1,3 +1,4 @@
+import {LegendList} from '@legendapp/list/react-native';
 import {useRef, useState} from 'react';
 import {AppRegistry, FlatList, Pressable, SectionList, View} from 'react-native';
 
@@ -64,6 +65,31 @@ function Messages() {
   );
 }
 
+// Messages of different heights in a list that isn't inverted, the newest at the bottom. The
+// button adds 20 older ones, and has the color of the oldest.
+function LegendMessages() {
+  const [oldest, setOldest] = useState(960);
+  return (
+    <View style={styles.window}>
+      <LegendList
+        alignItemsAtEnd
+        data={MANY.slice(oldest, 1001)}
+        initialScrollAtEnd
+        keyExtractor={String}
+        maintainVisibleContentPosition
+        renderItem={({item}) => (
+          <View style={{height: 20 + 10 * (item % 3), backgroundColor: rowColor(item)}} />
+        )}
+        style={styles.rows}
+      />
+      <Pressable
+        onPress={() => setOldest(oldest - 20)}
+        style={{width: 50, backgroundColor: rowColor(oldest)}}
+      />
+    </View>
+  );
+}
+
 // Sections of five rows, with headers that stick.
 const sections = Array.from({length: 200}, (_, section) => ({
   color: `rgb(${section}, 100, 0)`,
@@ -85,6 +111,7 @@ function Sections({inverted}) {
   );
 }
 
+AppRegistry.registerComponent('LegendMessages', () => LegendMessages);
 AppRegistry.registerComponent('LongList', () => LongList);
 AppRegistry.registerComponent('Messages', () => Messages);
 AppRegistry.registerComponent('Sections', () => Sections);

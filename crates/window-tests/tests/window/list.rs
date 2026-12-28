@@ -91,6 +91,29 @@ fn chats_grow_at_both_ends() {
     app.wait_for(|picture| row(picture, 50, 199) == Some(1001));
 }
 
+/// LegendList moves an item without a size to say how far to scroll.
+#[test]
+fn legend_list_keeps_its_place() {
+    let mut app = open("LegendMessages", 150, 200);
+    app.wait_for(|picture| row(picture, 50, 199) == Some(1000));
+
+    app.move_mouse(50, 100);
+    app.swipe(0.0, -10_000.0);
+    let column = |picture: &Picture| -> Vec<_> { (0..200).map(|y| row(picture, 50, y)).collect() };
+    let before = app.wait_for(|picture| {
+        row(picture, 50, 0) == Some(960) && column(picture).iter().all(Option::is_some)
+    });
+    app.click(125, 100);
+    app.wait_for(|picture| row(picture, 125, 100) == Some(940));
+    // The new ones are measured after they're first shown.
+    let look = |picture: &Picture| assert_eq!(column(&before), column(picture));
+    app.watch(Duration::from_secs(1), 60, |_| {}, look);
+
+    app.move_mouse(50, 100);
+    app.swipe(0.0, -10_000.0);
+    app.wait_for(|picture| row(picture, 50, 0) == Some(940));
+}
+
 /// Which section's header is at a point.
 fn header(picture: &Picture, x: u32, y: u32) -> Option<u32> {
     match picture.pixel(x, y) {

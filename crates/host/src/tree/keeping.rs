@@ -34,8 +34,8 @@ impl ViewTree {
         }
     }
 
-    /// The first item that's at least partly visible in a view that should keep
-    /// it in place, and where that is.
+    /// The item that a view should keep in place, and where that is: the first one that's at
+    /// least partly visible.
     fn kept_item(&self, tag: i32) -> Option<(i32, f64)> {
         let view = &self.views[&tag];
         let scrolling = &view.data.as_ref()?.scrolling;
@@ -57,6 +57,16 @@ impl ViewTree {
             })
             .collect::<Option<_>>()?;
         let scrolled = Along::new(scrolling).position(view.scroll);
+        // LegendList moves an item without a size, far away, by as much as the content
+        // should move. React Native has the same exception.
+        if let Some(&(tag, start, end)) = items.first()
+            && end > scrolled
+            && let frame = &self.mounted(tag).1.frame
+            && frame.width == 0.0
+            && frame.height == 0.0
+        {
+            return Some((tag, start));
+        }
         // With `zIndex`, the order isn't that of their positions.
         let (tag, start, _) = items
             .iter()
@@ -163,6 +173,31 @@ mod tests {
         // Close to the start, the new item is shown instead.
         assert_eq!(scroll_after_adding_an_item(10.0, 10.0), 0.0);
         assert_eq!(scroll_after_adding_an_item(11.0, 10.0), 61.0);
+    }
+
+    #[test]
+    fn follows_an_item_without_a_size() {
+        let mut tree = ViewTree::new(ROOT_TAG);
+        let scroll_view = |range| {
+            let mut view = view(0.0, 0.0, 100.0, 100.0);
+            view.scrolling.range.y = range;
+            view.scrolling.keeps_from = 0;
+            view
+        };
+        insert(&mut tree, 2, ROOT_TAG, 0, scroll_view(900.0));
+        insert(&mut tree, 4, 2, 0, view(0.0, 0.0, 100.0, 1000.0));
+        insert(&mut tree, 6, 4, 0, view(0.0, 10_000.0, 0.0, 0.0));
+        insert(&mut tree, 8, 4, 1, view(0.0, 0.0, 100.0, 1000.0));
+        tree.scroll(Point::new(50.0, 50.0), Vec2::new(0.0, 60.0), None);
+
+        // The other item stays where it is, as when a list uses it for another row.
+        let update = |tag, view| MountOperation::Update { tag, view };
+        tree.apply(vec![
+            update(2, scroll_view(1400.0)),
+            update(4, view(0.0, 0.0, 100.0, 1500.0)),
+            update(6, view(0.0, 10_500.0, 0.0, 0.0)),
+        ]);
+        assert_eq!(tree.scroll_offset(2), Some(Vec2::new(0.0, 560.0)));
     }
 
     #[test]
