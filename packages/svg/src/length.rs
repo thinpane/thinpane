@@ -5,14 +5,18 @@ use std::fmt;
 use components::kurbo::Size;
 use serde::{
     Deserialize, Deserializer,
-    de::{Error, Visitor},
+    de::{Error, IgnoredAny, Visitor},
 };
+
+use crate::font::DEFAULT_FONT_SIZE;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Length {
     Absolute(f64),
     /// 1 is all of it.
     Relative(f64),
+    /// 1 is the size of the font.
+    Em(f64),
 }
 
 /// What 100% is.
@@ -36,6 +40,8 @@ impl Length {
     pub fn resolve(self, viewport: Size, reference: Reference) -> f64 {
         match self {
             Self::Absolute(length) => length,
+            // Only texts know which one they have.
+            Self::Em(size) => size * DEFAULT_FONT_SIZE,
             Self::Relative(part) => {
                 let whole = match reference {
                     Reference::Width => viewport.width,
@@ -49,7 +55,23 @@ impl Length {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    /// The same, given how large the font is.
+    pub fn with_font(self, size: f64) -> Self {
+        match self {
+            Self::Em(part) => Self::Absolute(part * size),
+            length => length,
+        }
+    }
+
+    /// For those that are always relative to the font.
+    pub fn of_font(self, size: f64) -> f64 {
+        match self {
+            Self::Absolute(length) => length,
+            Self::Relative(part) | Self::Em(part) => part * size,
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let unit = text.trim_start_matches(|c: char| !c.is_ascii_alphabetic() && c != '%');
         // An exponent isn't a unit.
@@ -62,6 +84,8 @@ impl Length {
         let number: f64 = text.strip_suffix(unit)?.trim_end().parse().ok()?;
         let pixels = match unit {
             "%" => return Some(Self::Relative(number / 100.0)),
+            "em" => return Some(Self::Em(number)),
+            "ex" => return Some(Self::Em(number / 2.0)),
             "" | "px" => 1.0,
             "in" => 96.0,
             "cm" => 96.0 / 2.54,
@@ -102,6 +126,23 @@ impl<'de> Deserialize<'de> for Length {
     }
 }
 
+/// Reads one that can also be a word, which is as if it wasn't there.
+pub fn read_if_known<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Length>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Length(Length),
+        Other(IgnoredAny),
+    }
+
+    Ok(match Any::deserialize(deserializer)? {
+        Any::Length(length) => Some(length),
+        Any::Other(_) => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +156,9 @@ mod tests {
             ("1e-1pc", Length::Absolute(1.6)),
             ("3pt", Length::Absolute(4.0)),
             ("25%", Length::Relative(0.25)),
+            ("-.35em", Length::Em(-0.35)),
+            ("2e1em", Length::Em(20.0)),
+            ("3ex", Length::Em(1.5)),
         ] {
             assert_eq!(Length::parse(text), Some(length), "{text}");
         }

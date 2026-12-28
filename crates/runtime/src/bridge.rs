@@ -3,7 +3,7 @@
 #![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
 
 use crate::{
-    app_components::{AppComponents, ElementHandle},
+    app_components::{AppComponents, ElementHandle, FoundView},
     app_modules::{AppModules, copy_bytes},
     blobs::Blobs,
     debugger::DebuggerEvents,
@@ -1005,6 +1005,7 @@ pub mod ffi {
 
     extern "Rust" {
         type AppModules;
+        fn set_elements(self: &AppModules, elements: UniquePtr<Elements>);
         fn has(self: &AppModules, module: &str) -> bool;
         fn functions(self: &AppModules, module: &str) -> Vec<ModuleFunction>;
         fn events(self: &AppModules, module: &str) -> Vec<String>;
@@ -1042,6 +1043,11 @@ pub mod ffi {
         #[cxx_name = "Element"]
         type ElementHandle;
         fn problem(self: &ElementHandle) -> &str;
+
+        type FoundView;
+        fn set_size(self: &mut FoundView, width: f32, height: f32);
+        fn start(self: &mut FoundView, tag: i32, element: &ElementHandle);
+        fn end(self: &mut FoundView);
 
         type Events;
         fn log(self: &Events, level: u32, message: String);
@@ -1249,7 +1255,7 @@ pub mod ffi {
         fn pulled(&self, tag: i32, distance: f32, is_over: bool);
         fn image_loading(&self, tag: i32);
         fn image_progressed(&self, tag: i32, loaded: u64, total: u64);
-        fn image_loaded(&self, tag: i32, width: u32, height: u32);
+        fn image_loaded(&self, tag: i32, uri: &str, width: u32, height: u32);
         fn image_failed(&self, tag: i32, reason: &str, status: u16);
         fn start_frame(&self);
         fn run_animations(&self);
@@ -1277,6 +1283,13 @@ pub mod ffi {
         type ValuePromise;
         fn resolve(self: Pin<&mut ValuePromise>, value: Vec<Token>);
         fn reject(self: Pin<&mut ValuePromise>, reason: &str);
+    }
+
+    unsafe extern "C++" {
+        include!("elements.h");
+
+        type Elements;
+        fn find(self: &Elements, tag: i32, found: &mut FoundView);
     }
 
     unsafe extern "C++" {

@@ -1,9 +1,9 @@
 //! Draws elements.
 
 use components::{
-    Nested, View,
+    Context, Nested, View,
     anyrender::{AntiAliasing, Paint, PaintScene, Scene},
-    kurbo::{Affine, BezPath, Shape as _, Size, Stroke},
+    kurbo::{Affine, BezPath, Point, Rect, Shape as _, Stroke},
     peniko::{Fill, Mix},
 };
 
@@ -12,23 +12,32 @@ use crate::{
     clip::Clip,
     document::{Document, Place},
     style::Style,
+    text::PlacedText,
 };
 
 impl View for Svg {
-    fn draw(&self, nested: &[Nested], size: Size) -> Scene {
+    fn draw(&self, context: &Context) -> Scene {
         let mut scene = Scene::new();
-        let Some((transform, viewport)) = self.view_box.place(size) else {
-            return scene;
-        };
-        let place = Place {
-            transform,
-            viewport,
-            visible: size.to_rect(),
-        };
-        let document = Document::new(nested, self.style(&Style::default()));
-        document.draw_all(&mut scene, nested, place, &document.style);
+        if let Some(place) = self.place(context) {
+            let document = Document::new(context, self.style(&Style::default()));
+            document.draw_all(&mut scene, context.nested, place, &document.style);
+        }
         scene
     }
+
+    fn find(&self, context: &Context, point: Point) -> Option<i32> {
+        let document = Document::new(context, self.style(&Style::default()));
+        document.find(context.nested, self.place(context)?, &document.style, point)
+    }
+}
+
+/// What a shape or some letters are painted in.
+struct Painted<'p> {
+    outline: &'p BezPath,
+    rule: Fill,
+    /// What gradients and patterns can be relative to.
+    bounds: Rect,
+    keeps_stroke_width: bool,
 }
 
 impl<'a> Document<'a> {
@@ -41,7 +50,7 @@ impl<'a> Document<'a> {
     ) {
         for element in elements {
             if let Some(node) = element.get::<Node>() {
-                self.draw(scene, node, &element.nested, place, style);
+                self.draw(scene, element, node, place, style);
             } else if let Some(svg) = element.get::<Svg>()
                 && let Some(contents) = Self::svg(svg, &element.nested, place)
             {
@@ -60,8 +69,8 @@ impl<'a> Document<'a> {
     fn draw(
         &self,
         scene: &mut Scene,
+        element: &'a Nested,
         node: &'a Node,
-        nested: &'a [Nested],
         mut place: Place,
         style: &Style<'a>,
     ) {
@@ -108,12 +117,12 @@ impl<'a> Document<'a> {
                 None,
             );
         }
-        self.draw_contents(scene, node, nested, place, &style);
+        self.draw_contents(scene, element, node, place, &style);
         if let Clip::Shapes(clip, shapes, _following) = &clip {
             self.apply_clip(scene, clip, shapes, place, &style);
         }
         if let Some((mask, contents, _following)) = mask {
-            let bounds = self.bounds(node, nested, place);
+            let bounds = self.bounds(node, &element.nested, place, &style, false);
             self.apply_mask(scene, mask, contents, bounds, place);
         }
         if is_layer {
@@ -127,35 +136,48 @@ impl<'a> Document<'a> {
     fn draw_contents(
         &self,
         scene: &mut Scene,
+        element: &'a Nested,
         node: &'a Node,
-        nested: &'a [Nested],
         place: Place,
         style: &Style<'a>,
     ) {
-        if let Kind::Shape(shape) = &node.kind {
-            let outline = shape.outline(place.viewport);
-            if outline.is_empty() {
+        match &node.kind {
+            Kind::Shape(shape) => {
+                let outline = shape.outline(place.viewport);
+                if outline.is_empty() {
+                    return;
+                }
+                let painted = Painted {
+                    outline: &outline,
+                    rule: style.fill_rule(),
+                    bounds: outline.bounding_box(),
+                    keeps_stroke_width: node.attributes.keeps_stroke_width,
+                };
+                self.draw_shape(scene, &painted, place, style);
+                if shape.has_corners() {
+                    self.draw_markers(scene, &outline, place, style);
+                }
                 return;
             }
-            self.draw_shape(
-                scene,
-                &outline,
-                place,
-                style,
-                node.attributes.keeps_stroke_width,
-            );
-            if shape.has_corners() {
-                self.draw_markers(scene, &outline, place, style);
+            Kind::Image(image) => {
+                if !style.is_silhouette() {
+                    self.draw_image(scene, element, image, place);
+                }
+                return;
             }
-            return;
+            Kind::Text(_) => {
+                if !style.is_in_text {
+                    self.place_text(node, &element.nested, place, style);
+                }
+                if let Some(text) = self.placed_text(node) {
+                    self.draw_letters(scene, node, &text, place, style);
+                    return;
+                }
+            }
+            _ => {}
         }
-        let used = matches!(node.kind, Kind::Use(_));
-        let style = if used {
-            style.clone().with_context(style)
-        } else {
-            style.clone()
-        };
-        self.enter(node, nested, place, |contents| {
+        let style = style.for_contents(node);
+        self.enter(node, &element.nested, place, |contents| {
             if let Some(clip) = contents.clip {
                 scene.push_clip_layer(Fill::NonZero, place.transform, &clip);
             }
@@ -166,19 +188,44 @@ impl<'a> Document<'a> {
         });
     }
 
-    fn draw_shape(
+    fn draw_letters(
         &self,
         scene: &mut Scene,
-        outline: &BezPath,
+        node: &Node,
+        text: &PlacedText,
         place: Place,
         style: &Style<'a>,
-        keeps_stroke_width: bool,
     ) {
+        let Some(bounds) = text.bounds() else {
+            return;
+        };
+        for outline in [&text.bars, &text.outline] {
+            if outline.is_empty() {
+                continue;
+            }
+            let painted = Painted {
+                outline,
+                // Letters are made for it.
+                rule: Fill::NonZero,
+                bounds,
+                keeps_stroke_width: node.attributes.keeps_stroke_width,
+            };
+            self.draw_shape(scene, &painted, place, style);
+        }
+        if let Some((_, opacity)) = style.fill() {
+            for (transform, picture) in &text.pictures {
+                picture.draw(scene, opacity, place.transform * *transform);
+            }
+        }
+    }
+
+    fn draw_shape(&self, scene: &mut Scene, painted: &Painted, place: Place, style: &Style<'a>) {
+        let Painted { outline, .. } = *painted;
         let transform = place.transform;
-        let paint = |brush| self.paint(brush, style.color, Some(outline.bounding_box()), place);
+        let paint = |brush| self.paint(brush, style.color, Some(painted.bounds), place);
         if let Some((paint, inside)) = style.fill().and_then(paint) {
             scene.fill(
-                style.fill_rule(),
+                painted.rule,
                 transform,
                 &paint,
                 Some(inside),
@@ -199,7 +246,7 @@ impl<'a> Document<'a> {
                     );
                 };
             let line = style.line(place.viewport);
-            if keeps_stroke_width {
+            if painted.keeps_stroke_width {
                 let outline = transform * outline;
                 stroke(
                     &line,

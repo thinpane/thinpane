@@ -7,19 +7,21 @@ use std::{
 };
 
 use components::{
-    Nested,
-    kurbo::{Affine, Rect, Shape as _, Size, Vec2},
+    Context, Nested,
+    kurbo::{Affine, Point, Rect, Shape as _, Size, Vec2},
 };
 
 use crate::{
     Kind, Node, Svg,
+    find::stroke,
     length::{Length, Reference},
     style::Style,
+    text::PlacedTexts,
 };
 
 /// All that's in an `Svg`.
 pub struct Document<'a> {
-    elements: &'a [Nested],
+    pub context: &'a Context<'a>,
     /// By name. Only read when something is needed from it.
     named: OnceCell<HashMap<&'a str, &'a Nested>>,
     /// What's being followed.
@@ -29,6 +31,8 @@ pub struct Document<'a> {
     left: Cell<u32>,
     /// That of what isn't in the place where it's shown.
     pub style: Style<'a>,
+    /// Those in use at the moment.
+    pub texts: RefCell<PlacedTexts>,
 }
 
 const MOST_REFERENCES: u32 = 100_000;
@@ -58,6 +62,15 @@ pub struct Contents<'a> {
     pub clip: Option<Rect>,
 }
 
+impl Contents<'_> {
+    /// Whether that's so for a point in the coordinates of what the whole drawing is in, given
+    /// the place of the element.
+    pub fn cuts_off(&self, place: Place, point: Point) -> bool {
+        self.clip
+            .is_some_and(|clip| !clip.contains(place.transform.inverse() * point))
+    }
+}
+
 /// As long as this exists, a reference can't lead to itself.
 pub struct Following<'d, 'a>(&'d RefCell<Vec<&'a str>>);
 
@@ -68,13 +81,14 @@ impl Drop for Following<'_, '_> {
 }
 
 impl<'a> Document<'a> {
-    pub fn new(elements: &'a [Nested], style: Style<'a>) -> Self {
+    pub fn new(context: &'a Context<'a>, style: Style<'a>) -> Self {
         Self {
-            elements,
+            context,
             named: OnceCell::new(),
             references: RefCell::default(),
             left: Cell::new(MOST_REFERENCES),
             style,
+            texts: RefCell::default(),
         }
     }
 
@@ -82,7 +96,7 @@ impl<'a> Document<'a> {
     pub fn follow(&self, name: &str) -> Option<(&'a Nested, Following<'_, 'a>)> {
         let named = self.named.get_or_init(|| {
             let mut named = HashMap::new();
-            collect(self.elements, &mut named);
+            collect(self.context.nested, &mut named);
             named
         });
         let (&name, &element) = named.get_key_value(name)?;
@@ -129,7 +143,7 @@ impl<'a> Document<'a> {
         then: impl FnOnce(Contents<'a>),
     ) {
         match &node.kind {
-            Kind::Group => then(Contents {
+            Kind::Group | Kind::Text(_) => then(Contents {
                 elements: nested,
                 place,
                 clip: None,
@@ -183,45 +197,104 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The area of an element's shapes in its own coordinates, without their strokes. None if
-    /// it has none.
-    pub fn bounds(&self, node: &'a Node, nested: &'a [Nested], place: Place) -> Option<Rect> {
-        self.bounds_in(
-            node,
-            nested,
-            Place {
-                transform: Affine::IDENTITY,
-                ..place
-            },
-        )
+    /// The area of an element's shapes in its own coordinates, with their strokes or without.
+    /// None if it has none. The style is the element's.
+    pub fn bounds(
+        &self,
+        node: &'a Node,
+        nested: &'a [Nested],
+        place: Place,
+        style: &Style<'a>,
+        with_strokes: bool,
+    ) -> Option<Rect> {
+        let place = Place {
+            transform: Affine::IDENTITY,
+            ..place
+        };
+        self.bounds_in(node, nested, place, style, with_strokes)
     }
 
-    fn bounds_in(&self, node: &'a Node, nested: &'a [Nested], place: Place) -> Option<Rect> {
-        if let Kind::Shape(shape) = &node.kind {
-            let outline = shape.outline(place.viewport);
-            return (!outline.is_empty()).then(|| (place.transform * &*outline).bounding_box());
+    fn bounds_in(
+        &self,
+        node: &'a Node,
+        nested: &'a [Nested],
+        place: Place,
+        style: &Style<'a>,
+        with_strokes: bool,
+    ) -> Option<Rect> {
+        match &node.kind {
+            Kind::Shape(shape) => {
+                let outline = shape.outline(place.viewport);
+                if outline.is_empty() {
+                    return None;
+                }
+                let bounds = (place.transform * &*outline).bounding_box();
+                if !with_strokes || style.stroke().is_none() {
+                    return Some(bounds);
+                }
+                let line = style.line(place.viewport);
+                let stroke = if node.attributes.keeps_stroke_width {
+                    stroke(&(place.transform * &*outline), &line)
+                } else {
+                    place.transform * stroke(&outline, &line)
+                };
+                // A line without a length has none, and nothing would be at (0, 0).
+                return Some(if stroke.is_empty() {
+                    bounds
+                } else {
+                    bounds.union(stroke.bounding_box())
+                });
+            }
+            Kind::Image(image) => {
+                return Some(place.transform.transform_rect_bbox(image.area(place)));
+            }
+            Kind::Text(_) => {
+                if !style.is_in_text {
+                    self.place_text(node, nested, place, style);
+                }
+                if let Some(text) = self.placed_text(node) {
+                    let bounds = text.bounds()?;
+                    return Some(place.transform.transform_rect_bbox(bounds));
+                }
+            }
+            _ => {}
         }
+        let style = style.for_contents(node);
         let mut bounds = None;
         self.enter(node, nested, place, |contents| {
-            bounds = self.all_bounds(contents.elements, contents.place);
+            bounds = self.all_bounds(contents.elements, contents.place, &style, with_strokes);
         });
         bounds
     }
 
-    fn all_bounds(&self, elements: &'a [Nested], place: Place) -> Option<Rect> {
+    fn all_bounds(
+        &self,
+        elements: &'a [Nested],
+        place: Place,
+        style: &Style<'a>,
+        with_strokes: bool,
+    ) -> Option<Rect> {
         elements
             .iter()
             .filter_map(|element| {
                 if let Some(svg) = element.get::<Svg>() {
                     let contents = Self::svg(svg, &element.nested, place)?;
-                    return self.all_bounds(contents.elements, contents.place);
+                    let style = svg.style(style);
+                    return self.all_bounds(
+                        contents.elements,
+                        contents.place,
+                        &style,
+                        with_strokes,
+                    );
                 }
                 let node = element.get::<Node>()?;
                 if node.attributes.is_hidden {
                     return None;
                 }
                 let transform = place.transform * node.attributes.transform;
-                self.bounds_in(node, &element.nested, Place { transform, ..place })
+                let place = Place { transform, ..place };
+                let style = style.inside(&node.attributes);
+                self.bounds_in(node, &element.nested, place, &style, with_strokes)
             })
             .reduce(|all, bounds| all.union(bounds))
     }

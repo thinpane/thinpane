@@ -33,6 +33,7 @@ class LayoutAnimationDriver;
 namespace host {
 
 enum class ScrollPhase : uint8_t;
+class Elements;
 struct AppComponents;
 struct Events;
 struct KeyPress;
@@ -86,7 +87,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void imageLoading(facebook::react::Tag tag);
   // The size is the file's, in pixels.
   void imageProgressed(facebook::react::Tag tag, uint64_t loaded, uint64_t total);
-  void imageLoaded(facebook::react::Tag tag, uint32_t width, uint32_t height);
+  void imageLoaded(
+      facebook::react::Tag tag, const std::string& uri, uint32_t width, uint32_t height);
   void imageFailed(facebook::react::Tag tag, const std::string& reason, uint16_t status);
   void scrollPhaseChanged(facebook::react::Tag tag, ScrollPhase phase, const Offset& offset);
   void scrollLetGo(
@@ -94,6 +96,9 @@ class Fabric final : facebook::react::SchedulerDelegate,
       const Offset& offset,
       const Offset& velocity,
       const Offset& target);
+
+  // The app's own components that JavaScript has rendered. Can't be used after this is gone.
+  std::unique_ptr<Elements> elements() const;
 
   // Tells a `RefreshControl` how far it's pulled down.
   void pulled(facebook::react::Tag tag, float distance, bool isOver);

@@ -40,6 +40,8 @@ pub enum MountOperation {
     SetElement {
         tag: i32,
         element: Element,
+        /// To lay out its text with.
+        context: TextContext,
     },
     /// Adds a view to a parent, at an index among its children.
     Insert {
@@ -152,6 +154,7 @@ impl Transaction {
         self.operations.push(MountOperation::SetElement {
             tag,
             element: element.element.clone(),
+            context: self.text.clone(),
         });
     }
 

@@ -210,12 +210,14 @@ Instance::Instance(
                                         modules = std::make_shared<const rust::Box<AppModules>>(
                                             std::move(modules)),
                                         appComponents = std::move(appComponents),
+                                        fabric = state_->fabric.get(),
                                         thread = std::weak_ptr(thread)](
                                            jsi::Runtime& runtime) {
     react::bindNativeLogger(runtime, [events](const std::string& message, unsigned int level) {
       (*events)->log(level, toRust(message));
     });
     reportErrors(runtime, events);
+    (*modules)->set_elements(fabric->elements());
     installNativeModules(
         runtime,
         jsInvoker,
@@ -425,8 +427,8 @@ void Instance::image_progressed(int32_t tag, uint64_t loaded, uint64_t total) co
   state_->fabric->imageProgressed(tag, loaded, total);
 }
 
-void Instance::image_loaded(int32_t tag, uint32_t width, uint32_t height) const {
-  state_->fabric->imageLoaded(tag, width, height);
+void Instance::image_loaded(int32_t tag, rust::Str uri, uint32_t width, uint32_t height) const {
+  state_->fabric->imageLoaded(tag, std::string(uri), width, height);
 }
 
 void Instance::image_failed(int32_t tag, rust::Str reason, uint16_t status) const {

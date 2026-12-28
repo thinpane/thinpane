@@ -5,24 +5,34 @@ mod attributes;
 mod clip;
 mod document;
 mod draw;
+mod find;
+mod font;
+mod image;
 mod length;
 mod marker;
+mod measure;
 mod paint;
 mod shape;
 mod style;
+mod text;
 mod view_box;
 
-use components::Component;
+use components::{Component, Context};
 use serde::{Deserialize, de::DeserializeOwned};
 
 use attributes::{Attributes, Rgba};
 use clip::Mask;
+use document::Place;
+use image::Image;
 use length::Length;
 use marker::Marker;
 use paint::{Gradient, GradientShape, Pattern};
 use shape::Shape;
 use style::Style;
+use text::Text;
 use view_box::ViewBox;
+
+pub use measure::module;
 
 /// It can also be in another one.
 #[derive(Deserialize)]
@@ -45,6 +55,16 @@ impl Svg {
         self.bb_height.unwrap_or(Length::FULL)
     }
 
+    /// Where what's inside is, if this isn't in another one. None if there's nothing to see.
+    fn place(&self, context: &Context) -> Option<Place> {
+        let (transform, viewport) = self.view_box.place(context.size)?;
+        Some(Place {
+            transform,
+            viewport,
+            visible: context.size.to_rect(),
+        })
+    }
+
     /// For what's inside, given the one around it.
     fn style<'a>(&self, around: &Style<'a>) -> Style<'a> {
         let mut style = around.clone();
@@ -64,6 +84,8 @@ struct Node {
 enum Kind {
     Group,
     Shape(Shape),
+    Text(Text),
+    Image(Image),
     Use(Use),
     // The others are only shown where something refers to what's in them.
     Definitions,
@@ -77,7 +99,10 @@ enum Kind {
 
 impl Kind {
     fn is_visible(&self) -> bool {
-        matches!(self, Self::Group | Self::Shape(_) | Self::Use(_))
+        matches!(
+            self,
+            Self::Group | Self::Shape(_) | Self::Text(_) | Self::Image(_) | Self::Use(_)
+        )
     }
 }
 
@@ -110,6 +135,9 @@ pub fn components() -> Vec<Component> {
         shape("RNSVGCircle", Shape::Circle),
         shape("RNSVGEllipse", Shape::Ellipse),
         shape("RNSVGLine", Shape::Line),
+        element("RNSVGText", Kind::Text),
+        element("RNSVGTSpan", Kind::Text),
+        element("RNSVGImage", Kind::Image),
         element("RNSVGUse", Kind::Use),
         plain("RNSVGDefs", || Kind::Definitions),
         element("RNSVGSymbol", Kind::Symbol),

@@ -2,9 +2,16 @@
 
 use std::collections::BTreeMap;
 
-use components::{Component, Element};
+use components::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
+use cxx::UniquePtr;
+use peniko::kurbo::Size;
+use text::{Line, Style};
 
-use crate::{app_modules::to_values, ffi::Token};
+use crate::{
+    app_modules::to_values,
+    ffi::{Elements, Token},
+    text::TextContext,
+};
 
 /// By name.
 pub struct AppComponents(BTreeMap<&'static str, Component>);
@@ -54,5 +61,59 @@ impl AppComponents {
             Err(problem) => (component.nothing(), problem),
         };
         Box::new(ElementHandle { element, problem })
+    }
+}
+
+/// What JavaScript has rendered, which can be newer than what's shown.
+pub struct RenderedElements {
+    pub elements: UniquePtr<Elements>,
+    pub text: TextContext,
+}
+
+impl Host for RenderedElements {
+    fn line(&self, text: &str, style: &Style) -> Line {
+        self.text.line(text, style)
+    }
+
+    fn image(&self, _: i32, _: &ImageSource, _: Size) -> Option<Image> {
+        None
+    }
+}
+
+impl Rendered for RenderedElements {
+    fn find(&self, tag: i32) -> Option<(Nested, Size)> {
+        let mut found = FoundView::default();
+        self.elements.find(tag, &mut found);
+        Some((found.view?, found.size))
+    }
+}
+
+/// A view of a component, which C++ describes from the outside in.
+#[derive(Default)]
+pub struct FoundView {
+    size: Size,
+    /// Those that haven't ended, each in the one before it.
+    open: Vec<Nested>,
+    /// Once all of it is there.
+    view: Option<Nested>,
+}
+
+impl FoundView {
+    pub fn set_size(&mut self, width: f32, height: f32) {
+        self.size = Size::new(width.into(), height.into());
+    }
+
+    /// What follows is nested in it until it ends.
+    pub fn start(&mut self, tag: i32, element: &ElementHandle) {
+        let nested = Nested::new(tag, element.element.clone(), Vec::new());
+        self.open.push(nested);
+    }
+
+    pub fn end(&mut self) {
+        let ended = self.open.pop().expect("only what started ends");
+        match self.open.last_mut() {
+            Some(around) => around.nested.push(ended),
+            None => self.view = Some(ended),
+        }
     }
 }

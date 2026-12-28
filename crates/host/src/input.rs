@@ -141,7 +141,7 @@ impl Pointer {
     /// Notices when the view under it is another, because views have moved.
     pub fn follow_views(&mut self, tree: &ViewTree, runtime: &Runtime) {
         let target = self.find_target(tree);
-        if target.map(|target| target.tag) != self.hovered {
+        if target.map(|target| target.touched()) != self.hovered {
             self.report_move(target, -1, tree, runtime);
         }
     }
@@ -184,10 +184,9 @@ impl Pointer {
             self.report_move(target, button, tree, runtime);
         }
         if button == MAIN {
-            if target.is_some()
-                && target.map(|target| target.tag) == self.pressed.map(|pressed| pressed.tag)
-            {
-                self.report(PointerAction::Click, target, button, tree, runtime);
+            let clicked = target.and_then(|target| target.clicked(self.pressed));
+            if clicked.is_some() {
+                self.report(PointerAction::Click, clicked, button, tree, runtime);
             }
             self.touch(TouchPhase::End, runtime);
             self.pressed = None;
@@ -236,7 +235,7 @@ impl Pointer {
         tree: &ViewTree,
         runtime: &Runtime,
     ) {
-        self.hovered = target.map(|target| target.tag);
+        self.hovered = target.map(|target| target.touched());
         runtime.pointer(PointerEvent {
             button,
             buttons: self.buttons,
@@ -264,7 +263,7 @@ pub fn pointer_event(
         action,
         finger: 0,
         is_primary: true,
-        target: target.map_or(tree.root, |target| target.tag),
+        target: target.map_or(tree.root, |target| target.touched()),
         x: position.x as f32,
         y: position.y as f32,
         local_x: local.x as f32,
@@ -281,7 +280,7 @@ pub fn touch(phase: TouchPhase, target: Target, position: Point) -> Touch {
     Touch {
         phase,
         finger: 0,
-        target: target.tag,
+        target: target.touched(),
         x: position.x as f32,
         y: position.y as f32,
         local_x: local.x as f32,

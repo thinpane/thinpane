@@ -1,13 +1,15 @@
-import {useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import {AppRegistry, PlatformColor, Pressable, Text, View} from 'react-native';
 import Bell from 'lucide-react-native/icons/bell';
 import House from 'lucide-react-native/icons/house';
 import Settings from 'lucide-react-native/icons/settings';
 import Svg, {
   Circle,
+  ClipPath,
   Defs,
   Ellipse,
   G,
+  Image,
   Line,
   Path,
   Polygon,
@@ -15,8 +17,13 @@ import Svg, {
   Rect,
   SvgUri,
   SvgXml,
+  Text as SvgText,
+  TSpan,
+  Use,
 } from 'react-native-svg';
+import {LARGE, SMALL} from './images';
 import drawings from './svg/drawings';
+import texts from './svg/texts';
 
 const STAR = '50,5 79,95 3,39 97,39 21,95';
 
@@ -87,6 +94,148 @@ function Drawings() {
       {drawings.map((drawing, index) => (
         <SvgXml key={index} xml={`<svg width="100" height="100">${drawing}</svg>`} />
       ))}
+    </View>
+  );
+}
+
+function SvgTexts() {
+  return (
+    <View style={{flex: 1, flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#ffffff'}}>
+      {texts.map((text, index) => (
+        <SvgXml
+          key={index}
+          xml={`<svg width="100" height="100"><g font-family="Cantarell-Bold">${text}</g></svg>`}
+        />
+      ))}
+    </View>
+  );
+}
+
+// The first has no size of its own, and the last tells when it's there.
+function SvgImages() {
+  const [size, setSize] = useState();
+  const image = {y: 10, width: 80, height: 80, href: LARGE};
+  return (
+    <Svg style={{backgroundColor: '#ffffff'}}>
+      <Defs>
+        <ClipPath id="round">
+          <Circle cx={50} cy={50} r={40} />
+        </ClipPath>
+      </Defs>
+      <Image x={10} y={10} href={SMALL} />
+      <Image x={110} {...image} />
+      <Image x={210} {...image} preserveAspectRatio="xMidYMid slice" />
+      <Image x={310} {...image} preserveAspectRatio="none" opacity={0.5} />
+      <G x={400} clipPath="url(#round)">
+        <Image
+          x={10}
+          {...image}
+          preserveAspectRatio="xMinYMin slice"
+          onLoad={({nativeEvent: {source}}) => setSize(source)}
+        />
+      </G>
+      {size && <Rect width={size.width / 100} height={5} fill="#0000ff" />}
+    </Svg>
+  );
+}
+
+// Shows a color for what was pressed last, at the bottom.
+function PressedShapes() {
+  const [color, setColor] = useState('#ffffff');
+  const press = shade => ({onPress: () => setColor(shade)});
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <Svg height={50} {...press('#000000')}>
+        <Defs>
+          <ClipPath id="left">
+            <Rect width={25} height={50} />
+          </ClipPath>
+          <G id="square">
+            <Rect x={210} y={10} width={30} height={30} />
+          </G>
+        </Defs>
+        <Circle cx={25} cy={25} r={25} {...press('#ff0000')} />
+        <G {...press('#00ff00')} transform="translate(50 0) scale(5)">
+          <Path d="M0 5h10" stroke="#000000" strokeWidth={4} />
+          <Rect x={2} y={4} width={2} height={2} pointerEvents="none" fill="#ffffff" />
+        </G>
+        <G clipPath="url(#left)" transform="translate(100 0)">
+          <Rect width={50} height={50} {...press('#0000ff')} />
+        </G>
+        <SvgText x={150} y={45} fontSize={50} fontFamily="Cantarell-Bold" {...press('#ffff00')}>
+          <TSpan>o</TSpan>
+          <TSpan onPress={() => setColor('#00ffff')}>o</TSpan>
+        </SvgText>
+        <Use href="#square" {...press('#ff00ff')} />
+      </Svg>
+      <View style={{flex: 1, backgroundColor: color}} />
+    </View>
+  );
+}
+
+const rounded = value =>
+  JSON.stringify(value, (_, part) => (typeof part === 'number' ? Math.round(part * 100) / 100 : part));
+
+// Blue if everything measures what it should as soon as it's rendered.
+function MeasuredShapes() {
+  const path = useRef();
+  const group = useRef();
+  const text = useRef();
+  const gone = useRef();
+  const dot = useRef();
+  const [isRight, setRight] = useState(false);
+  useLayoutEffect(() => {
+    const measured = {
+      box: path.current.getBBox({stroke: false}),
+      stroked: path.current.getBBox(),
+      length: path.current.getTotalLength(),
+      middle: path.current.getPointAtLength(15),
+      fill: [path.current.isPointInFill({x: 7, y: 2}), path.current.isPointInFill({x: 2, y: 7})],
+      stroke: [path.current.isPointInStroke({x: 5, y: 0}), path.current.isPointInStroke({x: 5, y: 5})],
+      matrix: path.current.getCTM(),
+      group: group.current.getBBox({stroke: false}),
+      clipped: gone.current.getBBox(),
+      dot: dot.current.getBBox(),
+    };
+    const expected = {
+      box: {x: 0, y: 0, width: 10, height: 10},
+      stroked: {x: -1, y: -1, width: 12, height: 12},
+      length: 20,
+      middle: {x: 10, y: 5},
+      fill: [true, false],
+      stroke: [true, false],
+      matrix: {a: 4, b: 0, c: 0, d: 4, e: 24, f: 4},
+      group: {x: 2, y: 2, width: 20, height: 20},
+      clipped: {x: 0, y: 0, width: 0, height: 0},
+      dot: {x: 5, y: 5, width: 0, height: 0},
+    };
+    const {width, height} = text.current.getBBox();
+    const isText = width > 40 && width < 80 && height > 20 && height < 40;
+    if (rounded(measured) === rounded(expected) && isText) {
+      setRight(true);
+    } else {
+      console.warn(rounded(measured), width, height);
+    }
+  }, []);
+  return (
+    <View style={{flex: 1, backgroundColor: isRight ? '#0000ff' : '#ffffff'}}>
+      <Svg width={100} height={60} viewBox="0 0 50 30">
+        <Defs>
+          <ClipPath id="nothing">
+            <Rect x={50} width={10} height={10} />
+          </ClipPath>
+        </Defs>
+        <G ref={group} transform="translate(10 0)">
+          <G transform="translate(2 2) scale(2)">
+            <Path ref={path} d="M0 0h10v10" stroke="#000000" strokeWidth={2} strokeLinecap="square" />
+          </G>
+        </G>
+        <Rect ref={gone} width={10} height={10} clipPath="url(#nothing)" />
+        <Path ref={dot} d="M5 5L5 5" stroke="#000000" />
+        <SvgText ref={text} fontSize={20} fontFamily="Cantarell-Bold">
+          Hello
+        </SvgText>
+      </Svg>
     </View>
   );
 }
@@ -173,6 +322,10 @@ function WrongShapes() {
 
 AppRegistry.registerComponent('Shapes', () => Shapes);
 AppRegistry.registerComponent('Drawings', () => Drawings);
+AppRegistry.registerComponent('SvgTexts', () => SvgTexts);
+AppRegistry.registerComponent('SvgImages', () => SvgImages);
+AppRegistry.registerComponent('PressedShapes', () => PressedShapes);
+AppRegistry.registerComponent('MeasuredShapes', () => MeasuredShapes);
 AppRegistry.registerComponent('ViewBoxes', () => ViewBoxes);
 AppRegistry.registerComponent('Icons', () => Icons);
 AppRegistry.registerComponent('ChangingSvg', () => ChangingSvg);

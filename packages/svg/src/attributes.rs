@@ -6,7 +6,11 @@ use components::{
 };
 use serde::{Deserialize, Deserializer};
 
-use crate::length::Length;
+use crate::{
+    find::Touchable,
+    font::{FontAttributes, read_font},
+    length::Length,
+};
 
 /// Those that aren't there come from the elements around.
 #[derive(Deserialize)]
@@ -38,6 +42,9 @@ pub struct Attributes {
     pub marker_start: Option<Box<str>>,
     pub marker_mid: Option<Box<str>>,
     pub marker_end: Option<Box<str>>,
+    /// Boxed, as few have it.
+    pub font: Option<Box<FontAttributes>>,
+    pub touchable: Touchable,
 }
 
 #[derive(Debug, PartialEq)]
@@ -52,7 +59,7 @@ pub enum Brush {
 }
 
 /// As they're in JavaScript, with numbers for most of what can only be a few things.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Properties {
     /// Names those that the element sets itself, as others have a default instead.
@@ -81,6 +88,10 @@ struct Properties {
     marker_start: Option<Box<str>>,
     marker_mid: Option<Box<str>>,
     marker_end: Option<Box<str>>,
+    #[serde(default, deserialize_with = "read_font")]
+    font: Option<Box<FontAttributes>>,
+    #[serde(default)]
+    pointer_events: Touchable,
 }
 
 /// 0xAARRGGBB. It's negative if JavaScript made it with `|`.
@@ -134,6 +145,13 @@ fn to_fill_rule(rule: u8) -> Fill {
     }
 }
 
+#[cfg(test)]
+impl Default for Attributes {
+    fn default() -> Self {
+        Properties::default().into()
+    }
+}
+
 impl From<Properties> for Attributes {
     fn from(properties: Properties) -> Self {
         // One that's set to nothing is only in the list.
@@ -172,6 +190,8 @@ impl From<Properties> for Attributes {
             marker_start: properties.marker_start,
             marker_mid: properties.marker_mid,
             marker_end: properties.marker_end,
+            font: properties.font,
+            touchable: properties.pointer_events,
         }
     }
 }

@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
     time::Instant,
@@ -69,6 +69,8 @@ pub struct ViewTree {
     turn: Option<Turn>,
     /// Those whose image may have to be loaded, or is being loaded.
     loading: BTreeSet<i32>,
+    /// Those of components that found out while drawing that they need images.
+    wanting: RefCell<BTreeSet<i32>>,
     /// How many physical pixels a logical one is, for images.
     scale: f64,
     focus: Focus,
@@ -132,10 +134,27 @@ impl Text {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Target {
     pub tag: i32,
+    /// What it is in the view, if a component of the app draws that and says so.
+    pub part: Option<i32>,
     /// From the window's coordinates to its own.
     pub from_window: Affine,
     /// Its own, or that of the nearest view around it that has one.
     pub cursor: Cursor,
+}
+
+impl Target {
+    /// What the app is told about, which is the part if there's one.
+    pub fn touched(&self) -> i32 {
+        self.part.unwrap_or(self.tag)
+    }
+
+    /// What was clicked, if a button went down on another one and up on this one.
+    pub fn clicked(self, pressed: Option<Self>) -> Option<Self> {
+        let pressed = pressed.filter(|pressed| pressed.tag == self.tag)?;
+        // On two parts, it's what they're both in.
+        let part = self.part.filter(|part| pressed.part == Some(*part));
+        Some(Self { part, ..self })
+    }
 }
 
 impl ViewTree {
@@ -153,6 +172,7 @@ impl ViewTree {
             arrived: Vec::new(),
             turn: None,
             loading: BTreeSet::new(),
+            wanting: RefCell::default(),
             scale: 1.0,
             focus: Focus::default(),
             fields: BTreeSet::new(),
@@ -197,7 +217,11 @@ impl ViewTree {
                     self.delete(tag);
                 }
             }
-            MountOperation::SetElement { tag, element } => self.set_element(tag, element),
+            MountOperation::SetElement {
+                tag,
+                element,
+                context,
+            } => self.set_element(tag, element, context),
             MountOperation::SetModal { tag, animation } => self.set_modal(tag, animation),
             MountOperation::Insert {
                 tag,
@@ -343,19 +367,40 @@ impl ViewTree {
     pub fn load_images(&mut self, loader: &mut ImageLoader, scale: f64) -> Vec<(i32, ImageEvent)> {
         if self.scale != scale {
             self.scale = scale;
-            let images = self.views.iter().filter(|(_, view)| view.image.is_some());
+            let images = self
+                .views
+                .iter()
+                .filter(|(_, view)| view.image.is_some() || view.custom.is_some());
             self.loading.extend(images.map(|(tag, _)| *tag));
         }
+        self.loading.append(self.wanting.get_mut());
         self.frames.advance();
         let mut events = Vec::new();
+        let mut changed = Vec::new();
         self.loading.retain(|tag| {
-            let image = self.views.get_mut(tag).and_then(|view| view.image.as_mut());
-            image.is_some_and(|image| {
+            let Some(view) = self.views.get_mut(tag) else {
+                return false;
+            };
+            if let Some(custom) = &mut view.custom {
+                let (is_done, is_changed) = custom.load_images(loader, scale, &mut events);
+                changed.extend(is_changed.then_some(*tag));
+                return !is_done;
+            }
+            view.image.as_mut().is_some_and(|image| {
                 let is_done = image.load(loader, scale, |event| events.push((*tag, event)));
                 !is_done
             })
         });
+        for tag in changed {
+            self.forget_drawing(tag);
+        }
         events
+    }
+
+    /// Whether drawing found out about more images, so that `load_images` has to be called
+    /// again.
+    pub fn wants_images(&self) -> bool {
+        !self.wanting.borrow().is_empty()
     }
 
     pub fn awaits_images(&self) -> bool {
@@ -653,6 +698,7 @@ impl ViewTree {
             let cursor = Cursor::Default;
             return Some(Target {
                 tag,
+                part: None,
                 from_window,
                 cursor,
             });
@@ -675,8 +721,9 @@ impl ViewTree {
             .then(|| self.hit_test_children(view, point, from_window, cursor))
             .flatten();
         child.or_else(|| {
-            (itself && boxes::is_touchable(data, local)).then_some(Target {
+            (itself && boxes::is_touchable(data, local)).then(|| Target {
                 tag,
+                part: self.find_part(tag, local).filter(|_| children),
                 from_window,
                 cursor,
             })
@@ -908,6 +955,7 @@ mod tests {
             tree.hit_test(Point::new(100.0, 15.0)),
             Some(Target {
                 tag: 6,
+                part: None,
                 from_window: Affine::translate((-30.0, -10.0)),
                 cursor: Cursor::Auto,
             })

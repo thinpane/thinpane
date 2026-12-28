@@ -90,7 +90,7 @@ impl Runtime {
     ) -> Self {
         let blobs = Blobs::default();
         let text = TextContext::new(fonts);
-        let modules = AppModules::new(native.modules);
+        let modules = AppModules::new(native.modules, text.clone());
         let events = modules.all_events();
         let instance = ffi::new_instance(
             Box::new(Events(Box::new(delegate))),
@@ -305,9 +305,10 @@ impl Runtime {
         self.instance.image_progressed(tag, loaded, total);
     }
 
-    /// Tells the app that an `Image` was loaded, and the size of its file in pixels.
-    pub fn image_loaded(&self, tag: i32, (width, height): (u32, u32)) {
-        self.instance.image_loaded(tag, width, height);
+    /// Tells the app that an `Image`, or that of a component of its own, was loaded, with the
+    /// size of its file in pixels.
+    pub fn image_loaded(&self, tag: i32, uri: &str, (width, height): (u32, u32)) {
+        self.instance.image_loaded(tag, uri, width, height);
     }
 
     /// Tells the app why an `Image` can't be shown. `status` is what the server

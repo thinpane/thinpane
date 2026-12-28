@@ -4,11 +4,17 @@
 use std::{any::Any, cell::RefCell, sync::Arc};
 
 use anyrender::{PaintScene, Scene};
-use components::{Element, Nested, View as Component};
-use kurbo::{Affine, Size};
+use components::{Context, Element, Host, ImageSource, Nested, View as Component};
+use kurbo::{Affine, Point, Size};
 use peniko::Fill;
+use runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
+use text::{Line, Style};
 
 use super::ViewTree;
+use crate::{
+    image::{ImageEvent, ImageView},
+    image_loader::ImageLoader,
+};
 
 /// What makes a view one of these.
 pub(super) struct Custom {
@@ -17,8 +23,114 @@ pub(super) struct Custom {
     nested: Vec<i32>,
     /// What it's nested in, if it is.
     around: Option<i32>,
+    text: TextContext,
     /// What it draws, and for which size.
     drawn: RefCell<Option<(Size, Scene)>>,
+    /// Those it used when it was drawn last.
+    images: RefCell<Vec<PartImage>>,
+}
+
+/// The image of something in a component's view.
+struct PartImage {
+    tag: i32,
+    /// The largest it's shown, in logical pixels. Nothing for its own size.
+    size: Size,
+    /// Whether it's still used.
+    is_used: bool,
+    view: ImageView,
+}
+
+/// What a component can use.
+struct Tools<'a> {
+    text: &'a TextContext,
+    /// Only while drawing.
+    images: Option<&'a RefCell<Vec<PartImage>>>,
+}
+
+impl Host for Tools<'_> {
+    fn line(&self, text: &str, style: &Style) -> Line {
+        self.text.line(text, style)
+    }
+
+    fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<components::Image> {
+        let mut images = self.images?.borrow_mut();
+        let index = images.iter().position(|image| image.tag == tag);
+        let index = index.unwrap_or_else(|| {
+            images.push(PartImage {
+                tag,
+                size,
+                is_used: false,
+                view: ImageView::default(),
+            });
+            images.len() - 1
+        });
+        let image = &mut images[index];
+        // It can be in several places, some of which need more of its pixels.
+        let is_whole = size.is_zero_area() || (image.is_used && image.size.is_zero_area());
+        image.size = match (is_whole, image.is_used) {
+            (true, _) => Size::ZERO,
+            (false, true) => image.size.max(size),
+            (false, false) => size,
+        };
+        image.is_used = true;
+        image.view.set(to_image(source, image.size));
+        let picture = image.view.picture()?;
+        Some(components::Image {
+            size: Size::new(picture.size.0.into(), picture.size.1.into()),
+            pixels: picture.pixels.clone(),
+        })
+    }
+}
+
+fn to_image(source: &ImageSource, size: Size) -> Image {
+    let headers = source.headers.iter().map(|(name, value)| HttpHeader {
+        name: name.clone(),
+        value: value.clone(),
+    });
+    Image {
+        source: runtime::ImageSource {
+            uri: source.uri.clone(),
+            headers: headers.collect(),
+            ..runtime::ImageSource::default()
+        },
+        scale: 1.0,
+        resize_mode: if size.is_zero_area() {
+            ResizeMode::None
+        } else {
+            ResizeMode::Cover
+        },
+        area: Frame {
+            x: 0.0,
+            y: 0.0,
+            width: size.width as f32,
+            height: size.height as f32,
+        },
+        blur: 0.0,
+        is_tinted: false,
+        tint: 0,
+        default_source: runtime::ImageSource::default(),
+        default_scale: 1.0,
+    }
+}
+
+impl Custom {
+    /// Returns whether that's done, and whether there's something else to draw now. The events
+    /// come with the tags of what the images are in.
+    pub(super) fn load_images(
+        &mut self,
+        loader: &mut ImageLoader,
+        scale: f64,
+        events: &mut Vec<(i32, ImageEvent)>,
+    ) -> (bool, bool) {
+        let (mut is_done, mut is_changed) = (true, false);
+        for PartImage { tag, view, .. } in self.images.get_mut() {
+            let shown = |view: &ImageView| view.picture().map(|picture| picture.pixels.data.id());
+            let before = shown(view);
+            is_done &= view.load(loader, scale, |event| events.push((*tag, event)));
+            is_changed |= shown(view) != before;
+        }
+        (is_done, is_changed)
+    }
 }
 
 /// One that's only something for the component around it.
@@ -29,7 +141,7 @@ pub(super) struct Part {
 }
 
 impl ViewTree {
-    pub(super) fn set_element(&mut self, tag: i32, element: Element) {
+    pub(super) fn set_element(&mut self, tag: i32, element: Element, text: TextContext) {
         match element {
             Element::View(component) => {
                 let view = self.view_mut(tag);
@@ -40,7 +152,9 @@ impl ViewTree {
                         component,
                         nested: Vec::new(),
                         around: None,
+                        text,
                         drawn: RefCell::default(),
+                        images: RefCell::default(),
                     }));
                 }
             }
@@ -132,9 +246,25 @@ impl ViewTree {
                 let custom = self.views.get(tag)?.custom.as_ref()?;
                 Element::View(Arc::clone(&custom.component))
             };
-            Some(Nested::new(element, self.nested(*tag)))
+            Some(Nested::new(*tag, element, self.nested(*tag)))
         });
         nested.collect()
+    }
+
+    /// The tag of what's at a point in a component's view, in its coordinates.
+    pub(super) fn find_part(&self, tag: i32, point: Point) -> Option<i32> {
+        let (view, data) = self.mounted(tag);
+        let custom = view
+            .custom
+            .as_ref()
+            .filter(|custom| !custom.nested.is_empty())?;
+        let nested = self.nested(tag);
+        let tools = Tools {
+            text: &custom.text,
+            images: None,
+        };
+        let context = Context::new(super::size(data), &nested, &tools);
+        custom.component.find(&context, point)
     }
 
     pub(super) fn draw_custom(
@@ -150,9 +280,25 @@ impl ViewTree {
             Some(drawn) if drawn.0 == size => drawn,
             drawn => {
                 let nested = self.nested(tag);
-                drawn.insert((size, custom.component.draw(&nested, size)))
+                let tools = Tools {
+                    text: &custom.text,
+                    images: Some(&custom.images),
+                };
+                for image in &mut *custom.images.borrow_mut() {
+                    image.is_used = false;
+                }
+                let content = custom.component.draw(&Context::new(size, &nested, &tools));
+                let mut images = custom.images.borrow_mut();
+                images.retain(|image| image.is_used);
+                if !images.is_empty() {
+                    self.wanting.borrow_mut().insert(tag);
+                }
+                drawn.insert((size, content))
             }
         };
+        for image in &*custom.images.borrow() {
+            image.view.see(&self.frames);
+        }
         if !content.commands.is_empty() {
             scene.push_clip_layer(Fill::NonZero, transform, &size.to_rect());
             content.replay(scene, transform);

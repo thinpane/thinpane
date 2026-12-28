@@ -1360,7 +1360,7 @@ fn makes_the_components_of_apps() {
                         let MountOperation::SetElement { element, .. } = operation else {
                             return None;
                         };
-                        let element = Nested::new(element, Vec::new());
+                        let element = Nested::new(0, element, Vec::new());
                         Some(element.get::<String>().cloned().unwrap_or_default())
                     }));
                 }

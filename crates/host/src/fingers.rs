@@ -191,8 +191,9 @@ impl Fingers {
         let target = tree.hit_test(position);
         let is_same = target.map(|target| target.tag) == finger.pressed.map(|pressed| pressed.tag);
         finger.report(PointerAction::Up, target, modifiers, tree, runtime);
-        if finger.is_primary && target.is_some() && is_same {
-            finger.report(PointerAction::Click, target, modifiers, tree, runtime);
+        let clicked = target.and_then(|target| target.clicked(finger.pressed));
+        if finger.is_primary && clicked.is_some() {
+            finger.report(PointerAction::Click, clicked, modifiers, tree, runtime);
         }
         finger.touch(TouchPhase::End, runtime);
         (finger.is_primary && is_same && !finger.has_moved()).then(|| Lifted::Tap {

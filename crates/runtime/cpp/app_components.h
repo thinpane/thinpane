@@ -6,8 +6,10 @@
 #include <folly/dynamic.h>
 #include <react/renderer/componentregistry/ComponentDescriptorProvider.h>
 #include <react/renderer/components/view/ViewProps.h>
+#include <react/renderer/mounting/ShadowTreeRegistry.h>
 #include <react/renderer/mounting/ShadowView.h>
 
+#include "elements.h"
 #include "rust/cxx.h"
 
 namespace host {
@@ -36,5 +38,8 @@ facebook::react::ComponentDescriptorProvider appComponentProvider(
 inline const AppComponentProps* appComponentProps(const facebook::react::ShadowView& view) {
   return dynamic_cast<const AppComponentProps*>(view.props.get());
 }
+
+// Both have to exist for as long as the other is used.
+std::unique_ptr<Elements> findElementsIn(const facebook::react::ShadowTreeRegistry& trees);
 
 } // namespace host

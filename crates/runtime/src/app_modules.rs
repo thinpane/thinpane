@@ -1,38 +1,56 @@
 //! The modules an app has of its own.
 
-use std::{collections::BTreeMap, sync::Arc, vec};
+use std::{collections::BTreeMap, rc::Rc, sync::Arc, vec};
 
+use components::set_rendered;
 use cxx::UniquePtr;
 use modules::{Event, Module, Value};
 
-use crate::ffi::{EventListeners, ModuleFunction, Token, TokenKind, ValuePromise};
+use crate::{
+    app_components::RenderedElements,
+    ffi::{Elements, EventListeners, ModuleFunction, Token, TokenKind, ValuePromise},
+    text::TextContext,
+};
 
-/// By name.
-pub struct AppModules(BTreeMap<&'static str, Module>);
+pub struct AppModules {
+    by_name: BTreeMap<&'static str, Module>,
+    text: TextContext,
+}
 
 impl AppModules {
-    pub fn new(modules: Vec<Module>) -> Self {
+    pub fn new(modules: Vec<Module>, text: TextContext) -> Self {
         let mut by_name = BTreeMap::new();
         for module in modules {
             let name = module.name();
             let old = by_name.insert(name, module);
             assert!(old.is_none(), "there are two modules called {name}");
         }
-        Self(by_name)
+        Self { by_name, text }
+    }
+
+    /// Has to be called on JavaScript's thread.
+    pub fn set_elements(&self, elements: UniquePtr<Elements>) {
+        set_rendered(Rc::new(RenderedElements {
+            elements,
+            text: self.text.clone(),
+        }));
     }
 
     /// Of all modules.
     pub fn all_events(&self) -> Vec<Arc<Event>> {
-        let events = self.0.values().flat_map(|module| module.events().values());
+        let events = self
+            .by_name
+            .values()
+            .flat_map(|module| module.events().values());
         events.cloned().collect()
     }
 
     pub fn has(&self, module: &str) -> bool {
-        self.0.contains_key(module)
+        self.by_name.contains_key(module)
     }
 
     pub fn functions(&self, module: &str) -> Vec<ModuleFunction> {
-        self.0[module]
+        self.by_name[module]
             .functions()
             .iter()
             .map(|(name, function)| ModuleFunction {
@@ -44,13 +62,13 @@ impl AppModules {
 
     /// The names of a module's.
     pub fn events(&self, module: &str) -> Vec<String> {
-        let names = self.0[module].events().keys();
+        let names = self.by_name[module].events().keys();
         names.map(|name| (*name).to_owned()).collect()
     }
 
     pub fn connect(&self, module: &str, event: &str, listeners: UniquePtr<EventListeners>) {
         let listeners = SendListeners(listeners);
-        self.0[module].events()[event].connect(Box::new(move |value| listeners.send(value)));
+        self.by_name[module].events()[event].connect(Box::new(move |value| listeners.send(value)));
     }
 
     pub fn call(
@@ -59,7 +77,7 @@ impl AppModules {
         function: &str,
         arguments: Vec<Token>,
     ) -> Result<Vec<Token>, String> {
-        let result = self.0[module].functions()[function].call(to_values(arguments));
+        let result = self.by_name[module].functions()[function].call(to_values(arguments));
         result.map(to_tokens)
     }
 
@@ -70,7 +88,7 @@ impl AppModules {
         arguments: Vec<Token>,
         promise: UniquePtr<ValuePromise>,
     ) {
-        let function = self.0[module].functions()[function].clone();
+        let function = self.by_name[module].functions()[function].clone();
         let mut promise = SendPromise(promise);
         blocking::unblock(move || {
             promise.settle(function.call(to_values(arguments)).map(to_tokens));

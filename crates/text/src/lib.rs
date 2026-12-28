@@ -8,6 +8,7 @@ mod draw;
 mod editor;
 mod fonts;
 mod history;
+mod line;
 mod spans;
 mod transform;
 
@@ -25,6 +26,7 @@ pub use decoration::{Decoration, LineStyle};
 pub use draw::{Highlight, LineInfo, to_whole_pixels};
 pub use editor::{Deletion, Editor, Motion, Unit};
 pub use fonts::FontFile;
+pub use line::{Bar, Cluster, Line, Metrics, Picture};
 pub use parley::{Alignment, BaseDirection, LineBreak};
 pub use spans::{Character, Span, SpanPosition};
 pub use transform::Transform;
@@ -89,6 +91,8 @@ pub struct Style<'a> {
     pub line_height: Option<f32>,
     /// Features of the font to turn on or off, as in CSS: `"tnum", "ss01" 0`.
     pub font_features: &'a str,
+    /// Axes of a variable font to set, as in CSS: `"wdth" 80`.
+    pub font_variations: &'a str,
     pub transform: Transform,
     pub color: Color,
     /// Fills the line behind the text.
@@ -152,6 +156,7 @@ impl Default for Style<'_> {
             letter_spacing: 0.0,
             line_height: None,
             font_features: "",
+            font_variations: "",
             transform: Transform::None,
             color: Color::BLACK,
             background: None,
@@ -608,6 +613,9 @@ impl TextContext {
             ));
             if !style.font_features.is_empty() {
                 push(StyleProperty::FontFeatures(style.font_features.into()));
+            }
+            if !style.font_variations.is_empty() {
+                push(StyleProperty::FontVariations(style.font_variations.into()));
             }
             push(StyleProperty::Brush(Paint::new(style, run)));
             if let Some(size) = piece.view {

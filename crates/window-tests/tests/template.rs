@@ -37,6 +37,7 @@ fn add_svg(app: &Path) {
         "components: &[]",
         "components: &[svg::components]",
     );
+    replace("src/main.rs", "modules: &[]", "modules: &[svg::module]");
     replace(
         "App.tsx",
         "import",

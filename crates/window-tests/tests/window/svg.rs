@@ -17,6 +17,48 @@ fn drawings() {
 }
 
 #[test]
+fn texts() {
+    assert_screenshot("SvgTexts", 500, 100);
+}
+
+#[test]
+fn images() {
+    // Once the app knows how large the last one is.
+    assert_screenshot_when("SvgImages", 500, 100, |picture, _| {
+        picture.pixel(1, 1) == BLUE
+    });
+}
+
+#[test]
+fn know_what_is_pressed() {
+    let mut app = open("PressedShapes", 250, 100);
+    app.wait_for(|picture| picture.pixel(125, 75) == WHITE);
+    for (x, y, color) in [
+        (25, 25, RED),
+        // Only the corner of what's around it.
+        (3, 3, [0, 0, 0]),
+        (60, 25, [0, 255, 0]),
+        // Through one that can't be pressed.
+        (65, 25, [0, 255, 0]),
+        (60, 5, [0, 0, 0]),
+        (110, 25, BLUE),
+        (140, 25, [0, 0, 0]),
+        // In the hole of a letter.
+        (164, 32, [255, 255, 0]),
+        (192, 32, [0, 255, 255]),
+        (225, 25, [255, 0, 255]),
+    ] {
+        app.click(x, y);
+        app.wait_for(|picture| picture.pixel(125, 75) == color);
+    }
+}
+
+#[test]
+fn can_be_measured() {
+    open("MeasuredShapes", 100, 100).wait_for(|picture| picture.pixel(50, 90) == BLUE);
+}
+
+#[test]
 fn view_boxes() {
     assert_screenshot("ViewBoxes", 500, 100);
 }

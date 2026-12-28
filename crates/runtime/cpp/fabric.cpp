@@ -681,13 +681,20 @@ void Fabric::imageProgressed(react::Tag tag, uint64_t loaded, uint64_t total) {
   }
 }
 
-void Fabric::imageLoaded(react::Tag tag, uint32_t width, uint32_t height) {
+void Fabric::imageLoaded(
+    react::Tag tag, const std::string& uri, uint32_t width, uint32_t height) {
   if (const auto* view = findImage(tag)) {
     auto source = imageState(*view).getImageSource();
     source.size = {.width = static_cast<float>(width), .height = static_cast<float>(height)};
     source.scale = 1;
     imageEmitter(*view).onLoad(source);
     imageEmitter(*view).onLoadEnd();
+  } else if (auto entry = views_.find(tag);
+             entry != views_.end() && appComponentProps(entry->second)) {
+    entry->second.eventEmitter->dispatchEvent(
+        "load",
+        folly::dynamic::object(
+            "source", folly::dynamic::object("uri", uri)("width", width)("height", height)));
   }
 }
 
@@ -874,6 +881,10 @@ void Fabric::focusChanged(react::Tag tag, bool isFocused) {
   } else {
     emitter.onBlur();
   }
+}
+
+std::unique_ptr<Elements> Fabric::elements() const {
+  return findElementsIn(scheduler_.getUIManager()->getShadowTreeRegistry());
 }
 
 void Fabric::press(react::Tag tag) {

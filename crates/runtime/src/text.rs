@@ -8,7 +8,7 @@ use std::{
 };
 
 use ::text::{
-    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, LineBreak, LineStyle,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, Line, LineBreak, LineStyle,
     Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment, follow_change,
 };
 use peniko::{
@@ -105,6 +105,11 @@ impl TextContext {
             .lock()
             .unwrap()
             .layout(&runs, Paragraph::default(), bounds)
+    }
+
+    /// Lays out text in a single line, for components that draw it themselves.
+    pub fn line(&self, text: &str, style: &Style) -> Line {
+        self.0.lock().unwrap().line(text, style)
     }
 
     pub(crate) fn layout(
@@ -266,6 +271,7 @@ fn to_run(run: &TextRun) -> Run<'_> {
         letter_spacing: run.letter_spacing,
         line_height: (run.line_height > 0.0).then_some(run.line_height),
         font_features: &run.font_features,
+        font_variations: "",
         transform,
         color: color(run.color),
         background: visible(run.background_color),

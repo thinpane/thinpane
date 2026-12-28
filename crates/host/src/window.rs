@@ -626,6 +626,9 @@ impl OpenWindow {
             );
             if self.frames.is_shown(scene) {
                 self.frames.leave_out(Instant::now(), self.frame_interval());
+                if self.tree.wants_images() {
+                    self.window.request_redraw();
+                }
                 return;
             }
         } else {
@@ -635,7 +638,7 @@ impl OpenWindow {
         let (tree, menu, paused) = (&self.tree, self.menu.as_ref(), self.paused.as_ref());
         self.renderer
             .render(|scene| draw_window(tree, menu, paused, scene, size, scale));
-        if is_moving {
+        if is_moving || self.tree.wants_images() {
             self.window.request_redraw();
         }
     }
@@ -780,7 +783,7 @@ impl OpenWindow {
             ImageEvent::Progressed(Progress { loaded, total }) => {
                 self.runtime.image_progressed(tag, *loaded, *total);
             }
-            ImageEvent::Loaded(size) => self.runtime.image_loaded(tag, *size),
+            ImageEvent::Loaded(uri, size) => self.runtime.image_loaded(tag, uri, *size),
             ImageEvent::Failed(Failure { reason, status }) => {
                 eprintln!("warning: {reason}");
                 self.runtime.image_failed(tag, reason, *status);

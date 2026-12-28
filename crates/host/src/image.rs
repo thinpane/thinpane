@@ -17,8 +17,8 @@ pub enum ImageEvent {
     Started,
     /// While it's downloaded.
     Progressed(Progress),
-    /// With the file's size in pixels.
-    Loaded((u32, u32)),
+    /// With where the file is, and its size in pixels.
+    Loaded(String, (u32, u32)),
     Failed(Failure),
 }
 
@@ -93,7 +93,7 @@ impl ImageView {
             && let Some(result) = self.current().and_then(Loading::result)
         {
             let event = match result {
-                Ok(picture) => ImageEvent::Loaded(picture.size),
+                Ok(picture) => ImageEvent::Loaded(self.source.uri.clone(), picture.size),
                 Err(failure) => ImageEvent::Failed(failure.clone()),
             };
             self.told = Told::Done;
@@ -140,7 +140,8 @@ impl ImageView {
         self.picture().is_some()
     }
 
-    fn picture(&self) -> Option<&Picture> {
+    /// What's shown, if it isn't the default.
+    pub fn picture(&self) -> Option<&Picture> {
         self.shown.as_ref()?.result()?.ok()
     }
 
@@ -246,6 +247,14 @@ impl ImageView {
         })
     }
 
+    /// Has to be called in each frame that would show it, so that it's loaded before others.
+    /// `frames` are the window's.
+    pub fn see(&self, frames: &FrameCount) {
+        if let Some(next) = &self.next {
+            next.see(frames);
+        }
+    }
+
     /// `frames` are the window's.
     pub fn draw(
         &self,
@@ -254,9 +263,7 @@ impl ImageView {
         scale: f64,
         frames: &FrameCount,
     ) {
-        if let Some(next) = &self.next {
-            next.see(frames);
-        }
+        self.see(frames);
         let Some(picture) = self.picture() else {
             if let Some(default) = &self.default {
                 default.draw(scene, transform, scale, frames);
@@ -450,13 +457,22 @@ mod tests {
 
     #[test]
     fn loads_larger_images_when_needed() {
-        const LOADED: [ImageEvent; 2] = [ImageEvent::Started, ImageEvent::Loaded((40, 20))];
+        let events = |name| {
+            let Image { source, .. } = image(name, 0.0);
+            [
+                ImageEvent::Started,
+                ImageEvent::Loaded(source.uri, (40, 20)),
+            ]
+        };
         let (mut loader, loaded) = loader();
         let mut view = ImageView::default();
         assert!(is_loaded(&mut view, &mut loader, 1.0));
 
         view.set(image("quarters.png", 10.0));
-        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), LOADED);
+        assert_eq!(
+            load(&mut view, &mut loader, &loaded, 1.0),
+            events("quarters.png")
+        );
         assert_eq!(width(&view), Some(10));
         // It grows, and the old one stays meanwhile.
         view.set(image("quarters.png", 14.0));
@@ -480,7 +496,10 @@ mod tests {
 
         view.set(image("quarters.jpg", 20.0));
         assert_eq!(width(&view), Some(40));
-        assert_eq!(load(&mut view, &mut loader, &loaded, 1.0), LOADED);
+        assert_eq!(
+            load(&mut view, &mut loader, &loaded, 1.0),
+            events("quarters.jpg")
+        );
         assert_eq!(width(&view), Some(20));
         view.set(image("missing.png", 20.0));
         let events = load(&mut view, &mut loader, &loaded, 1.0);

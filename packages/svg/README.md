@@ -20,6 +20,7 @@ And to `src/main.rs`:
 
 ```rust
 components: &[svg::components],
+modules: &[svg::module],
 ```
 
 Then use `react-native-svg` as anywhere else.
@@ -27,9 +28,15 @@ Then use `react-native-svg` as anywhere else.
 ## What works
 
 - `Svg`, `G`, `Path`, `Rect`, `Circle`, `Ellipse`, `Line`, `Polygon` and `Polyline`, with all
-  their attributes other than `filter` and those for touches.
+  their attributes other than `filter`.
 - `Defs`, `Use`, `Symbol`, `LinearGradient`, `RadialGradient`, `Pattern`, `ClipPath`, `Mask` and
   `Marker`.
+- `Text` and `TSpan`, other than `inlineSize`. `react-native-svg` leaves out `textLength` and
+  `lengthAdjust` everywhere.
+- `Image`.
+- `onPress` and the others for touches, which follow the outline of what's drawn.
+- `getBBox`, `getCTM`, `getTotalLength` and the other methods that measure, but not `toDataURL`.
 - `SvgXml`, `SvgUri` and the others that read files.
 
-Other elements aren't shown, and log that they aren't supported.
+Other elements, like `TextPath`, `ForeignObject` and `Filter`, aren't shown, and log that they
+aren't supported.

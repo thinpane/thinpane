@@ -5,7 +5,7 @@ use anyrender::{
     filters::{Filter, FilterEffect, color_transformation::ColorMatrix},
 };
 use kurbo::{Affine, Point, Rect, Size, Vec2};
-use parley::{GlyphRun, Layout, PositionedLayoutItem};
+use parley::{GlyphRun, Layout, PositionedLayoutItem, Run};
 use peniko::{BlendMode, Color, Fill};
 
 use crate::{
@@ -385,23 +385,13 @@ fn draw_glyphs(
     transform: Affine,
 ) {
     let run = glyphs.run();
-    // For fonts without a bold or an italic of their own.
-    let synthesis = run.synthesis();
-    let embolden = if synthesis.embolden() {
-        let amount = f64::from(run.font_size()) / 48.0;
-        Vec2::new(amount, amount)
-    } else {
-        Vec2::ZERO
-    };
-    let skew = synthesis
-        .skew()
-        .map(|degrees| Affine::skew(-f64::from(degrees).to_radians().tan(), 0.0));
+    let (embolden, skew) = synthesis(run);
     scene.draw_glyphs(
         run.font(),
         run.font_size(),
         GlyphPixelSnap::Baseline,
         bytemuck::cast_slice(run.normalized_coords()),
-        embolden,
+        Vec2::new(embolden, embolden),
         Fill::NonZero,
         color,
         1.0,
@@ -414,6 +404,20 @@ fn draw_glyphs(
         }),
         AntiAliasing::Enabled,
     );
+}
+
+/// How to make letters bold and italic, for fonts without those of their own.
+pub fn synthesis(run: &Run<Paint>) -> (f64, Option<Affine>) {
+    let synthesis = run.synthesis();
+    let embolden = if synthesis.embolden() {
+        f64::from(run.font_size()) / 48.0
+    } else {
+        0.0
+    };
+    let skew = synthesis
+        .skew()
+        .map(|degrees| Affine::skew(-f64::from(degrees).to_radians().tan(), 0.0));
+    (embolden, skew)
 }
 
 /// The items next to each other that have the same value, for those with one.

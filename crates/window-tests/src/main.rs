@@ -5,7 +5,7 @@ use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Dura
 use host::{
     App, Module, ModuleError,
     components::{
-        Component, Nested, View,
+        Component, Context, Nested, View,
         anyrender::{AntiAliasing, PaintScene, Scene},
         kurbo::{Affine, Point, Size},
         peniko::{Color, Fill},
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
-        modules: &[greetings, notes, server],
+        modules: &[greetings, notes, server, svg::module],
         components: &[|| vec![plot(), dot()], svg::components],
     })
 }
@@ -100,12 +100,12 @@ fn dots_in(plot: &Nested) -> Vec<&Dot> {
 }
 
 impl View for Plot {
-    fn draw(&self, nested: &[Nested], size: Size) -> Scene {
+    fn draw(&self, context: &Context) -> Scene {
         let mut scene = Scene::new();
         let mut x = 0.0;
-        for dot in dots(nested) {
+        for dot in dots(context.nested) {
             let [alpha, red, green, blue] = dot.color.to_be_bytes();
-            let origin = Point::new(x, (size.height - dot.size) / 2.0);
+            let origin = Point::new(x, (context.size.height - dot.size) / 2.0);
             scene.fill(
                 Fill::NonZero,
                 Affine::IDENTITY,

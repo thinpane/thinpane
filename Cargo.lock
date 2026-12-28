@@ -4532,6 +4532,7 @@ dependencies = [
  "kurbo",
  "parley",
  "peniko",
+ "skrifa",
  "unicode-segmentation",
 ]
 
@@ -4544,6 +4545,7 @@ dependencies = [
  "modules",
  "peniko",
  "serde",
+ "text",
 ]
 
 [[package]]

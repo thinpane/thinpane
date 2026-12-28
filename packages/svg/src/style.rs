@@ -6,7 +6,9 @@ use components::{
 };
 
 use crate::{
+    Kind, Node,
     attributes::{Attributes, Brush},
+    font::Font,
     length::{Length, Reference},
 };
 
@@ -31,6 +33,9 @@ pub struct Style<'a> {
     pub markers: Markers<'a>,
     context_fill: Option<&'a Brush>,
     context_stroke: Option<&'a Brush>,
+    pub font: Font<'a>,
+    /// Whether it's for what's inside of a text.
+    pub is_in_text: bool,
 }
 
 /// What's at the corners of lines, by name.
@@ -63,6 +68,8 @@ impl Default for Style<'_> {
             markers: Markers::default(),
             context_fill: None,
             context_stroke: None,
+            font: Font::default(),
+            is_in_text: false,
         }
     }
 }
@@ -96,7 +103,23 @@ impl<'a> Style<'a> {
                 mid: marker(&own.marker_mid, self.markers.mid),
                 end: marker(&own.marker_end, self.markers.end),
             },
+            font: own
+                .font
+                .as_ref()
+                .map_or_else(|| self.font.clone(), |font| self.font.inside(font)),
             ..*self
+        }
+    }
+
+    /// For what's in an element with this.
+    pub fn for_contents(&self, node: &Node) -> Self {
+        match node.kind {
+            Kind::Use(_) => self.clone().with_context(self),
+            Kind::Text(_) => Self {
+                is_in_text: true,
+                ..self.clone()
+            },
+            _ => self.clone(),
         }
     }
 
@@ -105,6 +128,7 @@ impl<'a> Style<'a> {
         Self {
             clip_rule: self.clip_rule,
             is_silhouette: true,
+            font: self.font.clone(),
             ..Self::default()
         }
     }

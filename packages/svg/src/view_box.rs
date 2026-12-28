@@ -71,11 +71,18 @@ impl ViewBox {
         let Some(area) = self.area else {
             return (!space.is_zero_area()).then_some((Affine::IDENTITY, space));
         };
+        let fit = self.fit(area.size(), space)?;
+        let to_origin = Affine::translate(-area.origin().to_vec2());
+        Some((fit * to_origin, area.size()))
+    }
+
+    /// Puts something of a size into a space, whatever the view box is.
+    pub fn fit(&self, size: Size, space: Size) -> Option<Affine> {
         let is_empty = |size: Size| size.width <= 0.0 || size.height <= 0.0;
-        if is_empty(space) || is_empty(area.size()) {
+        if is_empty(space) || is_empty(size) {
             return None;
         }
-        let mut scale = Vec2::new(space.width / area.width(), space.height / area.height());
+        let mut scale = Vec2::new(space.width / size.width, space.height / size.height);
         let mut offset = Vec2::ZERO;
         if let Fit::Scale { align, covers } = self.fit {
             let both = if covers {
@@ -84,13 +91,10 @@ impl ViewBox {
                 scale.x.min(scale.y)
             };
             scale = Vec2::new(both, both);
-            let left = space.to_vec2() - area.size().to_vec2() * both;
+            let left = space.to_vec2() - size.to_vec2() * both;
             offset = Vec2::new(left.x * align.x, left.y * align.y);
         }
-        let transform = Affine::translate(offset)
-            * Affine::scale_non_uniform(scale.x, scale.y)
-            * Affine::translate(-area.origin().to_vec2());
-        Some((transform, area.size()))
+        Some(Affine::translate(offset) * Affine::scale_non_uniform(scale.x, scale.y))
     }
 }
 

@@ -123,7 +123,68 @@ class AppComponentDescriptor final
   }
 };
 
+const AppComponentProps* appComponentProps(const react::ShadowNode& node) {
+  return dynamic_cast<const AppComponentProps*>(node.getProps().get());
+}
+
+void add(const react::ShadowNode& node, FoundView& found) {
+  const auto* props = appComponentProps(node);
+  // It can't have any others in it that matter.
+  if (!props || !props->element) {
+    return;
+  }
+  found.start(node.getTag(), **props->element);
+  for (const auto& child : node.getChildren()) {
+    add(*child, found);
+  }
+  found.end();
+}
+
+// `around` is the outermost view of a component that the node is in, if any.
+const react::ShadowNode* findView(
+    const react::ShadowNode& node, react::Tag tag, const react::ShadowNode* around) {
+  if (!around && appComponentProps(node)) {
+    around = &node;
+  }
+  if (node.getTag() == tag) {
+    return around;
+  }
+  for (const auto& child : node.getChildren()) {
+    if (const auto* view = findView(*child, tag, around)) {
+      return view;
+    }
+  }
+  return nullptr;
+}
+
+class ElementsIn final : public Elements {
+ public:
+  explicit ElementsIn(const react::ShadowTreeRegistry& trees) : trees_(trees) {}
+
+  void find(int32_t tag, FoundView& found) const override {
+    trees_.enumerate([&](const react::ShadowTree& tree, bool& stop) {
+      const auto root = tree.getCurrentRevision().rootShadowNode;
+      const auto* view = findView(*root, tag, nullptr);
+      if (!view) {
+        return;
+      }
+      stop = true;
+      const auto& size =
+          static_cast<const react::LayoutableShadowNode&>(*view).getLayoutMetrics().frame.size;
+      found.set_size(size.width, size.height);
+      add(*view, found);
+    });
+  }
+
+ private:
+  const react::ShadowTreeRegistry& trees_;
+};
+
 } // namespace
+
+std::unique_ptr<Elements> findElementsIn(const react::ShadowTreeRegistry& trees) {
+  return std::make_unique<ElementsIn>(trees);
+}
 
 react::ComponentDescriptorProvider appComponentProvider(
     const std::string& name,

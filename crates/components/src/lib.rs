@@ -1,5 +1,8 @@
 //! Native components that apps have of their own.
 
+mod context;
+mod rendered;
+
 use std::{
     any::Any,
     fmt,
@@ -8,23 +11,32 @@ use std::{
 };
 
 use anyrender::Scene;
-use kurbo::Size;
+use kurbo::Point;
 use modules::Value;
 use serde::de::DeserializeOwned;
 
 // What they draw with has to be of the same version.
 pub use anyrender;
 pub use kurbo;
+pub use modules::{Error, Module};
 pub use peniko;
+
+pub use context::{Context, Host, Image, ImageSource};
+pub use rendered::{Rendered, set_rendered, with_rendered};
+
+/// Lines of text, whose letters a component places itself.
+pub mod text {
+    pub use text::{Bar, Cluster, Line, Metrics, Picture, Style};
+}
 
 /// A component that JavaScript finds under a name, with
 /// `codegenNativeComponent('Name')`:
 ///
 /// ```
 /// use components::{
-///     Component, View,
+///     Component, Context, View,
 ///     anyrender::{AntiAliasing, PaintScene, Scene},
-///     kurbo::{Affine, Size},
+///     kurbo::Affine,
 ///     peniko::{Color, Fill},
 /// };
 /// use serde::Deserialize;
@@ -35,7 +47,7 @@ pub use peniko;
 /// }
 ///
 /// impl View for Square {
-///     fn draw(&self, _: &[components::Nested], size: Size) -> Scene {
+///     fn draw(&self, context: &Context) -> Scene {
 ///         let [alpha, red, green, blue] = self.color.to_be_bytes();
 ///         let mut scene = Scene::new();
 ///         scene.fill(
@@ -43,7 +55,7 @@ pub use peniko;
 ///             Affine::IDENTITY,
 ///             Color::from_rgba8(red, green, blue, alpha),
 ///             None,
-///             &size.to_rect(),
+///             &context.size.to_rect(),
 ///             AntiAliasing::Enabled,
 ///         );
 ///         scene
@@ -132,15 +144,21 @@ impl Component {
 
 /// What a component shows.
 pub trait View: Any + Send + Sync {
-    /// Draws it from (0, 0) to `size`, in logical pixels. The rest is cut off. It's kept
+    /// Draws it from (0, 0) to its size, in logical pixels. The rest is cut off. It's kept
     /// until its size, its properties or something in it changes.
-    fn draw(&self, nested: &[Nested], size: Size) -> Scene;
+    fn draw(&self, context: &Context) -> Scene;
+
+    /// Finds the tag of what's at a point and nested in it, for the mouse and fingers. None if
+    /// that's only the view itself.
+    fn find(&self, _context: &Context, _point: Point) -> Option<i32> {
+        None
+    }
 }
 
 struct Nothing;
 
 impl View for Nothing {
-    fn draw(&self, _: &[Nested], _: Size) -> Scene {
+    fn draw(&self, _: &Context) -> Scene {
         Scene::new()
     }
 }
@@ -148,13 +166,19 @@ impl View for Nothing {
 /// What JavaScript put in a view, or in something else that's nested. Only app components
 /// are here, and not React Native's.
 pub struct Nested {
+    /// JavaScript knows it by this too, with `findNodeHandle`.
+    pub tag: i32,
     element: Element,
     pub nested: Vec<Self>,
 }
 
 impl Nested {
-    pub fn new(element: Element, nested: Vec<Self>) -> Self {
-        Self { element, nested }
+    pub fn new(tag: i32, element: Element, nested: Vec<Self>) -> Self {
+        Self {
+            tag,
+            element,
+            nested,
+        }
     }
 
     /// What its component made, if that has this type.
@@ -194,7 +218,7 @@ mod tests {
     }
 
     impl View for Named {
-        fn draw(&self, _: &[Nested], _: Size) -> Scene {
+        fn draw(&self, _: &Context) -> Scene {
             Scene::new()
         }
     }
@@ -213,10 +237,10 @@ mod tests {
         let nested = Component::nested("Inner", |Named { name }| name.len());
         assert!(!view.is_nested() && nested.is_nested());
 
-        let view = Nested::new(view.make(name()).unwrap(), Vec::new());
+        let view = Nested::new(2, view.make(name()).unwrap(), Vec::new());
         assert_eq!(view.get::<Named>().unwrap().name, "some");
         assert!(view.get::<usize>().is_none());
-        let nested = Nested::new(nested.make(name()).unwrap(), Vec::new());
+        let nested = Nested::new(4, nested.make(name()).unwrap(), Vec::new());
         assert_eq!(nested.get(), Some(&4_usize));
     }
 
