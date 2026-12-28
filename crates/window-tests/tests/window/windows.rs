@@ -1,5 +1,7 @@
 //! Checks apps with several windows.
 
+use std::time::Duration;
+
 use test_compositor::{App, Key, Picture};
 
 use crate::{open, open_scaled};
@@ -126,6 +128,22 @@ fn changes_how_one_window_is_shown() {
     app.use_window(0);
     let picture = app.wait_for(|_| true);
     assert_eq!((picture.width(), picture.height()), (200, 100));
+}
+
+/// OpenGL drivers may choose what a window draws in next as soon as it follows another.
+#[test]
+fn resizes_while_another_window_draws() {
+    let mut app = open("Busy window with another", 200, 100);
+    app.use_window(1);
+    app.wait_for(|picture| (picture.width(), picture.height()) == (200, 100));
+    // Its frames are left out meanwhile, as they show the same.
+    app.run_for(Duration::from_secs(1));
+    for _ in 0..5 {
+        app.maximize(true);
+        app.wait_for(|picture| (picture.width(), picture.height()) == (400, 300));
+        app.maximize(false);
+        app.wait_for(|picture| (picture.width(), picture.height()) == (200, 100));
+    }
 }
 
 #[test]

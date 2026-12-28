@@ -179,6 +179,24 @@ function AlertingWindows() {
   );
 }
 
+// Changes all the time, next to another window that only does at first, and out of view.
+function Redrawing() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setStep(step + 1));
+    return () => cancelAnimationFrame(id);
+  }, [step]);
+  return (
+    <>
+      <View style={{width: step % 100, height: 50, backgroundColor: '#ff0000'}} />
+      <Window width={200} height={100}>
+        <View style={square} />
+        <View style={{width: Math.min(step, 30), height: 50, marginTop: 1000}} />
+      </Window>
+    </>
+  );
+}
+
 const square = {width: 50, height: 50, backgroundColor: '#ff0000'};
 
 AppRegistry.registerComponent('Windows', () => Windows);
@@ -186,3 +204,4 @@ AppRegistry.registerComponent('Animated window', () => Guarded);
 AppRegistry.registerComponent('Stepping window', () => () => <Guarded usesJavaScript />);
 AppRegistry.registerComponent('Halves', () => Halves);
 AppRegistry.registerComponent('Alerting windows', () => AlertingWindows);
+AppRegistry.registerComponent('Busy window with another', () => Redrawing);
