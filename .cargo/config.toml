@@ -1,1 +1,1 @@
-include = ["../cargo-config.toml"]
+include = ["../cargo/config.toml"]

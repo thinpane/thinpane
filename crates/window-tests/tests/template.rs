@@ -6,12 +6,43 @@ use std::{env, fs, path::Path, process::Command};
 
 use test_compositor::App;
 
+const SHAPE: &str = r##"<Svg width={20} height={20}>
+        <Rect width={20} height={20} fill="#00ff00" />
+      </Svg>
+      <Button"##;
+const SHAPE_COLOR: [u8; 3] = [0, 0xff, 0];
 /// The color of `Button`.
 const BUTTON: [u8; 3] = [0x1c, 0x71, 0xd8];
 
 fn run(command: &mut Command) {
     let status = command.status().unwrap();
     assert!(status.success(), "{command:?} failed");
+}
+
+/// As its README says.
+fn add_svg(app: &Path) {
+    let replace = |file: &str, old: &str, new: &str| {
+        let file = app.join(file);
+        let content = fs::read_to_string(&file).unwrap();
+        assert!(content.contains(old), "{} has no {old}", file.display());
+        fs::write(&file, content.replacen(old, new, 1)).unwrap();
+    };
+    replace(
+        "Cargo.toml",
+        "[dependencies]",
+        "[dependencies]\nsvg = { package = \"thinpane-svg\", path = \"node_modules/@thinpane/svg\" }",
+    );
+    replace(
+        "src/main.rs",
+        "components: &[]",
+        "components: &[svg::components]",
+    );
+    replace(
+        "App.tsx",
+        "import",
+        "import {Rect, Svg} from 'react-native-svg';\nimport",
+    );
+    replace("App.tsx", "<Button", SHAPE);
 }
 
 #[test]
@@ -27,11 +58,12 @@ fn opens() {
     }
     fs::create_dir(&folder).unwrap();
 
-    run(Command::new("npm")
-        .current_dir(&repository)
-        .args(["pack", "--pack-destination"])
-        .arg(&folder));
-    let package = folder.join("thinpane-0.0.0.tgz");
+    for package in [".", "./packages/svg"] {
+        run(Command::new("npm")
+            .current_dir(&repository)
+            .args(["pack", package, "--pack-destination"])
+            .arg(&folder));
+    }
     run(Command::new("node")
         .arg(repository.join("create-thinpane/index.js"))
         .arg(&app)
@@ -40,7 +72,9 @@ fn opens() {
     run(Command::new("npm")
         .current_dir(&app)
         .arg("install")
-        .arg(&package));
+        .args(["thinpane-0.0.0.tgz", "thinpane-svg-0.0.0.tgz"].map(|name| folder.join(name)))
+        .arg("react-native-svg@15.16.2"));
+    add_svg(&app);
     run(Command::new("npx").current_dir(&app).arg("tsc"));
 
     // Kept, so that the next time is faster.
@@ -59,7 +93,9 @@ fn opens() {
     window
         .wait_for(|picture| {
             let middle = picture.width() / 2;
-            (0..picture.height()).any(|y| picture.pixel(middle, y) == BUTTON)
+            [BUTTON, SHAPE_COLOR]
+                .iter()
+                .all(|color| (0..picture.height()).any(|y| picture.pixel(middle, y) == *color))
         })
         .save(&outputs.join("template.png"));
     assert_eq!(window.id().as_deref(), Some("com.example.some-app"));

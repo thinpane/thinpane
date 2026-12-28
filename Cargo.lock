@@ -4547,6 +4547,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "thinpane-svg"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "thinpane-components",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5262,6 +5270,7 @@ dependencies = [
  "serde_json",
  "test-bundle",
  "test-compositor",
+ "thinpane-svg",
  "tokio",
  "zbus",
 ]

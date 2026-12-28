@@ -13,6 +13,9 @@ import {
   View,
   useAnimatedValue,
 } from 'react-native';
+import Bell from 'lucide-react-native/icons/bell';
+import House from 'lucide-react-native/icons/house';
+import Settings from 'lucide-react-native/icons/settings';
 import {Window} from 'thinpane';
 
 // Made up, and always the same.
@@ -193,6 +196,25 @@ function Windows() {
   );
 }
 
+const ICONS = [Bell, House, Settings];
+
+// All of them at once, 40 in each row.
+function Icons() {
+  return (
+    <ScrollView>
+      {Array.from({length: 100}, (_, row) => (
+        <View key={row} style={{flexDirection: 'row'}}>
+          {Array.from({length: 40}, (_, index) => {
+            const Icon = ICONS[(row + index) % ICONS.length];
+            return <Icon key={index} size={24} color={COLORS[index % COLORS.length]} />;
+          })}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+AppRegistry.registerComponent('Icons', () => Icons);
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
 AppRegistry.registerComponent('List', () => List);

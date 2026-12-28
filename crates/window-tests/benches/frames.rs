@@ -84,6 +84,7 @@ mod linux {
             ("Photos", small, SLOW),
             ("Photos", small, FAST),
             ("Photos", small, FASTEST),
+            ("Icons", small, SLOW),
             ("Turning", small, 0.0),
             ("Indicator", small, 0.0),
         ] {

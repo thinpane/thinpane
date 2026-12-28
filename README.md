@@ -59,7 +59,8 @@ AppRegistry.registerComponent('Counter', () => Counter);
 Most of React Native works. What's missing so far:
 
 - There's nothing to package apps with.
-- Libraries with native code of their own, like `react-native-svg`, don't work.
+- Most libraries with native code of their own don't work. `react-native-svg` does, with
+  [`@thinpane/svg`](packages/svg).
 
 ## Try it
 

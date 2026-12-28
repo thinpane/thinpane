@@ -1,0 +1,20 @@
+{
+  "name": "@thinpane/svg",
+  "description": "Draws react-native-svg in Thinpane apps",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/svg"
+  },
+  "files": [
+    "Cargo.toml",
+    "src"
+  ],
+  "peerDependencies": {
+    "react-native-svg": "15.16.2",
+    "thinpane": "0.0.0"
+  }
+}

@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "/app/fonts/Cantarell-Bold.otf"
         ))],
         modules: &[greetings, notes, server],
-        components: &[|| vec![plot(), dot()]],
+        components: &[|| vec![plot(), dot()], svg::components],
     })
 }
 

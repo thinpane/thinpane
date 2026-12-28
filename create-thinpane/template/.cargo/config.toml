@@ -1,1 +1,1 @@
-include = ["../node_modules/thinpane/cargo-config.toml"]
+include = ["../node_modules/thinpane/cargo/config.toml"]

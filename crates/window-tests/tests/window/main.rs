@@ -18,6 +18,7 @@ mod modal;
 mod network;
 mod scroll;
 mod selection;
+mod svg;
 mod system;
 mod text;
 mod text_input;

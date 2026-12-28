@@ -21,3 +21,6 @@ zune-jpeg.opt-level = 3
 winit = { git = "https://github.com/thinpane/winit", rev = "7ed312a153759b5aa7bf30e1e1116d417b58c9f7" }
 anyrender = { git = "https://github.com/thinpane/anyrender", rev = "39f1426d177d4643a1890d58afc4c44fbccda268" }
 anyrender_skia = { git = "https://github.com/thinpane/anyrender", rev = "39f1426d177d4643a1890d58afc4c44fbccda268" }
+
+# Packages with native components find this one by its name.
+thinpane-components = { path = "crates/components" }

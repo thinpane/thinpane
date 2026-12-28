@@ -20,6 +20,7 @@ harness = false
 [dependencies]
 host = { path = "../host" }
 serde = { version = "1", features = ["derive"] }
+svg = { package = "thinpane-svg", path = "../../packages/svg" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

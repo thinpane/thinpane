@@ -12,6 +12,7 @@ import './modal';
 import './network';
 import './scroll';
 import './selection';
+import './svg';
 import './system';
 import './text';
 import './text_input';
