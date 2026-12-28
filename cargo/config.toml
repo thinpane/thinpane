@@ -1,6 +1,11 @@
 # What Cargo only takes from an app's own workspace, not from ours. Apps include this file in
 # their `.cargo/config.toml`, like this repository does.
 
+# Functions and lines of dependencies are enough for backtraces, and the rest makes programs
+# much larger.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
 # Decoding images takes seconds without optimizations, and so does hashing large
 # files. Some of it is generic code compiled with `images`.
 [profile.dev.package]
