@@ -27,7 +27,9 @@ Then use `react-native-svg` as anywhere else.
 ## What works
 
 - `Svg`, `G`, `Path`, `Rect`, `Circle`, `Ellipse`, `Line`, `Polygon` and `Polyline`, with all
-  their attributes other than `clipPath`, `mask`, `filter`, markers and those for touches.
+  their attributes other than `filter` and those for touches.
+- `Defs`, `Use`, `Symbol`, `LinearGradient`, `RadialGradient`, `Pattern`, `ClipPath`, `Mask` and
+  `Marker`.
 - `SvgXml`, `SvgUri` and the others that read files.
 
 Other elements aren't shown, and log that they aren't supported.

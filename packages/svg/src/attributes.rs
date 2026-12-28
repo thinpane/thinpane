@@ -12,6 +12,8 @@ use crate::length::Length;
 #[derive(Deserialize)]
 #[serde(from = "Properties")]
 pub struct Attributes {
+    /// What others refer to it with.
+    pub name: Option<Box<str>>,
     pub is_hidden: bool,
     pub transform: Affine,
     pub opacity: f32,
@@ -30,12 +32,23 @@ pub struct Attributes {
     pub dashes: Option<Box<[Length]>>,
     pub dash_offset: Option<f64>,
     pub keeps_stroke_width: bool,
+    pub clip_path: Option<Box<str>>,
+    pub clip_rule: Option<Fill>,
+    pub mask: Option<Box<str>>,
+    pub marker_start: Option<Box<str>>,
+    pub marker_mid: Option<Box<str>>,
+    pub marker_end: Option<Box<str>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Brush {
     Color(Color),
     CurrentColor,
+    /// A gradient or a pattern, by its name.
+    Reference(Box<str>),
+    /// Those of what a marker is on, or of what uses an element.
+    ContextFill,
+    ContextStroke,
 }
 
 /// As they're in JavaScript, with numbers for most of what can only be a few things.
@@ -45,6 +58,7 @@ struct Properties {
     /// Names those that the element sets itself, as others have a default instead.
     #[serde(default)]
     prop_list: Vec<String>,
+    name: Option<Box<str>>,
     display: Option<String>,
     matrix: Option<[f64; 6]>,
     opacity: Option<f32>,
@@ -61,6 +75,12 @@ struct Properties {
     stroke_dasharray: Option<Vec<Length>>,
     stroke_dashoffset: Option<f64>,
     vector_effect: Option<u8>,
+    clip_path: Option<Box<str>>,
+    clip_rule: Option<u8>,
+    mask: Option<Box<str>>,
+    marker_start: Option<Box<str>>,
+    marker_mid: Option<Box<str>>,
+    marker_end: Option<Box<str>>,
 }
 
 /// 0xAARRGGBB. It's negative if JavaScript made it with `|`.
@@ -69,31 +89,44 @@ pub struct Rgba(pub Color);
 
 impl<'de> Deserialize<'de> for Rgba {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let number = i64::deserialize(deserializer)?;
+        i64::deserialize(deserializer).map(Self::from)
+    }
+}
+
+impl From<i64> for Rgba {
+    fn from(number: i64) -> Self {
         let [alpha, red, green, blue] = (number as u32).to_be_bytes();
-        Ok(Self(Color::from_rgba8(red, green, blue, alpha)))
+        Self(Color::from_rgba8(red, green, blue, alpha))
     }
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawBrush {
     r#type: u8,
     payload: Option<Rgba>,
+    brush_ref: Option<Box<str>>,
 }
 
 impl From<RawBrush> for Option<Brush> {
     fn from(brush: RawBrush) -> Self {
         const COLOR: u8 = 0;
+        const REFERENCE: u8 = 1;
         const CURRENT_COLOR: u8 = 2;
+        const CONTEXT_FILL: u8 = 3;
+        const CONTEXT_STROKE: u8 = 4;
         match brush.r#type {
             COLOR => brush.payload.map(|Rgba(color)| Brush::Color(color)),
+            REFERENCE => brush.brush_ref.map(Brush::Reference),
             CURRENT_COLOR => Some(Brush::CurrentColor),
+            CONTEXT_FILL => Some(Brush::ContextFill),
+            CONTEXT_STROKE => Some(Brush::ContextStroke),
             _ => None,
         }
     }
 }
 
-pub fn to_fill_rule(rule: u8) -> Fill {
+fn to_fill_rule(rule: u8) -> Fill {
     if rule == 0 {
         Fill::EvenOdd
     } else {
@@ -106,6 +139,7 @@ impl From<Properties> for Attributes {
         // One that's set to nothing is only in the list.
         let is_set = |name: &str| properties.prop_list.iter().any(|set| set == name);
         Self {
+            name: properties.name,
             is_hidden: properties.display.as_deref() == Some("none"),
             transform: properties.matrix.map_or(Affine::IDENTITY, Affine::new),
             opacity: properties.opacity.unwrap_or(1.0),
@@ -132,6 +166,12 @@ impl From<Properties> for Attributes {
             dash_offset: is_set("strokeDashoffset")
                 .then(|| properties.stroke_dashoffset.unwrap_or(0.0)),
             keeps_stroke_width: properties.vector_effect == Some(1),
+            clip_path: properties.clip_path,
+            clip_rule: properties.clip_rule.map(to_fill_rule),
+            mask: properties.mask,
+            marker_start: properties.marker_start,
+            marker_mid: properties.marker_mid,
+            marker_end: properties.marker_end,
         }
     }
 }

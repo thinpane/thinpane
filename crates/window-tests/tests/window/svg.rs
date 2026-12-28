@@ -12,6 +12,11 @@ fn shapes() {
 }
 
 #[test]
+fn drawings() {
+    assert_screenshot("Drawings", 500, 200);
+}
+
+#[test]
 fn view_boxes() {
     assert_screenshot("ViewBoxes", 500, 100);
 }

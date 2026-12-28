@@ -67,6 +67,11 @@ pub struct Line {
 }
 
 impl Shape {
+    /// Only those can have markers.
+    pub fn has_corners(&self) -> bool {
+        matches!(self, Self::Path(_) | Self::Line(_))
+    }
+
     /// In the coordinates of a view box of this size. Empty if there's nothing to see.
     pub fn outline(&self, viewport: Size) -> Cow<'_, BezPath> {
         let x = |length: Length| length.resolve(viewport, Reference::Width);

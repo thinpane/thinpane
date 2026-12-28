@@ -16,6 +16,7 @@ import Svg, {
   SvgUri,
   SvgXml,
 } from 'react-native-svg';
+import drawings from './svg/drawings';
 
 const STAR = '50,5 79,95 3,39 97,39 21,95';
 
@@ -75,6 +76,16 @@ function Shapes() {
         <Svg key={index} width={100} height={100}>
           {shape}
         </Svg>
+      ))}
+    </View>
+  );
+}
+
+function Drawings() {
+  return (
+    <View style={{flex: 1, flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#ffffff'}}>
+      {drawings.map((drawing, index) => (
+        <SvgXml key={index} xml={`<svg width="100" height="100">${drawing}</svg>`} />
       ))}
     </View>
   );
@@ -161,6 +172,7 @@ function WrongShapes() {
 }
 
 AppRegistry.registerComponent('Shapes', () => Shapes);
+AppRegistry.registerComponent('Drawings', () => Drawings);
 AppRegistry.registerComponent('ViewBoxes', () => ViewBoxes);
 AppRegistry.registerComponent('Icons', () => Icons);
 AppRegistry.registerComponent('ChangingSvg', () => ChangingSvg);

@@ -61,6 +61,10 @@ impl From<Properties> for ViewBox {
 }
 
 impl ViewBox {
+    pub fn has_area(&self) -> bool {
+        self.area.is_some()
+    }
+
     /// Turns its coordinates into those of a space of this size, and says how large that is in
     /// them. None if nothing can be seen.
     pub fn place(&self, space: Size) -> Option<(Affine, Size)> {
