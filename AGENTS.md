@@ -4,7 +4,7 @@ A way to build desktop apps with React Native, without Electron's overhead. One
 codebase runs on Linux, Windows and macOS. It is for anyone starting a desktop
 app, whether or not they have used React Native before.
 
-It's an early prototype: no CLI, docs site or router yet. It succeeds
+It's an early prototype: no docs site or router yet. It succeeds
 react-native-gtk, and is cross-platform.
 
 ## Architecture
@@ -32,8 +32,6 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
   readers.
 - It stays light: fast startup, low memory and no work while idle, all measured.
 - Every feature is tested the way a user meets it, in a real window.
-- A Telegram client, built on TDLib, is the flagship app and proves the framework
-  on something real. Nothing specific to Telegram goes into the framework.
 
 ## Building
 
