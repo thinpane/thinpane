@@ -62,10 +62,7 @@ impl Surroundings {
     /// Those that a window should have.
     #[cfg(target_os = "linux")]
     pub fn of(window: &Window, is_focused: bool) -> Self {
-        // X11 has no way to say how large they are.
-        let Some(tiled) = window.tiled_edges() else {
-            return Self::default();
-        };
+        let tiled = window.tiled_edges().expect("it's a Wayland window");
         let margin = |is_tiled| if is_tiled { 0 } else { MARGIN };
         Self {
             left: margin(tiled.left),

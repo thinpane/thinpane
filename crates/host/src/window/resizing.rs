@@ -1,13 +1,11 @@
 //! Resizes windows from their edges, where the system only does with its own title bar.
 
 use kurbo::{Point, Size};
-#[cfg(target_os = "linux")]
-use winit::platform::wayland::WindowExtWayland;
 use winit::{event::MouseButton, window::ResizeDirection};
 
 use super::OpenWindow;
 
-/// How deep the edges are inside the window. On Wayland, they are in the shadow around it, if
+/// How deep the edges are inside the window. On Linux, they are in the shadow around it, if
 /// it has one there.
 const EDGE: f64 = 5.0;
 
@@ -25,21 +23,11 @@ impl OpenWindow {
             && !cfg!(target_os = "macos")
             && !self.state.is_maximized
             && !self.state.is_full_screen;
-        let depth = if self.is_on_wayland() { 0.0 } else { EDGE };
+        let depth = if cfg!(target_os = "linux") { 0.0 } else { EDGE };
         let size = self.size();
         let position = self.pointer.position().filter(|_| is_resizable);
         self.pointer
             .set_edge(position.and_then(|position| edge_at(position, size, depth)));
-    }
-
-    #[cfg(target_os = "linux")]
-    fn is_on_wayland(&self) -> bool {
-        self.window.tiled_edges().is_some()
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn is_on_wayland(&self) -> bool {
-        false
     }
 
     /// Returns whether the mouse button is for an edge.

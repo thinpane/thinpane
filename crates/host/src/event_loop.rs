@@ -19,8 +19,6 @@ use runtime::{
 };
 use text::FontFile;
 use url::Url;
-#[cfg(target_os = "linux")]
-use winit::platform::wayland::ActiveEventLoopExtWayland;
 use winit::{
     application::ApplicationHandler,
     error::EventLoopError,
@@ -708,10 +706,8 @@ impl ApplicationHandler<Wake> for Host<'_> {
             }
             WindowEvent::RedrawRequested => {
                 // Its size may be the same as before, and then this is all that Wayland
-                // causes. It doesn't say when the window moves either. It's not for X11,
-                // where the server has to be asked.
-                #[cfg(target_os = "linux")]
-                if event_loop.is_wayland() {
+                // causes. It doesn't say when the window moves either.
+                if cfg!(target_os = "linux") {
                     window.report_state();
                     window.report_metrics(self.font_scale);
                 }

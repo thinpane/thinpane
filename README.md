@@ -52,7 +52,7 @@ AppRegistry.registerComponent('Counter', () => Counter);
 
 | Platform | State |
 | --- | --- |
-| **Linux** | Where it's built and tested, mostly on Wayland |
+| **Linux** | Where it's built and tested, on Wayland only |
 | **Windows 11** | Works, but is only tried by hand now and then |
 | **macOS** | Has never been tried |
 

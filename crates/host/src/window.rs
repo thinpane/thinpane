@@ -208,7 +208,7 @@ pub fn create(
     } else {
         attributes
     };
-    // How the desktop finds the app's name and icon. It's the same for X11.
+    // How the desktop finds the app's name and icon.
     #[cfg(target_os = "linux")]
     let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id);
     let window = event_loop
