@@ -1,0 +1,135 @@
+---
+import '@fontsource-variable/geist';
+import Name from '../components/Name.astro';
+import Pane from '../components/Pane.astro';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0E0F12" />
+    <title>Thinpane</title>
+    <meta name="description" content="React Native for desktop apps, without a browser inside." />
+    <link rel="icon" href="/favicon.png" />
+  </head>
+  <body>
+    <header>
+      <Name />
+      <nav>
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/thinpane/thinpane">GitHub</a>
+      </nav>
+    </header>
+    <main>
+      <Pane />
+      <div>
+        <h1>React Native for desktop apps</h1>
+        <p>Without a browser inside.</p>
+        <a class="start" href="/docs/">Get started</a>
+      </div>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(*) {
+    box-sizing: border-box;
+  }
+  :global(:root) {
+    color-scheme: dark;
+  }
+  body {
+    margin: 0;
+    background: #0e0f12;
+    color: #f4f5f6;
+    font: 17px/1.55 'Geist Variable', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+  header,
+  main {
+    max-width: 1440px;
+    margin: auto;
+    padding-inline: clamp(18px, 4.5vw, 64px);
+  }
+  header {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 22px;
+  }
+  header :global(.name) {
+    width: clamp(108px, 18vw, 132px);
+  }
+  nav {
+    display: flex;
+    gap: 28px;
+    font-size: 15px;
+  }
+  nav a {
+    padding-block: 8px;
+    color: #a9adb5;
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: #fff;
+  }
+  main {
+    display: grid;
+    align-items: center;
+    padding-bottom: 56px;
+  }
+  main > :global(*) {
+    min-width: 0;
+  }
+  main > :global(.pane) {
+    width: 100%;
+    max-width: 560px;
+    margin: -24px auto -8px;
+  }
+  h1 {
+    margin: 0 0 22px;
+    font-size: clamp(42px, 6vw, 88px);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  p {
+    margin: 0 0 34px;
+    color: #a9adb5;
+    font-size: clamp(19px, 1.7vw, 24px);
+  }
+  .start {
+    display: inline-block;
+    padding: 12px 20px;
+    border-radius: 11px;
+    background: #f4f5f6;
+    color: #0e0f12;
+    font-size: 16px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .start:hover {
+    background: #fff;
+  }
+  :global(:focus-visible) {
+    outline: 2px solid #f283b4;
+    outline-offset: 3px;
+  }
+  @media (min-width: 900px) {
+    main {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      min-height: calc(100svh - 90px);
+    }
+    main > :global(.pane) {
+      order: 1;
+      max-width: min(760px, 100svh - 110px);
+      margin: -40px auto 0;
+    }
+  }
+</style>

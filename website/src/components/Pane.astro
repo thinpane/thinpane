@@ -1,0 +1,45 @@
+---
+// The pane of glass on the main page, or a picture of it where WebGL or JavaScript don't work.
+import {Image} from 'astro:assets';
+import picture from './pane.webp';
+---
+
+<div class="pane" role="img" aria-label="A pane of glass with coral and violet light inside">
+  <canvas></canvas>
+  <Image src={picture} alt="" widths={[600, 1200]} sizes="(min-width: 900px) 50vw, 100vw" loading="lazy" />
+  <noscript><style>.pane canvas { display: none } .pane img { display: block !important }</style></noscript>
+</div>
+
+<style>
+  canvas,
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+  canvas {
+    cursor: grab;
+    touch-action: pan-y;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  img,
+  .picture canvas {
+    display: none;
+  }
+  .picture img {
+    display: block;
+  }
+</style>
+
+<script>
+  import {showPane} from './pane';
+
+  for (const pane of document.querySelectorAll('.pane')) {
+    if (!showPane(pane.querySelector('canvas')!)) {
+      pane.classList.add('picture');
+    }
+  }
+</script>

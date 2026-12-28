@@ -1,0 +1,22 @@
+:root {
+  --sl-font: 'Geist Variable';
+  --sl-color-black: #0e0f12;
+  --sl-color-gray-6: #16181c;
+  --sl-color-gray-5: #2a2d33;
+  --sl-color-accent-low: #3b1c33;
+  --sl-color-accent: #d9569a;
+  --sl-color-accent-high: #f8b0d2;
+}
+
+:root[data-theme='light'] {
+  --sl-color-black: #fff;
+  --sl-color-gray-6: #eeeff2;
+  --sl-color-gray-5: #c2c4ca;
+  --sl-color-accent-low: #fbdcea;
+  --sl-color-accent: #b52f78;
+  --sl-color-accent-high: #6d1746;
+}
+
+.site-title img {
+  height: 1.75rem;
+}

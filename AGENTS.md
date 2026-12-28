@@ -4,7 +4,7 @@ A way to build desktop apps with React Native, without Electron's overhead. One
 codebase runs on Linux, Windows and macOS. It is for anyone starting a desktop
 app, whether or not they have used React Native before.
 
-It's an early prototype: no docs site or router yet. It succeeds
+It's an early prototype: no router yet, and the website isn't published. It succeeds
 react-native-gtk, and is cross-platform.
 
 ## Architecture
@@ -52,6 +52,15 @@ package, the template or the build changes:
 
 ```sh
 cargo test -- --ignored
+```
+
+The website, with the docs, is in `website`, and has its own packages:
+
+```sh
+cd website
+pnpm install
+pnpm start      # shows edits as you make them
+pnpm run build  # checks it and builds it
 ```
 
 Changes to React Native are patches, which `patches/README.md` lists and explains.

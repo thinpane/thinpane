@@ -1,0 +1,23 @@
+import starlight from '@astrojs/starlight';
+import {defineConfig} from 'astro/config';
+
+export default defineConfig({
+  // The logos are outside of this folder.
+  vite: {server: {fs: {allow: ['..']}}},
+  integrations: [
+    starlight({
+      title: 'Thinpane',
+      description: 'React Native for desktop apps, without a browser inside.',
+      logo: {
+        light: '../assets/logo/name-light.svg',
+        dark: '../assets/logo/name-dark.svg',
+        replacesTitle: true,
+      },
+      favicon: '/favicon.png',
+      social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/thinpane/thinpane'}],
+      editLink: {baseUrl: 'https://github.com/thinpane/thinpane/edit/main/website/'},
+      customCss: ['@fontsource-variable/geist', './src/docs.css'],
+      sidebar: [{label: 'Get started', slug: 'docs'}],
+    }),
+  ],
+});

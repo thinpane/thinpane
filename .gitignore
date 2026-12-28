@@ -3,3 +3,5 @@ node_modules
 /js/patched
 /js/types
 /crates/window-tests/app/edited
+/website/dist
+/website/.astro

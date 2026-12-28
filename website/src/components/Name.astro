@@ -1,0 +1,35 @@
+---
+// The name of the project, with the colours of "pane" moving.
+import name from '../../../assets/logo/name-dark.svg?raw';
+---
+
+<a href="/" class="name" set:html={name} />
+
+<style is:global>
+  .name svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+</style>
+
+<script>
+  const gradient = document.querySelector('.name linearGradient');
+  if (gradient && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // Going there and back takes twice its width.
+    const width = Number(gradient.getAttribute('x2')) - Number(gradient.getAttribute('x1'));
+    gradient.setAttribute('spreadMethod', 'reflect');
+    const move = document.createElementNS('http://www.w3.org/2000/svg', 'animateTransform');
+    for (const [key, value] of Object.entries({
+      attributeName: 'gradientTransform',
+      type: 'translate',
+      from: '0',
+      to: String(width * 2),
+      dur: '12s',
+      repeatCount: 'indefinite',
+    })) {
+      move.setAttribute(key, value);
+    }
+    gradient.append(move);
+  }
+</script>
