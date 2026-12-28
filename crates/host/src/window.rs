@@ -1,6 +1,7 @@
 //! A window of the app: what's in it, and what the user does with it.
 
 mod closing;
+mod default_title_bar;
 mod editing;
 mod fingers;
 mod keyboard;
@@ -23,7 +24,7 @@ use accesskit::ActionRequest;
 use anyrender::{CompositeAlphaMode, PaintScene, RendererConfig, WindowRenderer, recording::Scene};
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size, Vec2};
-use peniko::Color;
+use peniko::{Color, Fill};
 use runtime::{
     ColorScheme, LayoutDirection, Modifiers, Preferences, ROOT_TAG, Runtime, WindowMetrics,
     WindowRequest, WindowShape, WindowState,
@@ -39,6 +40,7 @@ use winit::{
 };
 
 use closing::{Answer, Closing};
+use default_title_bar::DefaultTitleBar;
 use pull::Pull;
 use surroundings::Surroundings;
 use title_bar::TitleBarPress;
@@ -92,7 +94,9 @@ pub struct OpenWindow {
     /// Whether the app draws the title bar.
     has_custom_title_bar: bool,
     title_bar_press: TitleBarPress,
-    /// The shadow around it, if that's up to us.
+    /// Ours, which is only there if the window needs it.
+    title_bar: DefaultTitleBar,
+    /// What's around the app, if that's up to us.
     surroundings: Surroundings,
     closing: Closing,
     /// What the app knows of it.
@@ -138,14 +142,10 @@ pub struct AppParts {
 
 impl WindowParts {
     /// A window that was just made.
-    pub fn new(
-        window: Arc<Window>,
-        accessibility: Accessibility,
-        has_custom_title_bar: bool,
-    ) -> Self {
+    pub fn new(window: Arc<Window>, accessibility: Accessibility) -> Self {
         let size = window.inner_size();
         let mut config = RendererConfig::default();
-        if draws_shadow(has_custom_title_bar) {
+        if MAY_DRAW_FRAME {
             config.base_color = Some(Color::TRANSPARENT);
             config.composite_alpha_mode = Some(CompositeAlphaMode::Transparent);
         }
@@ -204,16 +204,23 @@ pub fn create(
         // Assistive tools have to know of it before it's shown.
         .with_visible(false);
     let attributes = if has_custom_title_bar {
-        title_bar::hide(attributes).with_transparent(draws_shadow(true))
+        title_bar::hide(attributes)
     } else {
         attributes
     };
     // How the desktop finds the app's name and icon.
     #[cfg(target_os = "linux")]
-    let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id);
+    let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id)
+        .with_client_side_decorations(false);
     let window = event_loop
         .create_window(attributes)
         .expect("failed to create a window");
+    // The renderer has to start with the size that the window keeps.
+    let surroundings = surroundings(&window, has_custom_title_bar, false);
+    if surroundings.title_bar() > 0.0 {
+        default_title_bar::make_room(&window, opening.shape);
+    }
+    surroundings.apply(&window);
     let accessibility = Accessibility::new(event_loop, &window, opening.root, proxy);
     window.set_visible(true);
     (Arc::new(window), accessibility)
@@ -233,8 +240,10 @@ impl OpenWindow {
         let has_custom_title_bar = opening.shape.has_custom_title_bar;
         // The last app may not have started.
         title_bar::show(&parts.window, !has_custom_title_bar);
+        let surroundings = surroundings(&parts.window, has_custom_title_bar, parts.is_focused);
+        surroundings.apply(&parts.window);
         parts.window.request_redraw();
-        let mut window = Self {
+        let window = Self {
             runtime: app.runtime,
             problem: None,
             paused: None,
@@ -252,7 +261,8 @@ impl OpenWindow {
             title: opening.title.to_owned(),
             has_custom_title_bar,
             title_bar_press: TitleBarPress::default(),
-            surroundings: Surroundings::default(),
+            title_bar: DefaultTitleBar::default(),
+            surroundings,
             // The app opened the others, so only it can close them.
             closing: Closing::new(opening.root != ROOT_TAG),
             state: WindowState::default(),
@@ -268,7 +278,7 @@ impl OpenWindow {
             color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),
             window: parts.window,
         };
-        window.update_surroundings();
+        surroundings.let_through(&window.window, window.size());
         window
     }
 
@@ -276,8 +286,6 @@ impl OpenWindow {
     pub fn into_parts(self, title: &str, preferences: &Preferences) -> WindowParts {
         let mut input_method = self.input_method;
         input_method.set_field(&self.window, None, None);
-        // The next app measures the window without them.
-        Surroundings::default().apply(&self.window);
         self.window.set_title(title);
         self.window
             .set_theme(appearance::theme(preferences.color_scheme, None));
@@ -471,7 +479,9 @@ impl OpenWindow {
     pub fn resumes(&self, event: &WindowEvent) -> bool {
         self.paused.is_some()
             && match event {
-                WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
+                WindowEvent::MouseInput { state, .. } => {
+                    *state == ElementState::Pressed && !self.is_on_title_bar()
+                }
                 WindowEvent::Touch(touch) => touch.phase == TouchPhase::Started,
                 _ => false,
             }
@@ -507,7 +517,7 @@ impl OpenWindow {
                 });
             }
             // The app can't hear of it now.
-            WindowEvent::MouseInput { .. } if self.paused.is_some() => {}
+            WindowEvent::MouseInput { .. } if self.paused.is_some() && !self.is_on_title_bar() => {}
             WindowEvent::MouseInput { state, button, .. } => match state {
                 ElementState::Pressed => self.press_mouse(button),
                 ElementState::Released => self.release_mouse(button),
@@ -547,6 +557,7 @@ impl OpenWindow {
         self.tree.release_scrollbar();
         self.pointer.cancel(&self.tree, &self.runtime);
         self.cancel_fingers();
+        self.title_bar.cancel();
         self.shortcut_keys.clear();
     }
 
@@ -556,7 +567,7 @@ impl OpenWindow {
         self.report_state();
         self.report_metrics(font_scale);
         self.surroundings.let_through(&self.window, self.size());
-        self.find_edge();
+        self.find_frame();
         self.window.request_redraw();
     }
 
@@ -588,16 +599,8 @@ impl OpenWindow {
 
     /// Has to be called when what they depend on may have changed.
     fn update_surroundings(&mut self) {
-        let is_floating = self.has_custom_title_bar
-            // Then there's the system's title bar.
-            && self.problem.is_none()
-            && !self.window.is_maximized()
-            && self.window.fullscreen().is_none();
-        let surroundings = if is_floating {
-            Surroundings::of(&self.window, self.is_focused)
-        } else {
-            Surroundings::default()
-        };
+        let has_custom_title_bar = self.has_custom_title_bar && self.problem.is_none();
+        let surroundings = surroundings(&self.window, has_custom_title_bar, self.is_focused);
         if surroundings != self.surroundings {
             self.surroundings = surroundings;
             surroundings.apply(&self.window);
@@ -607,14 +610,22 @@ impl OpenWindow {
         }
     }
 
-    /// In logical pixels, and without the shadow around it.
-    fn size(&self) -> Size {
-        let scale = self.window.scale_factor();
-        self.surroundings
-            .window_size(self.window.inner_size(), scale)
+    /// Whether the system draws the title bar, and what else is around the app.
+    fn has_system_frame(&self) -> bool {
+        if MAY_DRAW_FRAME {
+            self.window.is_decorated()
+        } else {
+            !self.has_custom_title_bar || self.problem.is_some()
+        }
     }
 
-    /// Where something is in the window, from where it is in its surface.
+    /// The app's, in logical pixels.
+    fn size(&self) -> Size {
+        let scale = self.window.scale_factor();
+        self.surroundings.app_size(self.window.inner_size(), scale)
+    }
+
+    /// Where something is in the app, from where it is in its surface.
     fn position(&self, physical: PhysicalPosition<f64>) -> Point {
         let scale = self.window.scale_factor();
         let position = Vec2::new(physical.x, physical.y);
@@ -681,26 +692,31 @@ impl OpenWindow {
         self.update_accessibility();
         self.renderer.set_size(physical.width, physical.height);
         let size = self.size();
-        let surroundings = draws_shadow(self.has_custom_title_bar).then_some(self.surroundings);
+        self.update_default_title_bar();
+        let surroundings = MAY_DRAW_FRAME.then_some(self.surroundings);
+        let title_bar = &self.title_bar;
         if let Some(problem) = &self.problem {
             self.window.pre_present_notify();
             let text = self.runtime.text();
             let font_scale = self.metrics.font_scale;
-            self.renderer
-                .render(|scene| problem::draw(problem, text, scene, size, scale, font_scale));
+            self.renderer.render(|scene| {
+                draw_window(surroundings, title_bar, scene, size, scale, |scene, at| {
+                    problem::draw(problem, text, scene, size, at, scale, font_scale);
+                });
+            });
             return;
         }
+        let (tree, menu, paused) = (&self.tree, self.menu.as_ref(), self.paused.as_ref());
         // While the window is hidden, one that waits to be shown stops the next.
         if is_compared && !is_moving && !self.is_occluded {
             let mut scene = Scene::default();
             draw_window(
-                &self.tree,
-                self.menu.as_ref(),
-                self.paused.as_ref(),
                 surroundings,
+                title_bar,
                 &mut scene,
                 size,
                 scale,
+                |scene, at| draw_app(tree, menu, paused, scene, size, at),
             );
             if self.frames.is_shown(scene) {
                 self.frames.leave_out(Instant::now(), self.frame_interval());
@@ -713,9 +729,11 @@ impl OpenWindow {
             self.frames.forget();
         }
         self.window.pre_present_notify();
-        let (tree, menu, paused) = (&self.tree, self.menu.as_ref(), self.paused.as_ref());
-        self.renderer
-            .render(|scene| draw_window(tree, menu, paused, surroundings, scene, size, scale));
+        self.renderer.render(|scene| {
+            draw_window(surroundings, title_bar, scene, size, scale, |scene, at| {
+                draw_app(tree, menu, paused, scene, size, at);
+            });
+        });
         if is_moving || self.tree.wants_images() {
             self.window.request_redraw();
         }
@@ -765,32 +783,39 @@ impl OpenWindow {
     }
 }
 
-/// Whether the shadow is up to us when the app draws the title bar.
-fn draws_shadow(has_custom_title_bar: bool) -> bool {
-    has_custom_title_bar && cfg!(target_os = "linux")
-}
+/// Whether what's around the app can be up to us. The app's window may still have a frame of the
+/// system.
+const MAY_DRAW_FRAME: bool = cfg!(target_os = "linux");
 
-fn draw_window(
-    tree: &ViewTree,
-    menu: Option<&Menu>,
-    paused: Option<&Paused>,
+/// Draws what's around the app, and the app with `draw`. `size` is the app's.
+fn draw_window<S: PaintScene>(
     surroundings: Option<Surroundings>,
-    scene: &mut impl PaintScene,
+    title_bar: &DefaultTitleBar,
+    scene: &mut S,
     size: Size,
     scale: f64,
+    draw: impl FnOnce(&mut S, Affine),
 ) {
     let Some(surroundings) = surroundings else {
-        draw_content(tree, menu, paused, scene, size, Affine::scale(scale));
+        draw(scene, Affine::scale(scale));
         return;
     };
     let origin = surroundings.physical_origin(scale);
     let transform = Affine::translate(origin) * Affine::scale(scale);
     surroundings.draw(scene, size, transform, |scene| {
-        draw_content(tree, menu, paused, scene, size, transform);
+        if surroundings.title_bar() == 0.0 {
+            draw(scene, transform);
+            return;
+        }
+        // The app can't draw over it.
+        scene.push_clip_layer(Fill::NonZero, transform, &size.to_rect());
+        draw(scene, transform);
+        scene.pop_layer();
+        title_bar.draw(scene, transform);
     });
 }
 
-fn draw_content(
+fn draw_app(
     tree: &ViewTree,
     menu: Option<&Menu>,
     paused: Option<&Paused>,
@@ -807,12 +832,30 @@ fn draw_content(
     }
 }
 
-/// The size of a window that nothing has been put in yet, in logical pixels.
-pub fn size(window: &Window) -> Size {
-    Surroundings::default().window_size(window.inner_size(), window.scale_factor())
+/// What should be around the app, as far as that's up to us.
+fn surroundings(window: &Window, has_custom_title_bar: bool, is_focused: bool) -> Surroundings {
+    if !MAY_DRAW_FRAME || window.is_decorated() || window.fullscreen().is_some() {
+        return Surroundings::default();
+    }
+    let surroundings = if window.is_maximized() {
+        Surroundings::default()
+    } else {
+        Surroundings::of(window, is_focused)
+    };
+    if has_custom_title_bar {
+        surroundings
+    } else {
+        surroundings.with_title_bar()
+    }
 }
 
-/// `size` is the window's, in logical pixels.
+/// How large an app is that hasn't been put in its window yet, in logical pixels.
+pub fn size(window: &Window, has_custom_title_bar: bool) -> Size {
+    let surroundings = surroundings(window, has_custom_title_bar, false);
+    surroundings.app_size(window.inner_size(), window.scale_factor())
+}
+
+/// `size` is the app's, in logical pixels.
 pub fn metrics(
     window: &Window,
     size: Size,

@@ -24,6 +24,7 @@ impl OpenWindow {
         self.move_mouse(position);
         self.drag_text();
         self.drag_window();
+        self.drag_default_title_bar();
     }
 
     pub(super) fn mouse_left(&mut self) {
@@ -33,6 +34,9 @@ impl OpenWindow {
             self.window.request_redraw();
         }
         self.cancel_pull();
+        if self.title_bar.leave() {
+            self.window.request_redraw();
+        }
         self.pointer.leave(&self.tree, &self.runtime);
         self.touch_scrollbars();
     }
@@ -45,6 +49,7 @@ impl OpenWindow {
         self.report_scrolling();
         if self.press_on_menu(button)
             || self.press_on_edge(button)
+            || self.press_default_title_bar(button)
             || self.press_on_scrollbar(button)
         {
             return;
@@ -68,6 +73,9 @@ impl OpenWindow {
     pub(super) fn release_mouse(&mut self, button: MouseButton) {
         // JavaScript looks up where the pressed view is.
         self.report_scrolling();
+        if button == MouseButton::Left && self.release_default_title_bar() {
+            return;
+        }
         if button == MouseButton::Left
             && let Some(position) = self.tree.release_scrollbar()
         {
@@ -89,7 +97,7 @@ impl OpenWindow {
 
     pub(super) fn move_mouse(&mut self, position: Point) {
         self.pointer.place(position);
-        self.find_edge();
+        self.find_frame();
         self.pointer.report_position(&self.tree, &self.runtime);
         self.pointer.update_cursor(&self.window);
         self.touch_scrollbars();

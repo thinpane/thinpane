@@ -18,7 +18,7 @@ zune-jpeg.opt-level = 3
 
 # See patches/README.md.
 [patch.crates-io]
-winit = { git = "https://github.com/thinpane/winit", rev = "3ae5042957bfb6ac4c19de0b8fa369b45078a6ea" }
+winit = { git = "https://github.com/thinpane/winit", rev = "d0a692c0d94dc0cac6416231b0971ed6f89cc808" }
 anyrender = { git = "https://github.com/thinpane/anyrender", rev = "39f1426d177d4643a1890d58afc4c44fbccda268" }
 anyrender_skia = { git = "https://github.com/thinpane/anyrender", rev = "39f1426d177d4643a1890d58afc4c44fbccda268" }
 

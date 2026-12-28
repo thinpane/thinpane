@@ -93,6 +93,26 @@ impl TextContext {
 
     /// Lays out text that isn't the app's.
     pub fn layout_text(&self, text: &str, style: Style, max_width: f32, scale: f32) -> TextLayout {
+        self.layout_paragraph(text, style, Paragraph::default(), max_width, scale)
+    }
+
+    /// The same in a single line, which ends with an ellipsis if it's too long.
+    pub fn layout_title(&self, text: &str, style: Style, max_width: f32, scale: f32) -> TextLayout {
+        let paragraph = Paragraph {
+            max_lines: NonZeroUsize::new(1),
+            ..Paragraph::default()
+        };
+        self.layout_paragraph(text, style, paragraph, max_width, scale)
+    }
+
+    fn layout_paragraph(
+        &self,
+        text: &str,
+        style: Style,
+        paragraph: Paragraph,
+        max_width: f32,
+        scale: f32,
+    ) -> TextLayout {
         let bounds = Bounds {
             min_width: 0.0,
             max_width,
@@ -101,10 +121,7 @@ impl TextContext {
             scale,
         };
         let runs = [Run::text(text, style)];
-        self.0
-            .lock()
-            .unwrap()
-            .layout(&runs, Paragraph::default(), bounds)
+        self.0.lock().unwrap().layout(&runs, paragraph, bounds)
     }
 
     /// Lays out text in a single line, for components that draw it themselves.

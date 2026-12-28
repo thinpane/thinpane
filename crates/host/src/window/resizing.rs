@@ -1,9 +1,10 @@
 //! Resizes windows from their edges, where the system only does with its own title bar.
 
-use kurbo::{Point, Size};
+use kurbo::{Point, Size, Vec2};
 use winit::{event::MouseButton, window::ResizeDirection};
 
 use super::OpenWindow;
+use crate::input::Frame;
 
 /// How deep the edges are inside the window. On Linux, they are in the shadow around it, if
 /// it has one there.
@@ -13,26 +14,34 @@ const EDGE: f64 = 5.0;
 const CORNER: f64 = 12.0;
 
 impl OpenWindow {
-    /// Notices whether the mouse is on an edge. Has to be called when it moved, or when the
-    /// window has changed.
-    pub(super) fn find_edge(&mut self) {
-        let is_resizable = self.has_custom_title_bar
-            // Then there's the system's title bar.
-            && self.problem.is_none()
+    /// Notices whether the mouse is on an edge or our title bar. Has to be called when it
+    /// moved, or when the window has changed.
+    pub(super) fn find_frame(&mut self) {
+        let is_resizable = !self.has_system_frame()
             // There, windows always have edges of the system.
             && !cfg!(target_os = "macos")
             && !self.state.is_maximized
             && !self.state.is_full_screen;
         let depth = if cfg!(target_os = "linux") { 0.0 } else { EDGE };
-        let size = self.size();
-        let position = self.pointer.position().filter(|_| is_resizable);
-        self.pointer
-            .set_edge(position.and_then(|position| edge_at(position, size, depth)));
+        // Our title bar is a part of the window too.
+        let bar = Vec2::new(0.0, self.surroundings.title_bar());
+        let size = self.size() + bar.to_size();
+        let position = self.pointer.position();
+        let edge = position
+            .filter(|_| is_resizable)
+            .and_then(|position| edge_at(position + bar, size, depth));
+        let is_on_bar = self.title_bar.is_pressed()
+            || position.is_some_and(|position| position.y < 0.0 && bar.y > 0.0);
+        self.pointer.set_frame(match edge {
+            Some(edge) if !self.title_bar.is_pressed() => Some(Frame::Edge(edge)),
+            _ => is_on_bar.then_some(Frame::TitleBar),
+        });
+        self.hover_default_title_bar();
     }
 
     /// Returns whether the mouse button is for an edge.
     pub(super) fn press_on_edge(&mut self, button: MouseButton) -> bool {
-        let Some(edge) = self.pointer.edge() else {
+        let Some(Frame::Edge(edge)) = self.pointer.frame() else {
             return false;
         };
         if button == MouseButton::Left

@@ -9,9 +9,16 @@ use winit::{
 
 use crate::tree::{Target, ViewTree};
 
+/// A part of the window that isn't the app's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    Edge(ResizeDirection),
+    TitleBar,
+}
+
 /// How long and how far apart presses can be to count as one double click.
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
-const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
+pub const DOUBLE_CLICK_DISTANCE: f64 = 5.0;
 
 /// Presses in a row in the same place.
 #[derive(Default)]
@@ -35,7 +42,7 @@ impl Clicks {
 }
 
 /// How far the mouse has to move to select text instead of pressing it.
-const DRAG_DISTANCE: f64 = 4.0;
+pub const DRAG_DISTANCE: f64 = 4.0;
 
 /// The mouse, which React Native hears of in two ways: as pointer events, and as
 /// touches while the main button is held, which is how it knows about presses.
@@ -56,8 +63,8 @@ pub struct Pointer {
     selects_text: bool,
     /// What's under it.
     target: Option<Target>,
-    /// The edge of the window that it would resize. Then nothing is under it.
-    edge: Option<ResizeDirection>,
+    /// The part of the window's frame that it's on. Then nothing is under it.
+    frame: Option<Frame>,
     /// What it looks like.
     shown_cursor: Option<Cursor>,
 }
@@ -80,8 +87,9 @@ impl Pointer {
 
     /// Makes it look like the view under it wants.
     pub fn update_cursor(&mut self, window: &Window) {
-        let cursor = match self.edge {
-            Some(edge) => resize_cursor(edge),
+        let cursor = match self.frame {
+            Some(Frame::Edge(edge)) => resize_cursor(edge),
+            Some(Frame::TitleBar) => Cursor::Default,
             None => self.target.map_or(Cursor::Default, |target| target.cursor),
         };
         if self.shown_cursor.replace(cursor) != Some(cursor) {
@@ -95,7 +103,7 @@ impl Pointer {
     /// Makes it look as usual, whatever is under it.
     pub fn reset_cursor(&mut self, window: &Window) {
         self.target = None;
-        self.edge = None;
+        self.frame = None;
         self.update_cursor(window);
     }
 
@@ -140,13 +148,13 @@ impl Pointer {
         self.modifiers = modifiers;
     }
 
-    pub fn edge(&self) -> Option<ResizeDirection> {
-        self.edge
+    pub fn frame(&self) -> Option<Frame> {
+        self.frame
     }
 
     /// There's none while a button is held, as what it's held on follows the mouse anywhere.
-    pub fn set_edge(&mut self, edge: Option<ResizeDirection>) {
-        self.edge = edge.filter(|_| self.buttons == 0);
+    pub fn set_frame(&mut self, frame: Option<Frame>) {
+        self.frame = frame.filter(|_| self.buttons == 0);
     }
 
     /// Has to be followed by [`Pointer::report_position`].
@@ -233,7 +241,7 @@ impl Pointer {
     fn find_target(&mut self, tree: &ViewTree) -> Option<Target> {
         self.target = self
             .position()
-            .filter(|_| self.edge.is_none())
+            .filter(|_| self.frame.is_none())
             .and_then(|position| tree.hit_test(position));
         self.target
     }

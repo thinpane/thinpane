@@ -78,6 +78,8 @@ pub struct App<'a> {
 /// Who draws a window's title bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleBar {
+    /// The system does. Where it doesn't, like on GNOME, there's a small one with the title
+    /// and the usual buttons. One of the app's own can look better.
     System,
     /// The app does, with a `WindowDragArea`. On macOS, the system's buttons are still there,
     /// on top of it.

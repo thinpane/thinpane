@@ -31,7 +31,11 @@ export interface WindowProps {
   /** How small the user can make it. */
   minWidth?: number;
   minHeight?: number;
-  /** With `custom`, the system draws none, and a `WindowDragArea` can take its place. */
+  /**
+   * With `custom`, the system draws none, and a `WindowDragArea` can take its place. That can
+   * look better than `system`, which is only small and plain where the system has none, like on
+   * GNOME.
+   */
   titleBar?: 'system' | 'custom';
   /** Called when the user closes it, which only happens once this isn't mounted any more. */
   onRequestClose?: () => void;

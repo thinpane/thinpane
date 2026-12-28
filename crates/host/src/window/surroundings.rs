@@ -1,6 +1,6 @@
-//! The shadow around windows whose title bar the app draws, and their round corners. On
-//! Wayland, both are up to the app, and the window's surface is larger than the window.
-//! Everywhere else, the system draws what there is.
+//! What's around the app in its window: the shadow, the round corners and the title bar. On
+//! Wayland, all of it may be up to us, and then the window's surface is larger than the
+//! window. Everywhere else, the system draws what there is.
 //!
 //! They look like those of libadwaita, GNOME's own.
 
@@ -10,6 +10,8 @@ use anyrender::{
 use kurbo::{Affine, BezPath, Rect, Shape, Size, Stroke, Vec2};
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
 use winit::{dpi::PhysicalSize, window::Window};
+
+use super::default_title_bar;
 #[cfg(target_os = "linux")]
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
@@ -46,20 +48,22 @@ const TILED_BORDER: Shadow = (0.0, 1.0, 0.15);
 /// A line inside the window's edge, which can be seen on dark ones.
 const OUTLINE: Color = Color::from_rgba8(255, 255, 255, 18);
 
-/// How much larger the surface is than the window, in logical pixels. That's
-/// nothing on the sides that are at the edge of the screen or at another window.
+/// How much larger the surface is than the window, in logical pixels, and the window than the
+/// app. There's no shadow on the sides that are at the edge of the screen or at another window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Surroundings {
     left: u32,
     top: u32,
     right: u32,
     bottom: u32,
+    /// How high our title bar is, if there is one.
+    title_bar: u32,
     /// Whether the window has the keyboard.
     is_focused: bool,
 }
 
 impl Surroundings {
-    /// Those that a window should have.
+    /// The shadow that a window should have when it's up to us.
     #[cfg(target_os = "linux")]
     pub fn of(window: &Window, is_focused: bool) -> Self {
         let tiled = window.tiled_edges().expect("it's a Wayland window");
@@ -69,6 +73,7 @@ impl Surroundings {
             top: margin(tiled.top),
             right: margin(tiled.right),
             bottom: margin(tiled.bottom),
+            title_bar: 0,
             is_focused,
         }
     }
@@ -78,13 +83,26 @@ impl Surroundings {
         Self::default()
     }
 
+    /// Adds our title bar.
+    pub fn with_title_bar(self) -> Self {
+        Self {
+            title_bar: default_title_bar::HEIGHT,
+            ..self
+        }
+    }
+
+    /// How high our title bar is.
+    pub fn title_bar(self) -> f64 {
+        self.title_bar.into()
+    }
+
     /// Makes room for them. The window keeps its size.
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
     pub fn apply(self, window: &Window) {
         #[cfg(target_os = "linux")]
         {
             window.set_content_margin(self.left, self.top, self.right, self.bottom);
-            window.set_transparent(!self.is_none());
+            window.set_transparent(self.has_shadow());
         }
     }
 
@@ -99,15 +117,15 @@ impl Surroundings {
             let position = LogicalPosition::new(self.left as i32 - left, self.top as i32 - top);
             let size = LogicalSize::new(
                 size.width.ceil() as i32 + left + grip(self.right),
-                size.height.ceil() as i32 + top + grip(self.bottom),
+                (size.height + self.title_bar()).ceil() as i32 + top + grip(self.bottom),
             );
-            let region = (!self.is_none()).then_some((position, size));
+            let region = self.has_shadow().then_some((position, size));
             window.set_input_region(region);
         }
     }
 
-    fn is_none(self) -> bool {
-        [self.left, self.top, self.right, self.bottom] == [0; 4]
+    fn has_shadow(self) -> bool {
+        [self.left, self.top, self.right, self.bottom] != [0; 4]
     }
 
     /// Whether a side is at the edge of the screen or at another window.
@@ -125,9 +143,9 @@ impl Surroundings {
         }
     }
 
-    /// Where the window is in its surface, in logical pixels.
+    /// Where the app is in the window's surface, in logical pixels.
     pub fn origin(self) -> Vec2 {
-        Vec2::new(self.left.into(), self.top.into())
+        Vec2::new(self.left.into(), (self.top + self.title_bar).into())
     }
 
     /// The same in physical pixels, which are whole ones for sharp edges.
@@ -135,8 +153,8 @@ impl Surroundings {
         (self.origin() * scale).round()
     }
 
-    /// The window's size, in logical pixels.
-    pub fn window_size(self, surface: PhysicalSize<u32>, scale: f64) -> Size {
+    /// How large the app is in the window, in logical pixels.
+    pub fn app_size(self, surface: PhysicalSize<u32>, scale: f64) -> Size {
         let end = (Vec2::new(self.right.into(), self.bottom.into()) * scale).round();
         let taken = self.physical_origin(scale) + end;
         Size::new(
@@ -145,7 +163,8 @@ impl Surroundings {
         )
     }
 
-    /// Draws them, and with `draw` what's in the window. The surface has to be transparent.
+    /// Draws them, except for the title bar, and with `draw` what's in the window. `size` is the
+    /// app's. The surface has to be transparent.
     pub fn draw<S: PaintScene>(
         self,
         scene: &mut S,
@@ -153,9 +172,9 @@ impl Surroundings {
         transform: Affine,
         draw: impl FnOnce(&mut S),
     ) {
-        let area = size.to_rect();
+        let area = Rect::new(0.0, -self.title_bar(), size.width, size.height);
         let smooth = AntiAliasing::Enabled;
-        if self.is_none() {
+        if !self.has_shadow() {
             scene.fill(Fill::NonZero, transform, Color::WHITE, None, &area, smooth);
             draw(scene);
             return;
@@ -178,7 +197,12 @@ impl Surroundings {
         let mut outside: BezPath = area.to_path(0.1);
         outside.extend(shape.path_elements(0.1));
         let (right, bottom) = (area.x1 - CORNER, area.y1 - CORNER);
-        for origin in [(0.0, 0.0), (right, 0.0), (0.0, bottom), (right, bottom)] {
+        for origin in [
+            (area.x0, area.y0),
+            (right, area.y0),
+            (area.x0, bottom),
+            (right, bottom),
+        ] {
             let part = Rect::from_origin_size(origin, Size::new(CORNER, CORNER));
             let push = |scene: &mut S, compose| {
                 let blend = BlendMode::new(Mix::Normal, compose);
@@ -258,21 +282,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn leaves_the_window_its_size() {
+    fn leaves_the_app_its_size() {
         let all = Surroundings {
             left: MARGIN,
             top: MARGIN,
             right: MARGIN,
             bottom: MARGIN,
+            title_bar: 32,
             is_focused: true,
         };
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             let physical = |logical: f64| (logical * scale) as u32;
-            let surface = PhysicalSize::new(physical(248.0), physical(148.0));
-            assert_eq!(all.window_size(surface, scale), Size::new(200.0, 100.0));
+            let surface = PhysicalSize::new(physical(248.0), physical(180.0));
+            assert_eq!(all.app_size(surface, scale), Size::new(200.0, 100.0));
         }
         let none = Surroundings::default();
         let surface = PhysicalSize::new(300, 150);
-        assert_eq!(none.window_size(surface, 1.5), Size::new(200.0, 100.0));
+        assert_eq!(none.app_size(surface, 1.5), Size::new(200.0, 100.0));
     }
 }

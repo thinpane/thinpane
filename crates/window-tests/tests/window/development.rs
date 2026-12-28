@@ -64,6 +64,10 @@ fn open(printed: &Path) -> App {
 }
 
 pub fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32, i32)) -> App {
+    App::launch(command(entry, name, printed), width, height, 1.0)
+}
+
+fn command(entry: &str, name: &str, printed: &Path) -> Command {
     let printed = File::create(printed).unwrap();
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/fonts.conf");
     let mut command = Command::new("node");
@@ -76,7 +80,7 @@ pub fn open_other(entry: &str, name: &str, printed: &Path, (width, height): (i32
         .env("REACT_EDITOR", output("code"))
         .stdout(printed.try_clone().unwrap())
         .stderr(printed);
-    App::launch(command, width, height, 1.0)
+    command
 }
 
 #[test]
@@ -418,6 +422,30 @@ fn shows_the_title_bar_of_the_system_without_an_app() {
     copy.edit("Colors.js", "return ((", "return (");
     app.wait_for(|picture| picture.pixel(250, 50) == BLUE);
     app.wait_for_title_bar(false);
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn has_our_title_bar_without_an_app() {
+    let copy = Copy::new();
+    copy.edit("Colors.js", "return (", "return ((");
+    let open = |printed| {
+        let entry = "crates/window-tests/app/edited/index.js";
+        let command = command(entry, "TitleBarRefresh", &output(printed));
+        let mut app = App::launch_without_title_bars(command, Some((300, 100)), 1.0);
+        app.wait_for(|picture| {
+            picture.pixel(5, 40) == BACKGROUND && picture.pixel(5, 20) != BACKGROUND
+        });
+        app
+    };
+    let mut app = open("default_title_bar.log");
+    app.click(290, 10);
+    assert!(app.wait_until_ended().success());
+
+    let mut app = open("no_default_title_bar.log");
+    copy.edit("Colors.js", "return ((", "return (");
+    // The app has its own.
+    app.wait_for(|picture| picture.pixel(250, 50) == BLUE && picture.pixel(250, 16) == BLUE);
 }
 
 #[test]

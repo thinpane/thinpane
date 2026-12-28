@@ -62,6 +62,8 @@ pub enum Wake {
     NoScript(String),
     /// The app has nothing left to do, and can end.
     Finished,
+    /// The user wants to close this window, with the close button that we draw.
+    CloseRequested(i32),
     /// The app wants something of its windows.
     Windows,
     /// Metro made the script.

@@ -115,17 +115,32 @@ impl App {
     ///
     /// The app only makes progress on screen while the test waits for it.
     pub fn launch(command: Command, width: i32, height: i32, scale: f64) -> Self {
-        Self::launch_with(command, Some((width, height).into()), scale)
+        Self::launch_with(command, Some((width, height).into()), scale, true)
     }
 
     /// Starts an app that chooses the size of its window.
     pub fn launch_in_its_size(command: Command) -> Self {
-        Self::launch_with(command, None, 1.0)
+        Self::launch_with(command, None, 1.0, true)
     }
 
-    fn launch_with(mut command: Command, size: Option<Size<i32, Logical>>, scale: f64) -> Self {
+    /// Starts an app on a desktop that draws no title bars, like GNOME. Without a size, it
+    /// chooses that of its window.
+    pub fn launch_without_title_bars(
+        command: Command,
+        size: Option<(i32, i32)>,
+        scale: f64,
+    ) -> Self {
+        Self::launch_with(command, size.map(Size::from), scale, false)
+    }
+
+    fn launch_with(
+        mut command: Command,
+        size: Option<Size<i32, Logical>>,
+        scale: f64,
+        draws_title_bars: bool,
+    ) -> Self {
         let display = Display::new().expect("failed to create a Wayland display");
-        let compositor = Compositor::new(&display.handle(), size, scale);
+        let compositor = Compositor::new(&display.handle(), size, scale, draws_title_bars);
 
         // The app gets its end of the connection as its standard input, so that
         // no other app can connect. Without the other variables it can't open

@@ -179,14 +179,7 @@ impl Host<'_> {
         let clipboard = Rc::new(Clipboard::new(event_loop.owned_display_handle()));
         // The app starts on its own thread while the renderer does on this one.
         let app = self.start_app(script, clipboard, &window);
-        self.show_app(
-            app,
-            WindowParts::new(
-                window,
-                accessibility,
-                self.app.title_bar == TitleBar::Custom,
-            ),
-        )
+        self.show_app(app, WindowParts::new(window, accessibility))
     }
 
     fn main_window(&self) -> Opening<'_> {
@@ -275,7 +268,8 @@ impl Host<'_> {
         window: &Window,
     ) -> StartedApp {
         let (direction, i18n_manager) = direction::start(self.app.id);
-        let metrics = window::metrics(window, window::size(window), self.font_scale, direction);
+        let size = window::size(window, self.app.title_bar == TitleBar::Custom);
+        let metrics = window::metrics(window, size, self.font_scale, direction);
         let client = Arc::new(Client::default());
         let shortcuts = Arc::default();
         let failure = Arc::default();
@@ -437,7 +431,7 @@ impl Host<'_> {
         );
         let metrics = window::metrics(
             &window,
-            window::size(&window),
+            window::size(&window, shape.has_custom_title_bar),
             self.font_scale,
             app.main.direction(),
         );
@@ -450,7 +444,7 @@ impl Host<'_> {
                 shortcuts: Arc::clone(&app.shortcuts),
                 metrics,
             },
-            WindowParts::new(window, accessibility, shape.has_custom_title_bar),
+            WindowParts::new(window, accessibility),
             &self.preferences,
             self.proxy.clone(),
         ));
@@ -608,6 +602,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
                     }
                 }
             }
+            (Wake::CloseRequested(root), Some(app)) => {
+                let window = app.window(root);
+                // While the app is stuck, only the main window closes without it.
+                if window.is_some_and(OpenWindow::request_close) && root == ROOT_TAG {
+                    self.end(event_loop);
+                }
+            }
             (Wake::Windows, _) => self.handle_window_requests(event_loop),
             (Wake::Finished, _) | (_, None) => {}
             (Wake::Failed, Some(app)) => {
@@ -687,7 +688,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(app) = &mut self.running else {
             return;
         };
@@ -699,10 +700,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         window.tell_assistance(&event);
         match event {
             WindowEvent::CloseRequested => {
-                // While the app is stuck, only the main window closes without it.
-                if window.request_close() && window.root() == ROOT_TAG {
-                    self.end(event_loop);
-                }
+                let _ = self.proxy.send_event(Wake::CloseRequested(window.root()));
             }
             WindowEvent::RedrawRequested => {
                 // Its size may be the same as before, and then this is all that Wayland

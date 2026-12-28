@@ -201,7 +201,12 @@ impl Window {
 }
 
 impl Compositor {
-    pub fn new(display: &DisplayHandle, size: Option<Size<i32, Logical>>, scale: f64) -> Self {
+    pub fn new(
+        display: &DisplayHandle,
+        size: Option<Size<i32, Logical>>,
+        scale: f64,
+        draws_title_bars: bool,
+    ) -> Self {
         let (renderer, device) = open_gpu();
         // The formats that `read` can copy.
         let formats = renderer
@@ -222,8 +227,10 @@ impl Compositor {
         // Apps say which cursor they want, instead of drawing it.
         CursorShapeManagerState::new::<Self>(display);
         display.create_global::<Self, ZwpTextInputManagerV3, _>(1, ());
-        // Apps ask for a title bar, or say that they draw it. Here nobody else does.
-        XdgDecorationState::new::<Self>(display);
+        // Apps ask for a title bar, or say that they draw it. The tests only see that they do.
+        if draws_title_bars {
+            XdgDecorationState::new::<Self>(display);
+        }
         let mut seats = SeatState::new();
         let mut seat = seats.new_wl_seat(display, "test");
         let mouse = seat.add_pointer();

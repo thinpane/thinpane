@@ -113,7 +113,7 @@ fn resizes_from_the_edges() {
 }
 
 /// Checks the window with its shadow, on a color that isn't in either.
-fn assert_surroundings(app: &App, name: &str) {
+pub fn assert_surroundings(app: &App, name: &str) {
     let picture = app.surroundings().unwrap().on([128, 192, 255]);
     assert_picture(name, &picture);
 }

@@ -8,6 +8,7 @@ mod clipboard;
 mod components;
 #[cfg(debug_assertions)]
 mod debugger;
+mod default_title_bar;
 mod development;
 mod direction;
 mod input;
@@ -58,13 +59,18 @@ fn open(name: &str, width: i32, height: i32) -> App {
 
 /// Opens it on a screen with more pixels.
 fn open_scaled(name: &str, width: i32, height: i32, scale: f64) -> App {
+    App::launch(command(name), width, height, scale)
+}
+
+/// The command that opens it.
+fn command(name: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/fonts.conf");
     command
         .arg(&*BUNDLE)
         .arg(name)
         .env("FONTCONFIG_FILE", fonts);
-    App::launch(command, width, height, scale)
+    command
 }
 
 /// Checks that an app looks like its pictures in `tests/screenshots`, on

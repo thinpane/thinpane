@@ -20,10 +20,10 @@ pub fn draw(
     context: &TextContext,
     scene: &mut impl PaintScene,
     size: Size,
+    transform: Affine,
     scale: f64,
     font_scale: f32,
 ) {
-    let transform = Affine::scale(scale);
     let area = size.to_rect();
     let smooth = AntiAliasing::Enabled;
     scene.fill(Fill::NonZero, transform, BACKGROUND, None, &area, smooth);
