@@ -6,7 +6,8 @@ use kurbo::Vec2;
 use runtime::Snapping;
 
 use super::{
-    CALM, QUICK, ViewTree,
+    ViewTree,
+    gliding::{CALM, QUICK},
     scrolling::{Along, CLOSE, clamp},
 };
 
@@ -220,7 +221,7 @@ impl ViewTree {
     /// it would be by now if it didn't snap.
     pub(super) fn turned_from(&self, tag: i32, delta: Vec2, now: Instant) -> Option<(Vec2, Vec2)> {
         let to = self.destination(tag)?;
-        Some(match &self.turn {
+        Some(match &self.scrolling.turn {
             Some(turn)
                 if turn.tag == tag
                     && turn.to == to
@@ -243,7 +244,7 @@ impl ViewTree {
         if self.destination(tag) != Some(to) {
             self.glide_to(tag, to, CALM, now);
         }
-        self.turn = Some(Turn {
+        self.scrolling.turn = Some(Turn {
             tag,
             from,
             wanted,

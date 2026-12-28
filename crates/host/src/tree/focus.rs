@@ -230,7 +230,10 @@ fn nearest(scroll: f64, space: f64, start: f64, end: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::nearest;
+    use runtime::MountOperation;
+
+    use super::super::tests::{data, family, view};
+    use super::*;
 
     #[test]
     fn scrolls_as_little_as_needed() {
@@ -238,5 +241,49 @@ mod tests {
         assert_eq!(nearest(50.0, 100.0, 20.0, 40.0), 20.0);
         assert_eq!(nearest(50.0, 100.0, 140.0, 160.0), 60.0);
         assert_eq!(nearest(50.0, 100.0, 80.0, 300.0), 80.0);
+    }
+
+    #[test]
+    fn loses_focus_with_the_view() {
+        let mut tree = family();
+        data(&mut tree, 6).focusable = true;
+        let focus = |tree: &mut ViewTree| {
+            tree.apply(vec![MountOperation::Focus { tag: 6 }]);
+            assert_eq!(tree.take_focus_change(), Some((None, Some(6))));
+        };
+        let lost = Some((Some(6), None));
+
+        // This one can't be focused.
+        tree.apply(vec![MountOperation::Focus { tag: 4 }]);
+        assert_eq!(tree.take_focus_change(), None);
+
+        focus(&mut tree);
+        tree.apply(vec![MountOperation::Blur { tag: 4 }]);
+        assert_eq!(tree.take_focus_change(), None);
+        tree.apply(vec![MountOperation::Blur { tag: 6 }]);
+        assert_eq!(tree.take_focus_change(), lost);
+
+        // With the view around it.
+        focus(&mut tree);
+        let mut hidden = view(10.0, 0.0, 50.0, 50.0);
+        hidden.hidden = true;
+        tree.apply(vec![MountOperation::Update {
+            tag: 2,
+            view: hidden,
+        }]);
+        assert_eq!(tree.take_focus_change(), lost);
+
+        data(&mut tree, 2).hidden = false;
+        focus(&mut tree);
+        let index = tree.views[&2].children.iter().position(|tag| *tag == 6);
+        tree.apply(vec![
+            MountOperation::Remove {
+                tag: 6,
+                parent: 2,
+                index: index.unwrap(),
+            },
+            MountOperation::Delete { tag: 6 },
+        ]);
+        assert_eq!(tree.take_focus_change(), lost);
     }
 }

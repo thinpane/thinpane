@@ -10,7 +10,7 @@ use winit::{
     platform::modifier_supplement::KeyEventExtModifierSupplement,
 };
 
-use super::{OpenWindow, SCROLL_STEP};
+use super::{OpenWindow, scrolling::SCROLL_STEP};
 use crate::{
     keys::{self, Edit},
     shortcuts::{self, Press},
