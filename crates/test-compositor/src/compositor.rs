@@ -152,6 +152,12 @@ pub struct Window {
     pub is_minimized: bool,
     /// Whether it asked for the user's attention.
     pub wants_attention: bool,
+    /// Whether it asked for a title bar that it doesn't draw itself.
+    pub wants_title_bar: bool,
+    /// How many times it asked to move with the mouse.
+    pub moves: u32,
+    /// Where it asked for the desktop's menu last.
+    pub menu: Option<(i32, i32)>,
     /// What it shows.
     pub picture: Option<Picture>,
     /// How many frames it has shown.
@@ -170,6 +176,9 @@ impl Window {
             usual_size: size,
             is_minimized: false,
             wants_attention: false,
+            wants_title_bar: false,
+            moves: 0,
+            menu: None,
             picture: None,
             frames: 0,
             is_hidden: false,
@@ -207,7 +216,7 @@ impl Compositor {
         // Apps say which cursor they want, instead of drawing it.
         CursorShapeManagerState::new::<Self>(display);
         display.create_global::<Self, ZwpTextInputManagerV3, _>(1, ());
-        // Apps ask who draws the title bar. Here nobody does.
+        // Apps ask for a title bar, or say that they draw it. Here nobody else does.
         XdgDecorationState::new::<Self>(display);
         let mut seats = SeatState::new();
         let mut seat = seats.new_wl_seat(display, "test");
@@ -716,6 +725,24 @@ impl XdgShellHandler for Compositor {
         }
     }
 
+    fn move_request(&mut self, window: ToplevelSurface, _: WlSeat, _: Serial) {
+        if let Some(window) = self.find_toplevel(&window) {
+            window.moves += 1;
+        }
+    }
+
+    fn show_window_menu(
+        &mut self,
+        window: ToplevelSurface,
+        _: WlSeat,
+        _: Serial,
+        position: Point<i32, Logical>,
+    ) {
+        if let Some(window) = self.find_toplevel(&window) {
+            window.menu = Some((position.x, position.y));
+        }
+    }
+
     fn new_popup(&mut self, _: PopupSurface, _: PositionerState) {
         unimplemented!("popups");
     }
@@ -734,8 +761,15 @@ impl XdgDecorationHandler for Compositor {
         window.with_pending_state(|state| state.decoration_mode = Some(Mode::ServerSide));
     }
 
-    // The answer is the same whatever the app asks for.
-    fn request_mode(&mut self, _: ToplevelSurface, _: Mode) {}
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: Mode) {
+        if let Some(window) = self.find_toplevel(&toplevel) {
+            window.wants_title_bar = mode == Mode::ServerSide;
+        }
+        toplevel.with_pending_state(|state| state.decoration_mode = Some(mode));
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_configure();
+        }
+    }
 
     fn unset_mode(&mut self, _: ToplevelSurface) {}
 }

@@ -53,6 +53,7 @@ class Environment final : public std::enable_shared_from_this<Environment> {
   // The main window.
   bool isMaximized_ = false;
   bool isFullScreen_ = false;
+  uint32_t titleBarInset_ = 0;
   bool hasReducedMotion_;
   bool hasHighContrast_;
   ColorScheme systemColorScheme_;

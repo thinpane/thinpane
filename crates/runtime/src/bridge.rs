@@ -956,14 +956,16 @@ pub mod ffi {
         accent_text_color: u32,
     }
 
-    /// How large a window is when it opens, and how small the user can make it, in logical
-    /// pixels.
+    /// How large a window is when it opens, how small the user can make it, in logical
+    /// pixels, and who draws its title bar.
     #[derive(Debug, Clone, Copy, PartialEq)]
     struct WindowShape {
         width: f32,
         height: f32,
         min_width: f32,
         min_height: f32,
+        /// Whether the app does.
+        has_custom_title_bar: bool,
     }
 
     /// How a window is shown, which the app and the user can change.
@@ -971,6 +973,9 @@ pub mod ffi {
     struct WindowState {
         is_maximized: bool,
         is_full_screen: bool,
+        /// How much of the left of the app's own title bar the system's buttons cover, in
+        /// logical pixels.
+        title_bar_inset: u32,
     }
 
     /// A value that JavaScript and an app's own modules or components pass to each other.
@@ -1090,6 +1095,8 @@ pub mod ffi {
         fn window_minimize_requested(self: &Events, window: i32);
         fn window_maximize_requested(self: &Events, window: i32, is_maximized: bool);
         fn window_full_screen_requested(self: &Events, window: i32, is_full_screen: bool);
+        fn window_title_bar_pressed(self: &Events, window: i32);
+        fn window_menu_requested(self: &Events, window: i32);
         fn clipboard_write_requested(self: &Events, text: String);
         fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);

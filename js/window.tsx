@@ -1,5 +1,5 @@
 import {useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react';
-import {DeviceEventEmitter, StyleSheet, View} from 'react-native';
+import {DeviceEventEmitter, StyleSheet, View, type ViewProps} from 'react-native';
 import AppContainer from '#react-native/Libraries/ReactNative/AppContainer';
 import ReactFabric, {
   type Container,
@@ -31,6 +31,8 @@ export interface WindowProps {
   /** How small the user can make it. */
   minWidth?: number;
   minHeight?: number;
+  /** With `custom`, the system draws none, and a `WindowDragArea` can take its place. */
+  titleBar?: 'system' | 'custom';
   /** Called when the user closes it, which only happens once this isn't mounted any more. */
   onRequestClose?: () => void;
   children?: ReactNode;
@@ -41,7 +43,8 @@ export interface WindowProps {
  * use the same state and contexts as what's around this. The app ends with its main window,
  * even if others are open.
  *
- * The sizes are in logical pixels and without the title bar. They're only for when it opens.
+ * The sizes are in logical pixels and without the system's title bar. They and `titleBar` are
+ * only for when it opens.
  */
 export function Window({
   title = null,
@@ -49,6 +52,7 @@ export function Window({
   height = 600,
   minWidth = 0,
   minHeight = 0,
+  titleBar = 'system',
   onRequestClose,
   children,
 }: WindowProps): ReactNode {
@@ -63,7 +67,8 @@ export function Window({
         setOpened({window, container: {containerTag: tag, publicInstance: null}});
       }
     });
-    NativeWindow.open(window.tag, title, width, height, minWidth, minHeight);
+    const isCustom = titleBar === 'custom';
+    NativeWindow.open(window.tag, title, width, height, minWidth, minHeight, isCustom);
     return () => {
       subscription.remove();
       removeWindow(window);
@@ -98,6 +103,33 @@ const responder = {
 };
 
 const styles = StyleSheet.create({root: {flex: 1}});
+
+/**
+ * A view that moves its window when it's dragged with the mouse, like a title bar. A double
+ * click maximizes the window or gives it its usual size again, and a right click opens the
+ * system's menu for it, on Wayland and Windows.
+ *
+ * What reacts to presses in it still does, and doesn't move the window.
+ */
+export function WindowDragArea(props: ViewProps): ReactNode {
+  const {tag} = useOwnWindow();
+  return (
+    <View
+      {...props}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={event => {
+        NativeWindow.pressTitleBar(tag);
+        props.onResponderGrant?.(event);
+      }}
+      onPointerDown={event => {
+        if (event.nativeEvent.button === 2) {
+          NativeWindow.showMenu(tag);
+        }
+        props.onPointerDown?.(event);
+      }}
+    />
+  );
+}
 
 /**
  * How the component's window is shown, which the user can change too, and functions that

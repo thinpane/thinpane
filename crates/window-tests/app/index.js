@@ -16,6 +16,7 @@ import './svg';
 import './system';
 import './text';
 import './text_input';
+import './title_bar';
 import './touch';
 import './view';
 import './windows';

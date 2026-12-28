@@ -32,7 +32,7 @@ use smithay::{
     wayland::selection::SelectionTarget,
 };
 
-use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON};
+use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, Window};
 pub use input_method::Typing;
 pub use measure::Measurement;
 use measure::Usage;
@@ -591,33 +591,68 @@ impl App {
     /// Waits until the app has minimized its window.
     #[track_caller]
     pub fn wait_until_minimized(&mut self) {
-        let deadline = Instant::now() + TIMEOUT;
-        while !self
-            .compositor
-            .find_window()
-            .is_some_and(|window| window.is_minimized)
-        {
-            match self.run(deadline) {
-                Progress::Ran => {}
-                Progress::Exited => panic!("the app ended"),
-                Progress::TimedOut => panic!("the window isn't minimized"),
-            }
-        }
+        self.wait_for_window(|window| window.is_minimized, "the window isn't minimized");
     }
 
     /// Runs the app until the window asks for the user's attention.
     #[track_caller]
     pub fn wait_for_attention(&mut self) {
-        let deadline = Instant::now() + TIMEOUT;
-        while !self
-            .compositor
+        self.wait_for_window(
+            |window| window.wants_attention,
+            "the window never asked for attention",
+        );
+    }
+
+    /// Runs the app until the window has asked this many times to move with the mouse.
+    #[track_caller]
+    pub fn wait_for_moves(&mut self, count: u32) {
+        self.wait_for_window(|window| window.moves == count, "the window didn't move");
+    }
+
+    /// How many times the window has asked to move with the mouse.
+    pub fn moves(&self) -> u32 {
+        self.compositor
             .find_window()
-            .is_some_and(|window| window.wants_attention)
-        {
+            .map_or(0, |window| window.moves)
+    }
+
+    /// Runs the app until it asks for the desktop's menu for the window, at a point in it.
+    #[track_caller]
+    pub fn wait_for_window_menu(&mut self, x: i32, y: i32) {
+        self.wait_for_window(
+            // The mouse is in the middle of a pixel, which may be rounded up.
+            |window| {
+                window
+                    .menu
+                    .is_some_and(|menu| [(x, y), (x + 1, y + 1)].contains(&menu))
+            },
+            "the window's menu isn't open there",
+        );
+    }
+
+    /// Runs the app until the window wants a title bar of the desktop, or until it wants none.
+    #[track_caller]
+    pub fn wait_for_title_bar(&mut self, is_wanted: bool) {
+        self.wait_for_window(
+            |window| window.wants_title_bar == is_wanted,
+            "the window's title bar is wrong",
+        );
+    }
+
+    /// Runs the app for a while.
+    pub fn run_for(&mut self, duration: Duration) {
+        let deadline = Instant::now() + duration;
+        while matches!(self.run(deadline), Progress::Ran) {}
+    }
+
+    #[track_caller]
+    fn wait_for_window(&mut self, condition: impl Fn(&Window) -> bool, problem: &str) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !self.compositor.find_window().is_some_and(&condition) {
             match self.run(deadline) {
                 Progress::Ran => {}
                 Progress::Exited => panic!("the app ended"),
-                Progress::TimedOut => panic!("the window never asked for attention"),
+                Progress::TimedOut => panic!("{problem}"),
             }
         }
     }

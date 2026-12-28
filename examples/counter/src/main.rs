@@ -2,7 +2,7 @@
 
 use std::{env, error::Error, path::Path};
 
-use host::App;
+use host::{App, TitleBar};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let bundle = env::args_os()
@@ -15,6 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         height: 420,
         min_width: 320,
         min_height: 320,
+        title_bar: TitleBar::System,
         component: "Counter",
         bundle: Path::new(&bundle),
         fonts: &[],

@@ -3,7 +3,7 @@
 
 use std::{env, error::Error};
 
-use host::App;
+use host::{App, TitleBar};
 
 fn main() -> Result<(), Box<dyn Error>> {
     // In development, the app comes from Metro instead.
@@ -16,6 +16,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         height: 600,
         min_width: 320,
         min_height: 240,
+        title_bar: TitleBar::System,
         component: "App",
         bundle: &bundle,
         fonts: &[],

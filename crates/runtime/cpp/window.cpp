@@ -25,7 +25,7 @@ class Window final : public react::TurboModule {
         events_(std::move(events)),
         environment_(std::move(environment)) {
     // The first argument is the window, except for `getState`.
-    methodMap_["open"] = {.argCount = 6, .invoker = open};
+    methodMap_["open"] = {.argCount = 7, .invoker = open};
     methodMap_["close"] = {.argCount = 1, .invoker = close};
     methodMap_["setTitle"] = {.argCount = 2, .invoker = setTitle};
     methodMap_["askBeforeClosing"] = {.argCount = 2, .invoker = askBeforeClosing};
@@ -34,6 +34,8 @@ class Window final : public react::TurboModule {
     methodMap_["minimize"] = {.argCount = 1, .invoker = minimize};
     methodMap_["setMaximized"] = {.argCount = 2, .invoker = setMaximized};
     methodMap_["setFullScreen"] = {.argCount = 2, .invoker = setFullScreen};
+    methodMap_["pressTitleBar"] = {.argCount = 1, .invoker = pressTitleBar};
+    methodMap_["showMenu"] = {.argCount = 1, .invoker = showMenu};
   }
 
  private:
@@ -49,6 +51,7 @@ class Window final : public react::TurboModule {
             .height = length(3),
             .min_width = length(4),
             .min_height = length(5),
+            .has_custom_title_bar = arguments[6].asBool(),
         });
     return jsi::Value::undefined();
   }
@@ -98,6 +101,18 @@ class Window final : public react::TurboModule {
   static jsi::Value setFullScreen(
       jsi::Runtime&, react::TurboModule& module, const jsi::Value* arguments, size_t) {
     events(module).window_full_screen_requested(toWindow(arguments), arguments[1].asBool());
+    return jsi::Value::undefined();
+  }
+
+  static jsi::Value pressTitleBar(
+      jsi::Runtime&, react::TurboModule& module, const jsi::Value* arguments, size_t) {
+    events(module).window_title_bar_pressed(toWindow(arguments));
+    return jsi::Value::undefined();
+  }
+
+  static jsi::Value showMenu(
+      jsi::Runtime&, react::TurboModule& module, const jsi::Value* arguments, size_t) {
+    events(module).window_menu_requested(toWindow(arguments));
     return jsi::Value::undefined();
   }
 

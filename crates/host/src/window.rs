@@ -8,6 +8,7 @@ mod menu;
 mod mouse;
 mod pull;
 mod scrolling;
+mod title_bar;
 
 use std::{
     collections::HashSet,
@@ -36,6 +37,7 @@ use winit::{
 
 use closing::{Answer, Closing};
 use pull::Pull;
+use title_bar::TitleBarPress;
 
 use crate::{
     App,
@@ -83,6 +85,9 @@ pub struct OpenWindow {
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     title: String,
+    /// Whether the app draws the title bar.
+    has_custom_title_bar: bool,
+    title_bar_press: TitleBarPress,
     closing: Closing,
     /// What the app knows of it.
     state: WindowState,
@@ -173,6 +178,7 @@ pub fn create(
         height,
         min_width,
         min_height,
+        has_custom_title_bar,
     } = opening.shape;
     let theme = appearance::theme(preferences.color_scheme, opening.color_scheme);
     let attributes = Window::default_attributes()
@@ -182,6 +188,11 @@ pub fn create(
         .with_theme(theme)
         // Assistive tools have to know of it before it's shown.
         .with_visible(false);
+    let attributes = if has_custom_title_bar {
+        title_bar::hide(attributes)
+    } else {
+        attributes
+    };
     // How the desktop finds the app's name and icon. It's the same for X11.
     #[cfg(target_os = "linux")]
     let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id);
@@ -204,6 +215,9 @@ impl OpenWindow {
     ) -> Self {
         let mut tree = ViewTree::new(opening.root);
         tree.reduces_motion = preferences.reduced_motion;
+        let has_custom_title_bar = opening.shape.has_custom_title_bar;
+        // The last app may not have started.
+        title_bar::show(&parts.window, !has_custom_title_bar);
         parts.window.request_redraw();
         Self {
             runtime: app.runtime,
@@ -221,6 +235,8 @@ impl OpenWindow {
             renderer: parts.renderer,
             accessibility: parts.accessibility,
             title: opening.title.to_owned(),
+            has_custom_title_bar,
+            title_bar_press: TitleBarPress::default(),
             // The app opened the others, so only it can close them.
             closing: Closing::new(opening.root != ROOT_TAG),
             state: WindowState::default(),
@@ -299,6 +315,8 @@ impl OpenWindow {
 
     pub fn show_problem(&mut self, problem: String) {
         self.problem = Some(problem);
+        // The app has none to move or close the window with.
+        title_bar::show(&self.window, true);
     }
 
     pub fn has_problem(&self) -> bool {
@@ -372,6 +390,8 @@ impl OpenWindow {
                 let full_screen = is_full_screen.then_some(Fullscreen::Borderless(None));
                 self.window.set_fullscreen(full_screen);
             }
+            WindowRequest::PressTitleBar => self.press_title_bar(),
+            WindowRequest::ShowMenu => self.show_window_menu(),
         }
     }
 
@@ -530,9 +550,11 @@ impl OpenWindow {
     }
 
     pub fn report_state(&mut self) {
+        let is_full_screen = self.window.fullscreen().is_some();
         let state = WindowState {
             is_maximized: self.window.is_maximized(),
-            is_full_screen: self.window.fullscreen().is_some(),
+            is_full_screen,
+            title_bar_inset: title_bar::inset(self.has_custom_title_bar, is_full_screen),
         };
         if state != self.state {
             self.state = state;

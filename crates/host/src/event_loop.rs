@@ -30,7 +30,7 @@ use winit::{
 };
 
 use crate::{
-    App, appearance,
+    App, TitleBar, appearance,
     clipboard::{Board, Clipboard},
     delegate::{HostDelegate, Wake},
     development::DevServer,
@@ -191,6 +191,7 @@ impl Host<'_> {
             height,
             min_width,
             min_height,
+            title_bar,
             ..
         } = *self.app;
         Opening {
@@ -201,6 +202,7 @@ impl Host<'_> {
                 height: height as f32,
                 min_width: min_width as f32,
                 min_height: min_height as f32,
+                has_custom_title_bar: title_bar == TitleBar::Custom,
             },
             color_scheme: None,
         }

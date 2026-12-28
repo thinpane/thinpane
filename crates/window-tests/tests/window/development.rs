@@ -40,9 +40,18 @@ fn shows_error(picture: &Picture) -> bool {
 }
 #[cfg(debug_assertions)]
 const FATAL: [u8; 3] = [243, 83, 105];
+/// Behind why the app doesn't start.
+#[cfg(debug_assertions)]
+const BACKGROUND: [u8; 3] = [51, 51, 51];
 /// What tells about errors that don't cover the window.
 #[cfg(debug_assertions)]
 const BAR: [u8; 3] = [51, 51, 51];
+
+/// Whether it says why the app doesn't start.
+#[cfg(debug_assertions)]
+fn shows_problem(picture: &Picture) -> bool {
+    picture.pixel(5, 5) == BACKGROUND
+}
 
 /// Opens it with a file for what it prints.
 fn open(printed: &Path) -> App {
@@ -355,14 +364,13 @@ fn follows_edits() {
 #[test]
 #[cfg(debug_assertions)]
 fn says_why_an_app_does_not_start() {
-    const BACKGROUND: [u8; 3] = [51, 51, 51];
     let copy = Copy::new();
     let printed = output("start.log");
 
     // Metro can't make the script.
     copy.edit("Colors.js", "return (", "return ((");
     let mut app = copy.open(&printed, (700, 300));
-    let picture = app.wait_for(|picture| picture.pixel(5, 5) == BACKGROUND);
+    let picture = app.wait_for(shows_problem);
     assert_picture("SyntaxProblem", &picture);
     app.maximize(true);
     app.wait_for(|picture| {
@@ -374,7 +382,7 @@ fn says_why_an_app_does_not_start() {
     // The script fails.
     copy.edit("Colors.js", "return ((", "return (");
     copy.edit("Colors.js", "function fail", "missing();\nfunction fail");
-    let picture = app.wait_for(|new| new.pixel(5, 5) == BACKGROUND && *new != picture);
+    let picture = app.wait_for(|new| shows_problem(new) && *new != picture);
     assert_picture("StartProblem", &picture);
 
     copy.edit("Colors.js", "missing();\n", "");
@@ -392,6 +400,24 @@ fn says_why_an_app_does_not_start() {
     let printed = fs::read_to_string(printed).unwrap();
     assert!(printed.contains("app/edited/Colors.js:4:"), "{printed}");
     assert!(!printed.contains("has not been registered"), "{printed}");
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn shows_the_title_bar_of_the_system_without_an_app() {
+    let copy = Copy::new();
+    copy.edit("Colors.js", "return (", "return ((");
+    let mut app = open_other(
+        "crates/window-tests/app/edited/index.js",
+        "TitleBarRefresh",
+        &output("title_bar.log"),
+        (300, 100),
+    );
+    app.wait_for(shows_problem);
+    app.wait_for_title_bar(true);
+    copy.edit("Colors.js", "return ((", "return (");
+    app.wait_for(|picture| picture.pixel(250, 50) == BLUE);
+    app.wait_for_title_bar(false);
 }
 
 #[test]

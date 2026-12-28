@@ -58,6 +58,10 @@ pub enum WindowRequest {
     Maximize(bool),
     /// Or in a window again.
     FullScreen(bool),
+    /// The last press was on the app's own title bar, and on nothing in it.
+    PressTitleBar,
+    /// To show the system's menu for the window where the mouse is.
+    ShowMenu,
 }
 
 /// What JavaScript wants of an image besides showing it.
@@ -215,6 +219,15 @@ impl Events {
     pub fn window_full_screen_requested(&self, window: i32, is_full_screen: bool) {
         let request = WindowRequest::FullScreen(is_full_screen);
         self.0.window_requested(window, request);
+    }
+
+    pub fn window_title_bar_pressed(&self, window: i32) {
+        self.0
+            .window_requested(window, WindowRequest::PressTitleBar);
+    }
+
+    pub fn window_menu_requested(&self, window: i32) {
+        self.0.window_requested(window, WindowRequest::ShowMenu);
     }
 
     pub fn clipboard_write_requested(&self, text: String) {

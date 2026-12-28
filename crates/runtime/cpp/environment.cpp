@@ -23,10 +23,15 @@ namespace {
 using OnState = react::AsyncCallback<bool>;
 using OnError = react::AsyncCallback<jsi::Object>;
 
-jsi::Object toObject(jsi::Runtime& runtime, bool isMaximized, bool isFullScreen) {
+jsi::Object toObject(
+    jsi::Runtime& runtime, bool isMaximized, bool isFullScreen, uint32_t titleBarInset) {
+  jsi::Object insets(runtime);
+  insets.setProperty(runtime, "left", static_cast<double>(titleBarInset));
+  insets.setProperty(runtime, "right", 0);
   jsi::Object state(runtime);
   state.setProperty(runtime, "isMaximized", isMaximized);
   state.setProperty(runtime, "isFullScreen", isFullScreen);
+  state.setProperty(runtime, "titleBarInsets", std::move(insets));
   return state;
 }
 
@@ -244,8 +249,10 @@ void Environment::setWindowState(int32_t window, const WindowState& state) {
     if (window == kMainWindow) {
       self->isMaximized_ = state.is_maximized;
       self->isFullScreen_ = state.is_full_screen;
+      self->titleBarInset_ = state.title_bar_inset;
     }
-    auto event = toObject(runtime, state.is_maximized, state.is_full_screen);
+    auto event =
+        toObject(runtime, state.is_maximized, state.is_full_screen, state.title_bar_inset);
     event.setProperty(runtime, "window", window);
     emitDeviceEvent(runtime, "windowStateChanged", std::move(event));
   });
@@ -299,7 +306,7 @@ bool Environment::hasHighContrast() const {
 }
 
 jsi::Object Environment::windowState(jsi::Runtime& runtime) const {
-  return toObject(runtime, isMaximized_, isFullScreen_);
+  return toObject(runtime, isMaximized_, isFullScreen_, titleBarInset_);
 }
 
 std::shared_ptr<react::TurboModule> makeAccessibilityManager(

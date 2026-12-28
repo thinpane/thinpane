@@ -19,6 +19,7 @@ interface Spec extends TurboModule {
     height: number,
     minWidth: number,
     minHeight: number,
+    hasCustomTitleBar: boolean,
   ): void;
   close(tag: number): void;
   setTitle(tag: number, title: string | null): void;
@@ -27,6 +28,10 @@ interface Spec extends TurboModule {
   minimize(tag: number): void;
   setMaximized(tag: number, isMaximized: boolean): void;
   setFullScreen(tag: number, isFullScreen: boolean): void;
+  /** Says that the last press was on the window's title bar, and on nothing in it. */
+  pressTitleBar(tag: number): void;
+  /** The system's, where the mouse is. */
+  showMenu(tag: number): void;
   /** The main window's. */
   getState(): WindowState;
 }
@@ -36,6 +41,11 @@ export const NativeWindow = TurboModuleRegistry.getEnforcing<Spec>('Window');
 export interface WindowState {
   isMaximized: boolean;
   isFullScreen: boolean;
+  /**
+   * The space that the system's buttons take in a custom title bar, on macOS. Where both are
+   * 0, the title bar needs buttons of its own.
+   */
+  titleBarInsets: {left: number; right: number};
 }
 
 export interface WindowActions {
@@ -78,7 +88,11 @@ function makeWindow(tag: number, title: string | null, close: () => void): OpenW
     title,
     // It always does for those that only the app can close.
     asksBeforeClosing: tag !== MAIN,
-    state: {isMaximized: false, isFullScreen: false},
+    state: {
+      isMaximized: false,
+      isFullScreen: false,
+      titleBarInsets: {left: 0, right: 0},
+    },
     actions: {
       close,
       minimize: () => NativeWindow.minimize(tag),

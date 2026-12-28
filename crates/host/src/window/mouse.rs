@@ -6,7 +6,7 @@ use kurbo::Point;
 use text::Unit;
 use winit::event::MouseButton;
 
-use super::OpenWindow;
+use super::{OpenWindow, title_bar::TitleBarPress};
 use crate::{clipboard::Board, delegate::Place};
 
 impl OpenWindow {
@@ -23,6 +23,7 @@ impl OpenWindow {
         }
         self.move_mouse(position);
         self.drag_text();
+        self.drag_window();
     }
 
     pub(super) fn mouse_left(&mut self) {
@@ -48,6 +49,7 @@ impl OpenWindow {
         self.pointer.press(button, &self.tree, &self.runtime);
         if button == MouseButton::Left {
             self.press_text();
+            self.title_bar_press = TitleBarPress::Possible;
         }
         let Some(position) = self.pointer.position() else {
             return;

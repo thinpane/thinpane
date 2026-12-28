@@ -111,15 +111,19 @@ impl Pointer {
     /// Has to be called when the mouse moved after text was pressed that can be selected.
     /// Returns whether that selects, which starts a little away from there.
     pub fn select_text(&mut self, runtime: &Runtime) -> bool {
-        let is_away = self
-            .clicks
-            .last
-            .is_some_and(|(_, start)| start.distance(self.position) >= DRAG_DISTANCE);
-        if is_away && !self.selects_text {
+        if self.is_dragged() && !self.selects_text {
             self.touch(TouchPhase::Cancel, runtime);
             self.selects_text = true;
         }
         self.selects_text
+    }
+
+    /// Whether the mouse has moved away from where the main button was pressed, which has to
+    /// still be held.
+    pub fn is_dragged(&self) -> bool {
+        self.clicks
+            .last
+            .is_some_and(|(_, start)| start.distance(self.position) >= DRAG_DISTANCE)
     }
 
     pub fn modifiers(&self) -> Modifiers {

@@ -62,6 +62,8 @@ pub struct App<'a> {
     /// How small the user can make it.
     pub min_width: u32,
     pub min_height: u32,
+    /// The window's.
+    pub title_bar: TitleBar,
     /// The name the bundle registers with `AppRegistry`.
     pub component: &'a str,
     pub bundle: &'a Path,
@@ -71,6 +73,15 @@ pub struct App<'a> {
     /// What makes the native modules and components it has of its own, and those of
     /// packages. They're made again whenever it reloads.
     pub native: &'a [fn() -> Native],
+}
+
+/// Who draws a window's title bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleBar {
+    System,
+    /// The app does, with a `WindowDragArea`. On macOS, the system's buttons are still there,
+    /// on top of it.
+    Custom,
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -135,6 +146,7 @@ mod tests {
             height: 600,
             min_width: 0,
             min_height: 0,
+            title_bar: TitleBar::System,
             component: "",
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],

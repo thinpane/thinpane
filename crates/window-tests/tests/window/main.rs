@@ -22,6 +22,7 @@ mod svg;
 mod system;
 mod text;
 mod text_input;
+mod title_bar;
 mod touch;
 mod view;
 mod windows;

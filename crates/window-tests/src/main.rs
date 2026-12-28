@@ -3,7 +3,7 @@
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
 use host::{
-    App,
+    App, TitleBar,
     native::{
         self, Component, Context, Module, Native, Nested, View,
         anyrender::{AntiAliasing, PaintScene, Scene},
@@ -25,6 +25,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         height: 600,
         min_width: 0,
         min_height: 0,
+        title_bar: if app.starts_with("TitleBar") {
+            TitleBar::Custom
+        } else {
+            TitleBar::System
+        },
         component: &app,
         bundle: Path::new(&bundle),
         fonts: &[Path::new(concat!(

@@ -10,7 +10,7 @@ use winit::{
     event::{Touch, TouchPhase},
 };
 
-use super::OpenWindow;
+use super::{OpenWindow, title_bar::TitleBarPress};
 use crate::{
     fingers::{FingerId, Lifted},
     menu::Pressed,
@@ -32,6 +32,8 @@ impl OpenWindow {
         let modifiers = self.pointer.modifiers();
         match touch.phase {
             TouchPhase::Started => {
+                // Systems only let the mouse move windows.
+                self.title_bar_press = TitleBarPress::None;
                 self.tree.catch(position);
                 // JavaScript looks up where the pressed view is.
                 self.report_scrolling();
