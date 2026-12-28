@@ -1,7 +1,23 @@
 ---
 import '@fontsource-variable/geist';
+import Command from '../components/Command.astro';
+import Example from '../components/Example.astro';
+import Layers from '../components/Layers.astro';
 import Name from '../components/Name.astro';
 import Pane from '../components/Pane.astro';
+
+// From `cargo bench`, and the size of a release build of `examples/counter` with its bundle
+const numbers = [
+  {value: '0.12', unit: 's', text: 'to start and show a list'},
+  {value: '72', unit: 'MB', text: 'of memory with that list open'},
+  {value: '0', unit: '%', text: 'of the processor while idle'},
+  {value: '35', unit: 'MB', text: 'for a whole app, engine included'},
+];
+const platforms = [
+  {name: 'Linux', state: "Where it's built and tested, on Wayland"},
+  {name: 'Windows 11', state: 'Works, tried by hand now and then'},
+  {name: 'macOS', state: 'Never tried yet'},
+];
 ---
 
 <!doctype html>
@@ -23,13 +39,59 @@ import Pane from '../components/Pane.astro';
       </nav>
     </header>
     <main>
-      <Pane />
-      <div>
-        <h1>React Native for desktop apps</h1>
-        <p>Without a browser inside.</p>
-        <a class="start" href="/docs/">Get started</a>
+      <div class="hero">
+        <Pane />
+        <div>
+          <h1>React Native for desktop apps</h1>
+          <p>Without a browser inside.</p>
+          <a class="start" href="/docs/">Get started</a>
+        </div>
       </div>
+      <Example />
+      <Layers />
+      <section>
+        <h2>Light, and measured</h2>
+        <dl class="numbers">
+          {
+            numbers.map(({value, unit, text}) => (
+              <div>
+                <dt>{text}</dt>
+                <dd>{value}<span>{unit}</span></dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="note">Release builds on Linux, with a Ryzen 5 7535HS laptop. The GPU uses another 68 MB.</p>
+      </section>
+      <section>
+        <h2>An early prototype</h2>
+        <dl class="platforms">
+          {
+            platforms.map(({name, state}) => (
+              <div>
+                <dt>{name}</dt>
+                <dd>{state}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="note">
+          Anything can still change. There's nothing to package apps with yet, and most libraries
+          with native code of their own don't work.
+        </p>
+      </section>
+      <section class="end">
+        <h2>Open your first window</h2>
+        <div class="actions">
+          <Command command="npm create thinpane my-app" />
+          <a class="start" href="/docs/">Get started</a>
+        </div>
+      </section>
     </main>
+    <footer>
+      <span>MIT licensed</span>
+      <a href="https://github.com/thinpane/thinpane">GitHub</a>
+    </footer>
   </body>
 </html>
 
@@ -49,7 +111,8 @@ import Pane from '../components/Pane.astro';
     overflow-x: clip;
   }
   header,
-  main {
+  main,
+  footer {
     max-width: 1440px;
     margin: auto;
     padding-inline: clamp(18px, 4.5vw, 64px);
@@ -78,15 +141,15 @@ import Pane from '../components/Pane.astro';
   nav a:hover {
     color: #fff;
   }
-  main {
+  .hero {
     display: grid;
     align-items: center;
     padding-bottom: 56px;
   }
-  main > :global(*) {
+  .hero > :global(*) {
     min-width: 0;
   }
-  main > :global(.pane) {
+  .hero > :global(.pane) {
     width: 100%;
     max-width: 560px;
     margin: -24px auto -8px;
@@ -99,7 +162,7 @@ import Pane from '../components/Pane.astro';
     letter-spacing: -0.04em;
     text-wrap: balance;
   }
-  p {
+  .hero p {
     margin: 0 0 34px;
     color: #a9adb5;
     font-size: clamp(19px, 1.7vw, 24px);
@@ -121,12 +184,89 @@ import Pane from '../components/Pane.astro';
     outline: 2px solid #f283b4;
     outline-offset: 3px;
   }
+  main > :global(section) {
+    padding-block: clamp(48px, 6vw, 84px);
+  }
+  main :global(h2) {
+    margin: 0 0 clamp(32px, 4vw, 56px);
+    font-size: clamp(30px, 3.6vw, 50px);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 36px 28px;
+    margin: 0;
+  }
+  dt,
+  dd {
+    margin: 0;
+  }
+  .numbers div {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .numbers dt,
+  .platforms dd,
+  .note {
+    color: #a9adb5;
+  }
+  .numbers dd {
+    font-size: clamp(56px, 6.4vw, 92px);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+  .numbers span {
+    margin-left: 0.12em;
+    color: #868b95;
+    font-size: 0.4em;
+    letter-spacing: -0.02em;
+  }
+  .platforms dt {
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .note {
+    max-width: 40em;
+    margin: 40px 0 0;
+    font-size: 15px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .end {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+  .end .actions {
+    justify-content: center;
+  }
+  footer {
+    display: flex;
+    justify-content: space-between;
+    padding-block: 28px;
+    color: #868b95;
+    font-size: 14px;
+  }
+  footer a {
+    color: inherit;
+  }
+
   @media (min-width: 900px) {
-    main {
+    .hero {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
       min-height: calc(100svh - 90px);
     }
-    main > :global(.pane) {
+    .hero > :global(.pane) {
       order: 1;
       max-width: min(760px, 100svh - 110px);
       margin: -40px auto 0;

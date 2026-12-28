@@ -1,0 +1,58 @@
+---
+// A small app beside the window it makes, which is a picture of it running.
+import {Image} from 'astro:assets';
+import {Code} from 'astro:components';
+import source from '../example/index.js?raw';
+import picture from '../example/window.webp';
+
+const component = source.slice(0, source.indexOf('const styles')).trimEnd();
+const color = (foreground: string, ...scope: string[]) => ({scope, settings: {foreground}});
+const theme = {
+  name: 'thinpane',
+  type: 'dark' as const,
+  colors: {'editor.background': '#16181c', 'editor.foreground': '#d5d7dc'},
+  settings: [
+    color('#868b95', 'punctuation', 'keyword.operator', 'meta.brace'),
+    color('#ac7bff', 'keyword', 'storage'),
+    color('#ff9c88', 'string', 'constant', 'punctuation.definition.string'),
+    color('#f283b4', 'entity.name.function', 'entity.name.tag', 'support.class.component'),
+    color('#cf9fee', 'entity.other.attribute-name'),
+  ],
+};
+---
+
+<section>
+  <h2>Write it like any React Native app</h2>
+  <div class="example">
+    <Code code={component} lang="jsx" theme={theme} />
+    <Image src={picture} alt="The window of the app: the number 2 above a button, Add one" width={360} densities={[1, 2]} />
+  </div>
+</section>
+
+<style>
+  .example {
+    display: grid;
+    gap: 32px;
+    align-items: center;
+    justify-items: center;
+  }
+  .example :global(pre) {
+    width: 100%;
+    margin: 0;
+    padding: 28px;
+    border-radius: 18px;
+    background: #16181c !important;
+    font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 15px;
+    box-shadow: 0 24px 70px #0009;
+  }
+  @media (min-width: 900px) {
+    .example {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    }
+  }
+</style>
