@@ -62,6 +62,8 @@ fn main() {
             .init_c_cfg(compiler("clang"))
             .init_cxx_cfg(compiler("clang++"));
     }
+    // Functions and lines are enough for backtraces, and the rest takes four times the space.
+    let flags = "-O2 -gline-tables-only -DNDEBUG";
     // The debugger is only for those who work on an app.
     let can_debug = env::var("PROFILE").unwrap() == "debug";
     let build = cmake
@@ -69,6 +71,8 @@ fn main() {
         .profile("RelWithDebInfo")
         .define("CMAKE_C_COMPILER", "clang")
         .define("CMAKE_CXX_COMPILER", "clang++")
+        .define("CMAKE_C_FLAGS_RELWITHDEBINFO", flags)
+        .define("CMAKE_CXX_FLAGS_RELWITHDEBINFO", flags)
         .define("REACT_NATIVE_DIR", react_native)
         .define("CODEGEN_DIR", codegen)
         .define(
