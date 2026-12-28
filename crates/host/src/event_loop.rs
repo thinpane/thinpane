@@ -11,9 +11,10 @@ use std::{
 };
 
 use cache::Cache;
+use native::Native;
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Native, Preferences, ROOT_TAG, Runtime,
+    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Preferences, ROOT_TAG, Runtime,
     WindowRequest, WindowShape,
 };
 use text::FontFile;
@@ -279,14 +280,18 @@ impl Host<'_> {
             window_requests: sender,
             failure: Arc::clone(&failure),
         };
-        let modules = self.app.modules.iter().map(|make| make());
-        let native = Native {
-            modules: [i18n_manager, words::module()]
-                .into_iter()
-                .chain(modules)
-                .collect(),
-            components: self.app.components.iter().flat_map(|make| make()).collect(),
+        let mut native = Native {
+            modules: vec![i18n_manager, words::module()],
+            ..Native::default()
         };
+        for Native {
+            modules,
+            components,
+        } in self.app.native.iter().map(|make| make())
+        {
+            native.modules.extend(modules);
+            native.components.extend(components);
+        }
         let runtime = Runtime::new(
             delegate,
             client.clone(),

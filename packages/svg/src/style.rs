@@ -1,6 +1,6 @@
 //! How shapes are painted, which they often have from the elements around them.
 
-use components::{
+use native::{
     kurbo::{Cap, Join, Size, Stroke},
     peniko::{Color, Fill},
 };

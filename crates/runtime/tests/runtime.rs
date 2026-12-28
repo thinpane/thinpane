@@ -6,9 +6,10 @@ use std::{
     time::Duration,
 };
 
+use native::Native;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
-    LogLevel, Native, Preferences, Runtime, WindowMetrics, WindowRequest,
+    LogLevel, Preferences, Runtime, WindowMetrics, WindowRequest,
 };
 
 enum Event {

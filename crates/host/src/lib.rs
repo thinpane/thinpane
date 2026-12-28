@@ -42,12 +42,11 @@ use std::{
     path::{self, Path},
 };
 
-use components::Component;
+use native::Native;
 use text::FontFile;
 use url::Url;
 
-pub use components;
-pub use modules::{Bytes, Emitter, Error as ModuleError, Module};
+pub use native;
 
 /// An app from a bundle made by Metro.
 pub struct App<'a> {
@@ -69,11 +68,9 @@ pub struct App<'a> {
     /// Files of fonts that come with the app, in TrueType or OpenType. `fontFamily`
     /// takes the name of a font's family, or of its file without the extension.
     pub fonts: &'a [&'a Path],
-    /// What makes the native modules it has of its own. They're made again whenever it
-    /// reloads.
-    pub modules: &'a [fn() -> Module],
-    /// What makes the native components it has of its own, often those of a package.
-    pub components: &'a [fn() -> Vec<Component>],
+    /// What makes the native modules and components it has of its own, and those of
+    /// packages. They're made again whenever it reloads.
+    pub native: &'a [fn() -> Native],
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -141,8 +138,7 @@ mod tests {
             component: "",
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],
-            modules: &[],
-            components: &[],
+            native: &[],
         };
         let error = run(&app).unwrap_err().to_string();
         assert!(

@@ -17,7 +17,7 @@ mod style;
 mod text;
 mod view_box;
 
-use components::{Component, Context};
+use native::{Component, Context, Native};
 use serde::{Deserialize, de::DeserializeOwned};
 
 use attributes::{Attributes, Rgba};
@@ -31,8 +31,6 @@ use shape::Shape;
 use style::Style;
 use text::Text;
 use view_box::ViewBox;
-
-pub use measure::module;
 
 /// It can also be in another one.
 #[derive(Deserialize)]
@@ -125,8 +123,15 @@ struct Properties<Own> {
     own: Own,
 }
 
-/// For `App::components`.
-pub fn components() -> Vec<Component> {
+/// For `App::native`.
+pub fn native() -> Native {
+    Native {
+        modules: vec![measure::module()],
+        components: components(),
+    }
+}
+
+fn components() -> Vec<Component> {
     vec![
         Component::view("RNSVGSvgView", |svg: Svg| svg),
         plain("RNSVGGroup", || Kind::Group),

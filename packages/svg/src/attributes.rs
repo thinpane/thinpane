@@ -1,6 +1,6 @@
 //! What every element can have.
 
-use components::{
+use native::{
     kurbo::{Affine, Cap, Join},
     peniko::{Color, Fill},
 };

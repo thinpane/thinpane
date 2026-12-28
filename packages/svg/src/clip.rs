@@ -1,6 +1,6 @@
 //! Clip paths and masks.
 
-use components::{
+use native::{
     Nested,
     anyrender::{MaskMode, PaintScene, Scene},
     kurbo::{Affine, BezPath, Rect},

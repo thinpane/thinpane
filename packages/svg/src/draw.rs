@@ -1,6 +1,6 @@
 //! Draws elements.
 
-use components::{
+use native::{
     Context, Nested, View,
     anyrender::{AntiAliasing, Paint, PaintScene, Scene},
     kurbo::{Affine, BezPath, Point, Rect, Shape as _, Stroke},

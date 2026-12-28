@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, slice, sync::mpsc::channel};
 
-use modules::{Bytes, Emitter, Module, Value};
+use native::{Bytes, Emitter, Module, Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]

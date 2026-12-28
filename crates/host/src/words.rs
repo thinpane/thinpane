@@ -4,9 +4,8 @@
 use std::sync::LazyLock;
 
 use icu_locale::{LanguageIdentifier, LocaleExpander};
+use native::Module;
 use serde::Serialize;
-
-use crate::Module;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Words {

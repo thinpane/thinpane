@@ -1,6 +1,6 @@
 //! Images in a drawing.
 
-use components::{
+use native::{
     ImageSource, Nested,
     anyrender::{AntiAliasing, Paint, PaintScene, Scene},
     kurbo::{Affine, Rect, Size, Vec2},

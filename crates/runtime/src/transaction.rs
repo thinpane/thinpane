@@ -3,7 +3,7 @@
 use std::{ops::Range, sync::Arc};
 
 use ::text::TextLayout;
-use components::Element;
+use native::Element;
 
 use crate::{
     app_components::ElementHandle,

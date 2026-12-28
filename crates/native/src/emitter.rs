@@ -11,7 +11,7 @@ use crate::{Error, Value, serialize};
 ///
 /// ```
 /// use std::{thread, time::Duration};
-/// use modules::{Emitter, Module};
+/// use native::{Emitter, Module};
 ///
 /// fn clock() -> Module {
 ///     let ticks = Emitter::new();

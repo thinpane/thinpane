@@ -7,10 +7,9 @@ use std::{
 };
 
 use icu_locale::{LanguageIdentifier, LocaleDirectionality};
+use native::Module;
 use runtime::LayoutDirection;
 use serde::{Deserialize, Serialize};
-
-use crate::Module;
 
 /// What the app chose with `I18nManager`. It counts from the next time that it starts,
 /// like on phones, because JavaScript reads the direction only once.

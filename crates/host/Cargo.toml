@@ -19,7 +19,6 @@ anyrender_skia = "0.14.0"
 arboard = { version = "3.7.0", default-features = false }
 bytes = "1"
 cache = { path = "../cache" }
-components = { package = "thinpane-components", path = "../components" }
 data-url = "0.3.2"
 dirs = "7.0.0"
 icu_locale = "2.4.1"
@@ -33,7 +32,7 @@ mundy = { version = "0.2.3", default-features = false, features = [
     "reduced-motion",
     "tokio",
 ] }
-modules = { path = "../modules" }
+native = { package = "thinpane-native", path = "../native" }
 network = { path = "../network" }
 open = "5.4.5"
 peniko = "0.6"

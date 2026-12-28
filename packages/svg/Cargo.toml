@@ -13,5 +13,5 @@ name = "svg"
 
 [dependencies]
 # Apps get it from their `thinpane` package. See `cargo/config.toml` there.
-components = { package = "thinpane-components", version = "0.0.0" }
+native = { package = "thinpane-native", version = "0.0.0" }
 serde = { version = "1", features = ["derive"] }

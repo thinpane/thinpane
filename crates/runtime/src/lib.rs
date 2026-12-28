@@ -16,9 +16,8 @@ mod transaction;
 use std::sync::Arc;
 
 use ::text::FontFile;
-use components::Component;
 use cxx::{SharedPtr, UniquePtr};
-use modules::{Event, Module};
+use native::{Event, Native};
 use network::Client;
 use url::Url;
 
@@ -48,13 +47,6 @@ pub use ffi::{
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
 pub use transaction::{ERRORS_ROOT_TAG, MountOperation, ROOT_TAG};
-
-/// What an app has in Rust. It's in JavaScript under its names.
-#[derive(Default)]
-pub struct Native {
-    pub modules: Vec<Module>,
-    pub components: Vec<Component>,
-}
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread. Its windows are
 /// known by the tags of their root views, which is [`ROOT_TAG`] for the main one.

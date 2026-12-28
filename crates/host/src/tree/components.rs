@@ -4,8 +4,8 @@
 use std::{any::Any, cell::RefCell, sync::Arc};
 
 use anyrender::{PaintScene, Scene};
-use components::{Context, Element, Host, ImageSource, Nested, View as Component};
 use kurbo::{Affine, Point, Size};
+use native::{Context, Element, Host, ImageSource, Nested, View as Component};
 use peniko::Fill;
 use runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
 use text::{Line, Style};
@@ -52,7 +52,7 @@ impl Host for Tools<'_> {
         self.text.line(text, style)
     }
 
-    fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<components::Image> {
+    fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<native::Image> {
         let mut images = self.images?.borrow_mut();
         let index = images.iter().position(|image| image.tag == tag);
         let index = index.unwrap_or_else(|| {
@@ -75,7 +75,7 @@ impl Host for Tools<'_> {
         image.is_used = true;
         image.view.set(to_image(source, image.size));
         let picture = image.view.picture()?;
-        Some(components::Image {
+        Some(native::Image {
             size: Size::new(picture.size.0.into(), picture.size.1.into()),
             pixels: picture.pixels.clone(),
         })

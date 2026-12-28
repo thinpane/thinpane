@@ -1,6 +1,6 @@
 //! Finds what's at a point, for presses.
 
-use components::{
+use native::{
     Nested,
     kurbo::{BezPath, PathEl, Point, Shape as _, Stroke, StrokeOpts},
     peniko::Fill,
@@ -183,7 +183,7 @@ fn is_on_line(outline: &BezPath, line: &Stroke, point: Point) -> bool {
 /// The outline of a line along another.
 pub fn stroke(outline: &BezPath, line: &Stroke) -> BezPath {
     const TOLERANCE: f64 = 0.01;
-    components::kurbo::stroke(outline, line, &StrokeOpts::default(), TOLERANCE)
+    native::kurbo::stroke(outline, line, &StrokeOpts::default(), TOLERANCE)
 }
 
 /// Whether a path has a point in it once it's filled, which closes it.

@@ -1,10 +1,5 @@
 //! Rust functions that apps can call from JavaScript.
 
-mod deserialize;
-mod emitter;
-mod serialize;
-mod value;
-
 use std::{
     any::Any,
     collections::BTreeMap,
@@ -14,9 +9,11 @@ use std::{
 
 use serde::{Serialize, de::DeserializeOwned};
 
-pub use bytes::Bytes;
-pub use emitter::{Emitter, Event};
-pub use value::{Error as ValueError, Value};
+use crate::{
+    emitter::{Emitter, Event},
+    serialize,
+    value::{self, Value},
+};
 
 /// Why a function failed. Most errors turn into it with `?`, and so do texts.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -26,7 +23,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 ///
 /// ```
 /// use std::fs;
-/// use modules::Module;
+/// use native::Module;
 ///
 /// fn files() -> Module {
 ///     Module::new("Files")
@@ -39,7 +36,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// any it can serialize. Arguments that JavaScript leaves out are like `null`, which is
 /// `None` in Rust. When one fails, JavaScript gets an `Error` with its message.
 ///
-/// Binary data is an `ArrayBuffer` in JavaScript and [`Bytes`] in Rust, while a `Vec<u8>`
+/// Binary data is an `ArrayBuffer` in JavaScript and [`Bytes`](crate::Bytes) in Rust, while a `Vec<u8>`
 /// is an array of numbers. Typed arrays, like `Uint8Array`, can be arguments too.
 ///
 /// What the functions own is dropped when the app ends or reloads, once no task needs it.

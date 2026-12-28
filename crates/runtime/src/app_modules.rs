@@ -2,9 +2,8 @@
 
 use std::{collections::BTreeMap, rc::Rc, sync::Arc, vec};
 
-use components::set_rendered;
 use cxx::UniquePtr;
-use modules::{Event, Module, Value};
+use native::{Event, Module, Value, set_rendered};
 
 use crate::{
     app_components::RenderedElements,

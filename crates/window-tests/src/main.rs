@@ -3,9 +3,9 @@
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
 use host::{
-    App, Module, ModuleError,
-    components::{
-        Component, Context, Nested, View,
+    App,
+    native::{
+        self, Component, Context, Module, Native, Nested, View,
         anyrender::{AntiAliasing, PaintScene, Scene},
         kurbo::{Affine, Point, Size},
         peniko::{Color, Fill},
@@ -31,9 +31,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
-        modules: &[greetings, notes, server, svg::module],
-        components: &[|| vec![plot(), dot()], svg::components],
+        native: &[native, svg::native],
     })
+}
+
+fn native() -> Native {
+    Native {
+        modules: vec![greetings(), notes(), server()],
+        components: vec![plot(), dot()],
+    }
 }
 
 /// A native module of its own.
@@ -53,7 +59,7 @@ fn notes() -> Module {
             thread::sleep(Duration::from_millis(500));
             Ok(file.write_all(end.as_bytes())?)
         })
-        .task("never", || -> Result<(), ModuleError> {
+        .task("never", || -> Result<(), native::Error> {
             loop {
                 thread::park();
             }

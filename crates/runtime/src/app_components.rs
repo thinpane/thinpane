@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use components::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
 use cxx::UniquePtr;
+use native::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
 use peniko::kurbo::Size;
 use text::{Line, Style};
 

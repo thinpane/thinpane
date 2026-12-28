@@ -1,6 +1,6 @@
 //! What JavaScript can ask about elements, like `getBBox`.
 
-use components::{
+use native::{
     Module, Nested,
     kurbo::{Affine, BezPath, ParamCurve, ParamCurveArclen, PathSeg, Point, Rect},
     peniko::Fill,
@@ -16,7 +16,6 @@ use crate::{
     style::Style,
 };
 
-/// For `App::modules`.
 pub fn module() -> Module {
     Module::new("RNSVGRenderableModule")
         .function("getBBox", |tag: Tag, parts: BoxParts| {
@@ -244,7 +243,7 @@ impl<'a> Document<'a> {
         let clip = match self.clip(node, place, style) {
             Clip::Nothing => return bounds,
             Clip::Everything => None,
-            Clip::Path(_, path) => Some(components::kurbo::Shape::bounding_box(&path)),
+            Clip::Path(_, path) => Some(native::kurbo::Shape::bounding_box(&path)),
             Clip::Shapes(clip, shapes, _following) => {
                 let bounds = self.bounds(clip, shapes, place, &style.silhouette(), false);
                 bounds.map(|bounds| clip.attributes.transform.transform_rect_bbox(bounds))
@@ -287,7 +286,7 @@ impl<'a> Document<'a> {
                 return;
             }
             Kind::Image(image) => {
-                let area = components::kurbo::Shape::to_path(&image.area(place), ACCURACY);
+                let area = native::kurbo::Shape::to_path(&image.area(place), ACCURACY);
                 outline.extend(place.transform * area);
                 return;
             }

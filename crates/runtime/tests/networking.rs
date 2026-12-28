@@ -13,9 +13,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use native::Native;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
-    LogLevel, Native, Preferences, Runtime, WindowMetrics, WindowRequest,
+    LogLevel, Preferences, Runtime, WindowMetrics, WindowRequest,
 };
 use url::Url;
 

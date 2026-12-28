@@ -1,6 +1,6 @@
 //! How a drawing's own coordinates fit into the space it has.
 
-use components::kurbo::{Affine, Rect, Size, Vec2};
+use native::kurbo::{Affine, Rect, Size, Vec2};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -100,7 +100,7 @@ impl ViewBox {
 
 #[cfg(test)]
 mod tests {
-    use components::kurbo::Point;
+    use native::kurbo::Point;
 
     use super::*;
 

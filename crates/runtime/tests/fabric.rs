@@ -13,16 +13,15 @@ use std::{
 };
 
 use anyrender::{Paint, Scene, recording::RenderCommand};
-use components::{Component, Nested};
-use modules::{Bytes, Emitter, Module};
+use native::{Bytes, Component, Emitter, Module, Native, Nested};
 use peniko::{Color, kurbo::Affine};
 use runtime::{
     BorderStyle, CacheMode, ClipboardRequest, ColorScheme, CornerRadius, Cursor, Delegate, Edges,
     Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LayoutDirection,
-    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, Native, Offset,
-    PointerAction, PointerEvent, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime,
-    ScrollPhase, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch, TouchPhase,
-    Transform, ViewData, WindowMetrics, WindowRequest,
+    LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, Offset, PointerAction,
+    PointerEvent, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase,
+    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform,
+    ViewData, WindowMetrics, WindowRequest,
 };
 use serde::{Deserialize, Serialize};
 use text::TextLayout;

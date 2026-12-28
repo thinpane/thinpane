@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use components::kurbo::Size;
+use native::kurbo::Size;
 use serde::{
     Deserialize, Deserializer,
     de::{Error, IgnoredAny, Visitor},

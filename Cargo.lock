@@ -1895,7 +1895,6 @@ dependencies = [
  "icu_locale",
  "images",
  "kurbo",
- "modules",
  "mundy",
  "network",
  "open",
@@ -1906,7 +1905,7 @@ dependencies = [
  "smithay-clipboard",
  "sys-locale",
  "text",
- "thinpane-components",
+ "thinpane-native",
  "unicode-segmentation",
  "url",
  "windows",
@@ -2553,14 +2552,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "modules"
-version = "0.0.0"
-dependencies = [
- "bytes",
- "serde",
 ]
 
 [[package]]
@@ -3846,13 +3837,12 @@ dependencies = [
  "data-url",
  "dunce",
  "encoding_rs",
- "modules",
  "network",
  "peniko",
  "serde",
  "test-bundle",
  "text",
- "thinpane-components",
+ "thinpane-native",
  "tungstenite",
  "url",
 ]
@@ -4537,12 +4527,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "thinpane-components"
+name = "thinpane-native"
 version = "0.0.0"
 dependencies = [
  "anyrender",
+ "bytes",
  "kurbo",
- "modules",
  "peniko",
  "serde",
  "text",
@@ -4553,7 +4543,7 @@ name = "thinpane-svg"
 version = "0.0.0"
 dependencies = [
  "serde",
- "thinpane-components",
+ "thinpane-native",
 ]
 
 [[package]]

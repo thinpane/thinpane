@@ -1,6 +1,6 @@
 //! Gradients and patterns.
 
-use components::{
+use native::{
     Nested,
     anyrender::{Paint, PaintScene, Pattern as Tiles, Scene},
     kurbo::{Affine, Point, Rect, Size, Vec2},

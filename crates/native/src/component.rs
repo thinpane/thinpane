@@ -1,8 +1,5 @@
 //! Native components that apps have of their own.
 
-mod context;
-mod rendered;
-
 use std::{
     any::Any,
     fmt,
@@ -12,28 +9,19 @@ use std::{
 
 use anyrender::Scene;
 use kurbo::Point;
-use modules::Value;
 use serde::de::DeserializeOwned;
 
-// What they draw with has to be of the same version.
-pub use anyrender;
-pub use kurbo;
-pub use modules::{Error, Module};
-pub use peniko;
-
-pub use context::{Context, Host, Image, ImageSource};
-pub use rendered::{Rendered, set_rendered, with_rendered};
-
-/// Lines of text, whose letters a component places itself.
-pub mod text {
-    pub use text::{Bar, Cluster, Line, Metrics, Picture, Style};
-}
+use crate::{
+    context::Context,
+    module::panic_message,
+    value::{self, Value},
+};
 
 /// A component that JavaScript finds under a name, with
 /// `codegenNativeComponent('Name')`:
 ///
 /// ```
-/// use components::{
+/// use native::{
 ///     Component, Context, View,
 ///     anyrender::{AntiAliasing, PaintScene, Scene},
 ///     kurbo::Affine,
@@ -75,7 +63,7 @@ pub struct Component {
     make: Box<Make>,
 }
 
-type Make = dyn Fn(Value) -> Result<Element, modules::ValueError> + Send + Sync;
+type Make = dyn Fn(Value) -> Result<Element, value::Error> + Send + Sync;
 
 impl Component {
     /// A view of its own, which has the styles of any other. It's made of its properties
@@ -134,10 +122,7 @@ impl Component {
         match catch_unwind(AssertUnwindSafe(|| (self.make)(properties))) {
             Ok(Ok(element)) => Ok(element),
             Ok(Err(error)) => Err(format!("{name} can't use its properties: {error}")),
-            Err(panic) => Err(format!(
-                "{name} panicked: {}",
-                modules::panic_message(&*panic)
-            )),
+            Err(panic) => Err(format!("{name} panicked: {}", panic_message(&*panic))),
         }
     }
 }

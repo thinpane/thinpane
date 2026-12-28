@@ -19,7 +19,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         component: "App",
         bundle: &bundle,
         fonts: &[],
-        modules: &[],
-        components: &[],
+        native: &[],
     })
 }

@@ -32,12 +32,7 @@ fn add_svg(app: &Path) {
         "[dependencies]",
         "[dependencies]\nsvg = { package = \"thinpane-svg\", path = \"node_modules/@thinpane/svg\" }",
     );
-    replace(
-        "src/main.rs",
-        "components: &[]",
-        "components: &[svg::components]",
-    );
-    replace("src/main.rs", "modules: &[]", "modules: &[svg::module]");
+    replace("src/main.rs", "native: &[]", "native: &[svg::native]");
     replace(
         "App.tsx",
         "import",

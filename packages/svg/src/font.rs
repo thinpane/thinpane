@@ -1,6 +1,6 @@
 //! What letters look like.
 
-use components::text;
+use native::text;
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
 use crate::length::{Length, read_if_known};

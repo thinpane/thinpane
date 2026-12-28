@@ -19,8 +19,7 @@ svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }
 And to `src/main.rs`:
 
 ```rust
-components: &[svg::components],
-modules: &[svg::module],
+native: &[svg::native],
 ```
 
 Then use `react-native-svg` as anywhere else.

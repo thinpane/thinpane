@@ -1,6 +1,6 @@
 //! What's at the corners of lines, like the heads of arrows.
 
-use components::{
+use native::{
     anyrender::{PaintScene, Scene},
     kurbo::{Affine, BezPath, PathEl, Point, Size, Vec2},
     peniko::Fill,
