@@ -66,6 +66,8 @@ fn decodes_every_format() {
         "quarters.jpg",
         "quarters.webp",
         "quarters.gif",
+        "quarters.bmp",
+        "quarters.ico",
     ] {
         let file = read(name);
         let image = Image::open(&file).unwrap();
@@ -216,7 +218,7 @@ fn ignores_broken_profiles() {
 fn rejects_other_files() {
     assert_eq!(error(b""), Error::Unsupported);
     assert_eq!(error(b"<svg></svg>"), Error::Unsupported);
-    assert_eq!(error(b"BM not enabled"), Error::Unsupported);
+    assert_eq!(error(b"II*\0 not enabled"), Error::Unsupported);
 }
 
 #[test]
@@ -232,6 +234,8 @@ fn survives_broken_files() {
         "quarters.jpg",
         "quarters.webp",
         "quarters.gif",
+        "quarters.bmp",
+        "quarters.ico",
     ] {
         let file = read(name);
         let header = &file[..file.len().min(20)];

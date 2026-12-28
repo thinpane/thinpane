@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 fast_image_resize = "6.2.0"
-image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 # The version `image` uses.
 moxcms = "0.8.1"
 peniko = "0.6"

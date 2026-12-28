@@ -39,7 +39,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::Unsupported => f.write_str("it isn't a PNG, JPEG, WebP or GIF we can decode"),
+            Self::Unsupported => {
+                f.write_str("it isn't a PNG, JPEG, WebP, GIF, BMP or ICO we can decode")
+            }
             Self::TooLarge => f.write_str("it has too many pixels"),
             Self::Broken(reason) => write!(f, "it's broken: {reason}"),
         }
