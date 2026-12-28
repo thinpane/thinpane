@@ -34,7 +34,7 @@ use smithay::{
             wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
             xdg::{
                 decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
-                shell::server::xdg_toplevel,
+                shell::server::xdg_toplevel::{self, ResizeEdge},
             },
         },
         wayland_server::{
@@ -156,6 +156,8 @@ pub struct Window {
     pub wants_title_bar: bool,
     /// How many times it asked to move with the mouse.
     pub moves: u32,
+    /// The edges that it asked to resize with the mouse, since they were last looked at.
+    pub resized: Vec<ResizeEdge>,
     /// Where it asked for the desktop's menu last.
     pub menu: Option<(i32, i32)>,
     /// What it shows.
@@ -178,6 +180,7 @@ impl Window {
             wants_attention: false,
             wants_title_bar: false,
             moves: 0,
+            resized: Vec::new(),
             menu: None,
             picture: None,
             frames: 0,
@@ -514,6 +517,10 @@ impl Compositor {
         self.windows.get(&self.current)
     }
 
+    pub fn find_window_mut(&mut self) -> Option<&mut Window> {
+        self.windows.get_mut(&self.current)
+    }
+
     fn window(&self) -> &Window {
         self.find_window().expect("the app has no such window")
     }
@@ -728,6 +735,12 @@ impl XdgShellHandler for Compositor {
     fn move_request(&mut self, window: ToplevelSurface, _: WlSeat, _: Serial) {
         if let Some(window) = self.find_toplevel(&window) {
             window.moves += 1;
+        }
+    }
+
+    fn resize_request(&mut self, window: ToplevelSurface, _: WlSeat, _: Serial, edge: ResizeEdge) {
+        if let Some(window) = self.find_toplevel(&window) {
+            window.resized.push(edge);
         }
     }
 

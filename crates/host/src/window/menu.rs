@@ -43,7 +43,7 @@ impl OpenWindow {
         };
         // Nothing else heard of the mouse meanwhile.
         if let Some(position) = menu.mouse {
-            self.pointer.move_to(position, &self.tree, &self.runtime);
+            self.move_mouse(position);
         }
         self.update_input_method();
         self.window.request_redraw();

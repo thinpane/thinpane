@@ -4,7 +4,7 @@ use kurbo::Point;
 use runtime::{Cursor, Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
 use winit::{
     event::MouseButton,
-    window::{CursorIcon, Window},
+    window::{CursorIcon, ResizeDirection, Window},
 };
 
 use crate::tree::{Target, ViewTree};
@@ -56,6 +56,8 @@ pub struct Pointer {
     selects_text: bool,
     /// What's under it.
     target: Option<Target>,
+    /// The edge of the window that it would resize. Then nothing is under it.
+    edge: Option<ResizeDirection>,
     /// What it looks like.
     shown_cursor: Option<Cursor>,
 }
@@ -78,7 +80,10 @@ impl Pointer {
 
     /// Makes it look like the view under it wants.
     pub fn update_cursor(&mut self, window: &Window) {
-        let cursor = self.target.map_or(Cursor::Default, |target| target.cursor);
+        let cursor = match self.edge {
+            Some(edge) => resize_cursor(edge),
+            None => self.target.map_or(Cursor::Default, |target| target.cursor),
+        };
         if self.shown_cursor.replace(cursor) != Some(cursor) {
             if let Some(icon) = icon(cursor) {
                 window.set_cursor(icon);
@@ -90,6 +95,7 @@ impl Pointer {
     /// Makes it look as usual, whatever is under it.
     pub fn reset_cursor(&mut self, window: &Window) {
         self.target = None;
+        self.edge = None;
         self.update_cursor(window);
     }
 
@@ -134,9 +140,22 @@ impl Pointer {
         self.modifiers = modifiers;
     }
 
-    pub fn move_to(&mut self, position: Point, tree: &ViewTree, runtime: &Runtime) {
+    pub fn edge(&self) -> Option<ResizeDirection> {
+        self.edge
+    }
+
+    /// There's none while a button is held, as what it's held on follows the mouse anywhere.
+    pub fn set_edge(&mut self, edge: Option<ResizeDirection>) {
+        self.edge = edge.filter(|_| self.buttons == 0);
+    }
+
+    /// Has to be followed by [`Pointer::report_position`].
+    pub fn place(&mut self, position: Point) {
         self.position = position;
         self.is_inside = true;
+    }
+
+    pub fn report_position(&mut self, tree: &ViewTree, runtime: &Runtime) {
         let target = self.find_target(tree);
         self.report_move(target, -1, tree, runtime);
         self.touch(TouchPhase::Move, runtime);
@@ -212,7 +231,10 @@ impl Pointer {
     }
 
     fn find_target(&mut self, tree: &ViewTree) -> Option<Target> {
-        self.target = self.position().and_then(|position| tree.hit_test(position));
+        self.target = self
+            .position()
+            .filter(|_| self.edge.is_none())
+            .and_then(|position| tree.hit_test(position));
         self.target
     }
 
@@ -304,6 +326,19 @@ fn number(button: MouseButton) -> Option<(i32, i32)> {
         MouseButton::Back => Some((3, 8)),
         MouseButton::Forward => Some((4, 16)),
         MouseButton::Other(_) => None,
+    }
+}
+
+fn resize_cursor(edge: ResizeDirection) -> Cursor {
+    match edge {
+        ResizeDirection::East => Cursor::EResize,
+        ResizeDirection::North => Cursor::NResize,
+        ResizeDirection::NorthEast => Cursor::NEResize,
+        ResizeDirection::NorthWest => Cursor::NWResize,
+        ResizeDirection::South => Cursor::SResize,
+        ResizeDirection::SouthEast => Cursor::SEResize,
+        ResizeDirection::SouthWest => Cursor::SWResize,
+        ResizeDirection::West => Cursor::WResize,
     }
 }
 

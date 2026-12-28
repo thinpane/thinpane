@@ -13,6 +13,7 @@ mod picture;
 use std::{
     env,
     io::{self, Read},
+    mem,
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::{Child, Command, ExitStatus},
     sync::{Arc, mpsc::channel},
@@ -614,6 +615,26 @@ impl App {
         self.compositor
             .find_window()
             .map_or(0, |window| window.moves)
+    }
+
+    /// Runs the app until the window asks to resize with the mouse from an edge, like `Top` or
+    /// `BottomLeft`. Before that, it must not have asked for another.
+    #[track_caller]
+    pub fn wait_for_resize(&mut self, edge: &str) {
+        self.wait_for_window(
+            |window| !window.resized.is_empty(),
+            "the window isn't resized",
+        );
+        let resized = self.take_resized();
+        assert_eq!(resized, [edge]);
+    }
+
+    /// The edges that the window has asked to resize from since the last time.
+    pub fn take_resized(&mut self) -> Vec<String> {
+        let window = self.compositor.find_window_mut();
+        let edges = window.map(|window| mem::take(&mut window.resized));
+        let edges = edges.unwrap_or_default();
+        edges.iter().map(|edge| format!("{edge:?}")).collect()
     }
 
     /// Runs the app until it asks for the desktop's menu for the window, at a point in it.

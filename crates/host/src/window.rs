@@ -7,6 +7,7 @@ mod keyboard;
 mod menu;
 mod mouse;
 mod pull;
+mod resizing;
 mod scrolling;
 mod title_bar;
 
@@ -535,6 +536,7 @@ impl OpenWindow {
         self.frames.forget();
         self.report_metrics(font_scale);
         self.report_state();
+        self.find_edge();
         self.window.request_redraw();
     }
 

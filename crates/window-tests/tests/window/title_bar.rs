@@ -71,6 +71,41 @@ fn maximizes_with_double_clicks() {
 }
 
 #[test]
+fn resizes_from_the_edges() {
+    let mut app = open("TitleBar", 200, 100);
+    app.wait_for(is_ready);
+    for (x, y, edge, cursor) in [
+        (100, 0, "Top", "n-resize"),
+        (100, 99, "Bottom", "s-resize"),
+        (0, 50, "Left", "w-resize"),
+        (199, 50, "Right", "e-resize"),
+        (0, 0, "TopLeft", "nw-resize"),
+        (190, 2, "TopRight", "ne-resize"),
+        (2, 90, "BottomLeft", "sw-resize"),
+        (199, 99, "BottomRight", "se-resize"),
+    ] {
+        app.click(x, y);
+        app.wait_for_resize(edge);
+        app.wait_for_cursor(Some(cursor));
+    }
+    // The button in the corner is only pressed away from it.
+    app.click(25, 20);
+    app.wait_for(counts(1));
+    app.wait_for_cursor(Some("default"));
+    // What's held can be dragged to an edge.
+    app.press();
+    app.move_mouse(1, 20);
+    app.release();
+    app.wait_for(counts(2));
+
+    app.maximize(true);
+    app.wait_for(|picture| picture.width() == 400);
+    app.click(0, 20);
+    app.wait_for(counts(3));
+    assert!(app.take_resized().is_empty());
+}
+
+#[test]
 fn opens_the_menu_of_the_window() {
     let mut app = open("TitleBar", 200, 100);
     app.wait_for(is_ready);

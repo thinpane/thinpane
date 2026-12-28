@@ -43,7 +43,10 @@ impl OpenWindow {
         }
         // JavaScript looks up where the pressed view is.
         self.report_scrolling();
-        if self.press_on_menu(button) || self.press_on_scrollbar(button) {
+        if self.press_on_menu(button)
+            || self.press_on_edge(button)
+            || self.press_on_scrollbar(button)
+        {
             return;
         }
         self.pointer.press(button, &self.tree, &self.runtime);
@@ -84,8 +87,10 @@ impl OpenWindow {
         }
     }
 
-    fn move_mouse(&mut self, position: Point) {
-        self.pointer.move_to(position, &self.tree, &self.runtime);
+    pub(super) fn move_mouse(&mut self, position: Point) {
+        self.pointer.place(position);
+        self.find_edge();
+        self.pointer.report_position(&self.tree, &self.runtime);
         self.pointer.update_cursor(&self.window);
         self.touch_scrollbars();
     }
