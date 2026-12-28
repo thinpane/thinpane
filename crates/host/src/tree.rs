@@ -554,6 +554,7 @@ mod tests {
             backgrounds: Vec::new(),
             shadows: Vec::new(),
             filters: Vec::new(),
+            backdrop_filters: Vec::new(),
             opacity: 1.0,
             blend_mode: runtime::BlendMode::Normal,
             isolated: false,

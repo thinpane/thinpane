@@ -1,4 +1,16 @@
 // What apps have here besides React Native.
 
+import {type ViewStyle as Style} from 'react-native';
+
+declare module 'react-native' {
+  interface ViewStyle {
+    /**
+     * Changes what's behind the view, with the same values as `filter`, like `blur(16px)`. In a
+     * half-transparent view or one with a `filter`, that's only what's in there too.
+     */
+    readonly backdropFilter?: Style['filter'];
+  }
+}
+
 export {useShortcut} from './shortcuts';
 export {useCloseRequest, useWindow, useWindowTitle, Window, WindowDragArea} from './window';

@@ -57,6 +57,11 @@ fn filters() {
 }
 
 #[test]
+fn backdrop_filters() {
+    assert_screenshot("BackdropFilters", 420, 240);
+}
+
+#[test]
 fn lists() {
     assert_screenshot("Lists", 740, 240);
 }

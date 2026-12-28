@@ -71,6 +71,8 @@ pub mod ffi {
         shadows: Vec<BoxShadow>,
         /// Applied in order to the view with everything in it.
         filters: Vec<Filter>,
+        /// Applied in order to what's behind the view.
+        backdrop_filters: Vec<Filter>,
         opacity: f32,
         /// How it mixes with what's behind it.
         blend_mode: BlendMode,

@@ -7,10 +7,12 @@
 namespace facebook::react::HostPlatformViewTraitsInitializer {
 
 // Whether a view has to be mounted with its children in it. React Native only knows of
-// some of what assistive tools are told, and misses shadows without a color.
+// some of what assistive tools are told, misses shadows without a color, and has no
+// `backdropFilter`.
 inline bool formsStackingContext(const ViewProps& props) {
   return props.role || !props.accessibilityRole.empty() || !props.accessibilityLabel.empty() ||
-      !props.accessibilityLabelledBy.value.empty() || props.shadowOpacity > 0;
+      !props.accessibilityLabelledBy.value.empty() || props.shadowOpacity > 0 ||
+      !props.backdropFilter.empty();
 }
 
 // Whether a view has to be mounted, even if it shows nothing.

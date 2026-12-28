@@ -181,6 +181,38 @@ function Filters() {
   );
 }
 
+// Each changes the stripes behind it: blurred without anything else to draw, tinted, turned and
+// with a child that reaches out of it, with a border and blurred itself, faded, inverted, in a
+// view that cuts it off, and across the edges of the window.
+function BackdropFilters() {
+  const cell = (backdropFilter, style, child) => (
+    <View
+      style={[styles.cell, {backgroundColor: undefined, borderRadius: 20, backdropFilter}, style]}
+    >
+      {child}
+    </View>
+  );
+  const stripes = {
+    backgroundImage: 'linear-gradient(to right, #ff0000 50%, #0000ff 50%)',
+    backgroundSize: '30px 100%',
+  };
+  const child = <View style={[styles.corner, {top: 60, left: 60, backgroundColor: '#00ff00'}]} />;
+  return (
+    <View style={[styles.window, styles.grid, stripes]}>
+      {cell('blur(8px)')}
+      {cell([{blur: 8}], {backgroundColor: '#ffffff80'})}
+      {cell('blur(8px)', {transform: [{rotate: '30deg'}]}, child)}
+      {cell('blur(8px)', {borderWidth: 5, borderColor: '#ffff00', filter: 'blur(2px)'}, child)}
+      {cell('blur(8px)', {backgroundColor: '#ffffff80', opacity: 0.5}, child)}
+      {cell('invert(1)')}
+      <View style={[styles.cell, {backgroundColor: undefined, overflow: 'hidden'}]}>
+        {cell('blur(8px)', {left: 20, top: 20})}
+      </View>
+      {cell('blur(8px)', {position: 'absolute', right: -20, bottom: -20, width: 200})}
+    </View>
+  );
+}
+
 // Each view turns around its middle, and has a red box in its top left corner.
 function Transforms() {
   const cell = (style, child) => (
@@ -413,6 +445,7 @@ AppRegistry.registerComponent('Shadows', () => Shadows);
 AppRegistry.registerComponent('OldShadows', () => OldShadows);
 AppRegistry.registerComponent('Gradients', () => Gradients);
 AppRegistry.registerComponent('Filters', () => Filters);
+AppRegistry.registerComponent('BackdropFilters', () => BackdropFilters);
 AppRegistry.registerComponent('Blending', () => Blending);
 AppRegistry.registerComponent('Stacking', () => Stacking);
 AppRegistry.registerComponent('Images', () => Images);

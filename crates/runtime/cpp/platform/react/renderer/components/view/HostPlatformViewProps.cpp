@@ -1,5 +1,6 @@
 #include "HostPlatformViewProps.h"
 
+#include <react/renderer/components/view/FilterPropsConversions.h>
 #include <react/renderer/core/propsConversions.h>
 
 namespace facebook::react {
@@ -9,7 +10,9 @@ HostPlatformViewProps::HostPlatformViewProps(
     const HostPlatformViewProps& sourceProps,
     const RawProps& rawProps)
     : BaseViewProps(context, sourceProps, rawProps),
-      focusable(convertRawProp(context, rawProps, "focusable", sourceProps.focusable, false)) {}
+      focusable(convertRawProp(context, rawProps, "focusable", sourceProps.focusable, false)),
+      backdropFilter(convertRawProp(
+          context, rawProps, "backdropFilter", sourceProps.backdropFilter, {})) {}
 
 void HostPlatformViewProps::setProp(
     const PropsParserContext& context,
@@ -20,7 +23,10 @@ void HostPlatformViewProps::setProp(
 
   static auto defaults = HostPlatformViewProps{};
 
-  switch (hash) { RAW_SET_PROP_SWITCH_CASE_BASIC(focusable); }
+  switch (hash) {
+    RAW_SET_PROP_SWITCH_CASE_BASIC(focusable);
+    RAW_SET_PROP_SWITCH_CASE_BASIC(backdropFilter);
+  }
 }
 
 } // namespace facebook::react

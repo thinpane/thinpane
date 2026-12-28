@@ -21,17 +21,7 @@ impl ViewTree {
                 continue;
             }
             if opacity < 1.0 {
-                let clip = window.expand();
-                let blend = BlendMode::default();
-                scene.push_layer(
-                    Fill::NonZero,
-                    blend,
-                    opacity,
-                    Affine::IDENTITY,
-                    &clip,
-                    None,
-                    None,
-                );
+                push_see_through(scene, window, opacity);
             }
             self.draw_view(modal.tag, scene, window, transform * moved);
             if opacity < 1.0 {
@@ -67,9 +57,61 @@ impl ViewTree {
             return;
         }
         let transform = transform * placement(data);
+        let Some((filter, area)) = filter::backdrop(data) else {
+            self.draw_view_itself(tag, scene, visible, transform, data.opacity);
+            return;
+        };
+        let is_faded = data.opacity < 1.0;
+        let area = transform.transform_rect_bbox(area);
+        let seen = area.intersect(visible);
+        let all = if is_faded {
+            let drawn = grow(self.extent(view, data).drawn, filter::reach(data));
+            area.union(transform.transform_rect_bbox(drawn.inflate(1.0, 1.0)))
+        } else {
+            area
+        };
+        let all = all.intersect(visible);
+        if all.is_zero_area() {
+            return;
+        }
+        // Filters repeat the last pixels of the layer they're in for what's past its edge. In
+        // the window's own, that would be the shadow around the app.
+        let has_layer = is_faded || seen != area;
+        if has_layer {
+            push_see_through(scene, all, data.opacity);
+        }
+        scene.push_layer(
+            Fill::NonZero,
+            BlendMode::default(),
+            1.0,
+            transform,
+            &boxes::frame(data),
+            None,
+            Some(Arc::new(filter)),
+        );
+        scene.pop_layer();
+        if has_layer && !is_faded {
+            scene.pop_layer();
+        }
+        self.draw_view_itself(tag, scene, visible, transform, 1.0);
+        if is_faded {
+            scene.pop_layer();
+        }
+    }
+
+    /// Draws a view without what it does to what's behind it. `transform` is its own.
+    fn draw_view_itself(
+        &self,
+        tag: i32,
+        scene: &mut impl PaintScene,
+        visible: Rect,
+        transform: Affine,
+        opacity: f32,
+    ) {
+        let (view, data) = self.mounted(tag);
         // The view and its children fade and mix as one, wherever they overlap.
         let blend = blend(data.blend_mode);
-        let is_group = data.opacity < 1.0
+        let is_group = opacity < 1.0
             || blend != BlendMode::default()
             || data.isolated
             || !data.filters.is_empty();
@@ -96,7 +138,7 @@ impl ViewTree {
             scene.push_layer(
                 Fill::NonZero,
                 blend,
-                data.opacity,
+                opacity,
                 layer_transform,
                 &clip,
                 filter.map(Arc::new),
@@ -156,6 +198,21 @@ impl ViewTree {
             scene.pop_layer();
         }
     }
+}
+
+/// Starts a layer that fades. It has what's behind it too, for views that change that, and
+/// looks the same as without if there are none. `area` is in physical pixels.
+fn push_see_through(scene: &mut impl PaintScene, area: Rect, opacity: f32) {
+    let area = area.expand();
+    scene.push_layer(
+        Fill::NonZero,
+        BlendMode::default(),
+        opacity,
+        Affine::IDENTITY,
+        &area,
+        None,
+        Some(Arc::new(filter::unchanged(area))),
+    );
 }
 
 /// Moves by whole physical pixels, so that what's scrolled stays sharp.
@@ -245,6 +302,32 @@ mod tests {
         }];
         // In a layer.
         assert_eq!(drawn(&tree).len(), 3);
+    }
+
+    #[test]
+    fn filters_what_is_behind() {
+        let mut tree = ViewTree::new(ROOT_TAG);
+        insert(&mut tree, 2, ROOT_TAG, 0, view(40.0, 40.0, 20.0, 20.0));
+        data(&mut tree, 2).backdrop_filters = vec![Filter {
+            kind: FilterKind::Blur,
+            amount: 2.0,
+            offset: Offset { x: 0.0, y: 0.0 },
+            color: 0,
+        }];
+        // A layer without anything in it, and the background.
+        assert_eq!(drawn(&tree).len(), 3);
+        // At the edge of the window, in a copy of what's there.
+        data(&mut tree, 2).frame.x = 0.0;
+        assert_eq!(drawn(&tree).len(), 5);
+        // Fades together with the background.
+        data(&mut tree, 2).opacity = 0.5;
+        let commands = drawn(&tree);
+        assert_eq!(commands.len(), 5);
+        assert!(matches!(&commands[0], RenderCommand::PushLayer(layer) if layer.alpha == 0.5));
+        assert!(matches!(&commands[3], RenderCommand::Fill(_)));
+        // Out of view.
+        data(&mut tree, 2).frame.x = -60.0;
+        assert!(drawn(&tree).is_empty());
     }
 
     #[test]

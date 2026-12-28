@@ -108,7 +108,8 @@ fn grow(rect: Rect, edges: &Edges) -> Rect {
     )
 }
 
-fn frame(data: &ViewData) -> NonUniformRoundedRect {
+/// A view's own box, with its round corners.
+pub fn frame(data: &ViewData) -> NonUniformRoundedRect {
     NonUniformRoundedRect::new(size(data).to_rect(), radii(&data.corner_radii))
 }
 

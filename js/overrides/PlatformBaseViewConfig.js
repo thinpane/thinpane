@@ -1,5 +1,6 @@
 // The properties every native view has. Others don't reach native code.
 
+import {filterAttribute} from '#react-native/Libraries/Components/View/ReactNativeStyleAttributes';
 import AndroidViewConfig from '#react-native/Libraries/NativeComponent/BaseViewConfig';
 
 export default {
@@ -14,6 +15,7 @@ export default {
     accessibilityElementsHidden: true,
     accessibilityViewIsModal: true,
     onAccessibilityTap: true,
+    backdropFilter: filterAttribute,
     cursor: true,
     shadowOffset: true,
     shadowOpacity: true,
@@ -24,5 +26,10 @@ export default {
     onPointerDownCapture: true,
     onPointerUp: true,
     onPointerUpCapture: true,
+    style: {
+      ...AndroidViewConfig.validAttributes.style,
+      // Not in React Native yet.
+      backdropFilter: filterAttribute,
+    },
   },
 };

@@ -112,6 +112,36 @@ fn fades() {
 }
 
 #[test]
+fn blurs_what_is_behind() {
+    let mut app = open("BlurringModal", 100, 100);
+    // How much blue there is just left of the middle.
+    let blue = |picture: &Picture| picture.pixel(45, 50)[2];
+    app.wait_for(|picture| is(picture, (45, 50), RED));
+    for is_opening in [true, false] {
+        app.click(20, 50);
+        let mut seen = Vec::new();
+        let look = |picture: &Picture| {
+            // It's the same up to the edges of the window.
+            assert!(picture.pixel(45, 0)[2].abs_diff(blue(picture)) <= 2);
+            seen.push(blue(picture));
+        };
+        app.watch(Duration::from_millis(600), 60, |_| {}, look);
+        if !is_opening {
+            seen.reverse();
+        }
+        let end = *seen.last().unwrap();
+        assert!((70..127).contains(&end), "{seen:?}");
+        assert_eq!(seen[0], 0);
+        // Little by little.
+        assert!(seen.is_sorted(), "{seen:?}");
+        assert!(
+            seen.iter().any(|blue| (5..end - 5).contains(blue)),
+            "{seen:?}"
+        );
+    }
+}
+
+#[test]
 fn slides() {
     for pictures in watch("SlidingModal") {
         let is_between =

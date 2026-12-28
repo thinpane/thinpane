@@ -59,6 +59,24 @@ function MovingModal({animationType}) {
   );
 }
 
+// A press opens a modal that blurs what's behind it, which is red on the left and blue on the
+// right. Another closes it again.
+function BlurringModal() {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <Pressable onPress={() => setIsOpen(true)} style={{flex: 1, flexDirection: 'row'}}>
+      <View style={{flex: 1, backgroundColor: '#ff0000'}} />
+      <View style={{flex: 1, backgroundColor: '#0000ff'}} />
+      <Modal transparent visible={isOpen} animationType="fade">
+        <Pressable
+          onPress={() => setIsOpen(false)}
+          style={{flex: 1, backdropFilter: 'blur(16px)'}}
+        />
+      </Modal>
+    </Pressable>
+  );
+}
+
 // The modal closes 100 ms after it opens.
 function FlashingModal() {
   const [isOpen, setIsOpen] = useState(false);
@@ -122,4 +140,5 @@ AppRegistry.registerComponent('Alerts', () => Alerts);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);
 AppRegistry.registerComponent('SlidingModal', () => () => <MovingModal animationType="slide" />);
+AppRegistry.registerComponent('BlurringModal', () => BlurringModal);
 AppRegistry.registerComponent('FlashingModal', () => FlashingModal);

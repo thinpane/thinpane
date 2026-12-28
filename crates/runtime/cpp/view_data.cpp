@@ -545,6 +545,10 @@ ViewData toViewData(const react::ShadowView& shadowView) {
     filters.push_back(toFilter(function));
   }
   addShadow(props, shadows, filters);
+  rust::Vec<Filter> backdropFilters;
+  for (const auto& function : props.backdropFilter) {
+    backdropFilters.push_back(toFilter(function));
+  }
   // Drawing is flat, so the parts of the matrix about depth aren't used.
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
   const auto& matrix = transform.matrix;
@@ -570,6 +574,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
       .backgrounds = toBackgrounds(props),
       .shadows = std::move(shadows),
       .filters = std::move(filters),
+      .backdrop_filters = std::move(backdropFilters),
       .opacity = props.opacity,
       .blend_mode = toBlendMode(props.mixBlendMode),
       .isolated = props.isolation == react::Isolation::Isolate,

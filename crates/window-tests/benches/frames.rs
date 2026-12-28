@@ -76,8 +76,10 @@ mod linux {
         for (app, size, speed) in [
             ("Chat", small, SLOW),
             ("FadedChat", small, SLOW),
+            ("BlurredChat", small, SLOW),
             ("Chat", large, SLOW),
             ("FadedChat", large, SLOW),
+            ("BlurredChat", large, SLOW),
             ("List", small, SLOW),
             ("List", small, FAST),
             ("List", small, FASTEST),

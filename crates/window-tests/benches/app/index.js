@@ -217,6 +217,21 @@ function Icons() {
 AppRegistry.registerComponent('Icons', () => Icons);
 AppRegistry.registerComponent('Chat', () => Chat);
 AppRegistry.registerComponent('FadedChat', () => () => <Chat faded />);
+AppRegistry.registerComponent('BlurredChat', () => () => (
+  <View style={{flex: 1}}>
+    <Chat />
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        width: '100%',
+        height: 200,
+        backgroundColor: '#ffffff80',
+        backdropFilter: 'blur(16px)',
+      }}
+    />
+  </View>
+));
 AppRegistry.registerComponent('List', () => List);
 AppRegistry.registerComponent('Photos', () => Photos);
 AppRegistry.registerComponent('PhotosOnPress', () => PhotosOnPress);

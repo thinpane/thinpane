@@ -22,6 +22,8 @@ class HostPlatformViewProps : public BaseViewProps {
       const RawValue& value);
 
   bool focusable{false};
+  // Like `filter`, for what's behind the view.
+  std::vector<FilterFunction> backdropFilter{};
 };
 
 } // namespace facebook::react
