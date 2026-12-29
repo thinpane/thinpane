@@ -500,6 +500,25 @@ const styles = StyleSheet.create({
 AppRegistry.registerComponent('App', () => App);
 AppRegistry.registerComponent('Button', () => Button);
 AppRegistry.registerComponent('CutText', () => CutText);
+
+// Takes a few milliseconds to lay out.
+function ManyViews() {
+  const [color, setColor] = useState('red');
+  global.setColor = setColor;
+  return (
+    <>
+      <View style={{height: 10, backgroundColor: color}} />
+      <View>{manyViews}</View>
+    </>
+  );
+}
+
+const manyViews = Array.from({length: 3000}, (_, index) => (
+  <View key={index} style={{height: 1, marginRight: '10%'}} />
+));
+
+AppRegistry.registerComponent('ManyViews', () => ManyViews);
+
 // Says what its modal hears and how large it is, and closes it when it's asked to.
 function Modals() {
   const [isOpen, setIsOpen] = useState(true);

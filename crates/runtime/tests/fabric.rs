@@ -702,6 +702,31 @@ fn lays_out_again_when_resized() {
 }
 
 #[test]
+fn lays_out_again_when_resized_while_rendering() {
+    let mut app = App::start("ManyViews");
+    app.update_until(is_mounted);
+    let mut stale = Vec::new();
+    // Later each time, as it only matters while React's own layout runs.
+    for (attempt, color) in (0..40).zip(["blue", "red"].into_iter().cycle()) {
+        let width = 200.0 + attempt as f32;
+        app.run(&format!("setColor('{color}')"));
+        thread::sleep(Duration::from_micros(250) * attempt);
+        app.runtime
+            .resize(ROOT_TAG, WindowMetrics { width, ..WINDOW });
+        let color = if color == "red" {
+            0xffff_0000
+        } else {
+            0xff00_00ff
+        };
+        app.update_until(|tree| tree.views()[0].background_color == color);
+        if app.tree.views()[0].frame.width != width {
+            stale.push(attempt);
+        }
+    }
+    assert!(stale.is_empty(), "kept the old layout: {stale:?}");
+}
+
+#[test]
 fn has_text_as_large_as_the_user_wants() {
     let window = |font_scale| WindowMetrics {
         font_scale,
