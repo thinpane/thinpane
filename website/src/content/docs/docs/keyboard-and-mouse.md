@@ -1,0 +1,97 @@
+---
+title: Keyboard and mouse
+description: Shortcuts, key events, focus, hovering, cursors and right clicks.
+---
+
+## Shortcuts
+
+`useShortcut` calls a function when keys are pressed in the component's window, whatever has the
+focus:
+
+```tsx title="App.tsx"
+import {useState} from 'react';
+import {Text, View} from 'react-native';
+import {useShortcut} from 'thinpane';
+
+export default function App() {
+  const [isOpen, setIsOpen] = useState(false);
+  useShortcut('Mod+K', () => setIsOpen(true));
+  useShortcut('Escape', isOpen ? () => setIsOpen(false) : null);
+  return (
+    <View style={{padding: 20}}>
+      <Text>{isOpen ? 'Search is open' : 'Press Ctrl+K or Command+K'}</Text>
+    </View>
+  );
+}
+```
+
+- `Mod` is Command on macOS and Ctrl elsewhere. There are `Ctrl`, `Alt`, `Shift` and `Meta` too.
+- Letters and digits can have any of them, like `Mod+Shift+K`.
+- Other characters are written as they're typed, so `?` and not `Shift+/`.
+- The other keys are `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Backspace`, `Delete`,
+  `End`, `Enter`, `Escape`, `Home`, `Insert`, `PageDown`, `PageUp`, `Space`, `Tab`, and `F1` to
+  `F12`.
+- With `null`, the keys do what they would without the shortcut.
+- If several components want the same keys, the last one to ask gets them.
+- While the user types in a `TextInput`, keys without Ctrl, Alt or Meta go to the text. `Escape`
+  still works.
+
+## Keys
+
+The view that has the focus gets React Native's `onKeyDown` and `onKeyUp`, and so do the views
+around it. `key` and `code` have the same names as on the web.
+
+```tsx
+<Pressable onKeyDown={event => console.log(event.nativeEvent.key)} />
+```
+
+## Focus
+
+Tab and Shift+Tab move the focus, and Enter or Space press what has it. `Pressable`, buttons and
+fields can have it. For other views, set `tabIndex={0}`. Views have `onFocus`, `onBlur` and, with
+a ref, `focus()`.
+
+An outline shows where the focus is, but only when the keyboard moved it.
+
+Without anything else to do, the arrows, Page Up, Page Down, Home, End and Space scroll.
+
+## Mouse
+
+- `Pressable` has `onHoverIn` and `onHoverOut`. All views have `onPointerEnter`,
+  `onPointerLeave` and the other pointer events.
+- `onPress` is only for the left button. For the right one, use `onPointerDown`:
+
+```tsx title="App.tsx"
+import {useState} from 'react';
+import {Pressable, Text} from 'react-native';
+
+export default function App() {
+  const [isHovered, setIsHovered] = useState(false);
+  const [clicks, setClicks] = useState('none yet');
+  return (
+    <Pressable
+      onHoverIn={() => setIsHovered(true)}
+      onHoverOut={() => setIsHovered(false)}
+      onPress={() => setClicks('left')}
+      onPointerDown={event => {
+        if (event.nativeEvent.button === 2) {
+          setClicks('right');
+        }
+      }}
+      style={{
+        flex: 1,
+        padding: 20,
+        cursor: 'pointer',
+        backgroundColor: isHovered ? 'gold' : 'white',
+      }}>
+      <Text>Last click: {clicks}</Text>
+    </Pressable>
+  );
+}
+```
+
+The `cursor` style takes the names that CSS has, like `text`, `grab` or `ew-resize`. React
+Native's types only know `auto` and `pointer`, so TypeScript needs a cast for the others.
+
+Text fields and `selectable` text have a menu for the right button already.
+`contextMenuHidden` turns off the one of a field.

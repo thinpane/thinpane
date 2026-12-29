@@ -74,6 +74,8 @@ Changes to React Native are patches, which `patches/README.md` lists and explain
   link. React Native JavaScript modules with no desktop version are replaced
   through Metro's resolver.
 - Remove what's unused.
+- What works in another way than in React Native, or not at all, is in the docs'
+  `differences.md`. Keep it up to date.
 - Check current versions and docs of libraries; don't rely on memory.
 - Ask for missing tools to be installed instead of working around them.
 - Short commit messages, with no attribution lines.

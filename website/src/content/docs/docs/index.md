@@ -4,7 +4,7 @@ description: Make a desktop app with React Native, and run it.
 ---
 
 Thinpane runs React Native apps on the desktop, without a browser inside. You use the same
-components, styles and APIs as on phones.
+components, styles and APIs as on phones, with a [few differences](/docs/differences/).
 
 :::caution
 This is an early prototype, and anything can still change. It's built and tested on Linux, works
@@ -17,7 +17,14 @@ Rust, Node, Python, Clang, CMake and Ninja, and a few more things on each system
 
 ### Linux
 
-The development packages of ICU, libxkbcommon, Fontconfig and FreeType. Apps run on Wayland only.
+The development packages of ICU, libxkbcommon, Fontconfig and FreeType. On Fedora, that's:
+
+```sh
+sudo dnf install clang cmake ninja-build python3 \
+  libicu-devel libxkbcommon-devel fontconfig-devel freetype-devel
+```
+
+Other distributions have the same under similar names. Apps run on Wayland only.
 
 ### Windows
 
@@ -43,6 +50,12 @@ Edit `App.tsx`, and the window follows.
 
 In the terminal, `r` reloads the app, `j` debugs it and `q` quits.
 
+| File | What it's for |
+| --- | --- |
+| `App.tsx` | What the app shows |
+| `index.ts` | Registers it with React Native |
+| `src/main.rs` | Its [name, size, fonts and native code](/docs/app/) |
+
 ## Build it for release
 
 ```sh
@@ -51,3 +64,10 @@ npm run build
 
 This makes `target/release/my-app`, which needs the files next to it. There's nothing to package
 apps with yet.
+
+## Next
+
+- [Set up your app](/docs/app/): its name, size, colors and fonts.
+- [Windows](/docs/windows/): titles, closing, several windows and title bars of your own.
+- [Keyboard and mouse](/docs/keyboard-and-mouse/): shortcuts, focus, hovering and cursors.
+- [Native code](/docs/native-code/): functions and components in Rust.

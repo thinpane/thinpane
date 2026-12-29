@@ -17,7 +17,15 @@ export default defineConfig({
       social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/thinpane/thinpane'}],
       editLink: {baseUrl: 'https://github.com/thinpane/thinpane/edit/main/website/'},
       customCss: ['@fontsource-variable/geist', './src/docs.css'],
-      sidebar: [{label: 'Get started', slug: 'docs'}],
+      sidebar: [
+        'docs',
+        'docs/app',
+        'docs/windows',
+        'docs/keyboard-and-mouse',
+        'docs/native-code',
+        'docs/svg',
+        'docs/differences',
+      ],
     }),
   ],
 });
