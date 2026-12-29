@@ -125,6 +125,9 @@ export default function App() {
 - The selection stays in the area, so two next to each other don't mix.
 - Dragging can also start next to text, but not on a button or something else that can have the
   focus.
+- Shift with a click or the arrows extends the selection, and Ctrl+A or Command+A selects all of
+  the area.
+- Views scroll while the mouse is held past their edge.
 - There's a line break between copied texts, or a tab if they're side by side.
 - Rows of a list that aren't mounted can't be selected. The selection ends when the row it starts
   or ends in is removed.

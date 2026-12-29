@@ -107,14 +107,13 @@ fn scrolls_while_selecting() {
     app.release();
     assert_eq!(copied(&mut app), TEXT.split_once('\n').unwrap().1);
 
-    // Moving out of the view scrolls too.
+    // Holding the mouse out of the view scrolls too.
     app.turn_wheel(-5);
     wait_for_scrolling(&mut app);
     app.move_mouse(1, 15);
     app.press();
-    for y in 110..130 {
-        app.move_mouse(199, y);
-    }
+    app.move_mouse(199, 130);
+    wait_for_scrolling(&mut app);
     app.release();
     assert_eq!(copied(&mut app), TEXT);
 }
@@ -211,6 +210,13 @@ fn selects_across_texts() {
     app.click(200, 165);
     app.press_key(&[Key::Ctrl], Key::A);
     assert_eq!(copied(&mut app), ALL);
+
+    // With the keyboard, from the end of the first line.
+    app.click(200, 12);
+    for _ in 0..3 {
+        app.press_key(&[Key::Shift], Key::Right);
+    }
+    assert_eq!(copied(&mut app), "\n\nt");
 }
 
 #[test]

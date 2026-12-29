@@ -669,10 +669,11 @@ impl OpenWindow {
             // What's under a mouse that selects is another text now.
             self.drag_text();
         }
+        let is_scrolling = self.scroll_selection(now);
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction(self.root()));
-        let is_moving = self.tree.move_modals(now) || is_gliding;
+        let is_moving = self.tree.move_modals(now) || is_gliding || is_scrolling;
         // The app may have taken the focus from its field, or removed the text.
         let text = self.tree.menu().map(|(text, _)| text);
         if self

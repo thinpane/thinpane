@@ -132,6 +132,11 @@ impl Pointer {
         self.selects_text
     }
 
+    /// Whether the main button is held and selects text.
+    pub fn is_selecting(&self) -> bool {
+        self.pressed.is_some() && self.selects_text
+    }
+
     /// Whether the mouse has moved away from where the main button was pressed, which has to
     /// still be held.
     pub fn is_dragged(&self) -> bool {

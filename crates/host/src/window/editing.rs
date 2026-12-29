@@ -1,5 +1,7 @@
 //! Selecting and changing text, with the mouse, keys and input methods.
 
+use std::time::Instant;
+
 use kurbo::Point;
 use text::Unit;
 use winit::event::Ime;
@@ -52,13 +54,26 @@ impl OpenWindow {
                 return;
             }
             if self.pointer.select_text(&self.runtime) {
-                self.tree.drag_selection(position);
+                let size = self.size();
+                self.tree.drag_selection(position, size);
                 self.window.request_redraw();
             }
         } else if self.tree.drag_field(target.tag, position) {
             self.report_editing();
             self.window.request_redraw();
         }
+    }
+
+    /// Scrolls while the mouse is held past the edge of what it selects. Has to be called for
+    /// each frame. Returns whether another one is needed.
+    pub(super) fn scroll_selection(&mut self, now: Instant) -> bool {
+        let (position, size) = (self.pointer.position(), self.size());
+        let scrolls = self.pointer.is_selecting()
+            && position.is_some_and(|position| self.tree.scroll_selection(position, size, now));
+        if scrolls {
+            self.drag_text();
+        }
+        scrolls
     }
 
     /// Returns whether the key means something in the focused `TextInput`, or else for the

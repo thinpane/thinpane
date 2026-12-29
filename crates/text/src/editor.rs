@@ -469,6 +469,68 @@ impl Editor {
         }
     }
 
+    /// Whether the cursor has nowhere to go in this text.
+    pub fn is_at_edge(&self, motion: Motion) -> bool {
+        if self.layout.blocks.is_empty() {
+            return true;
+        }
+        let stays = |right, by_word| self.step(self.focus, right, by_word) == self.focus;
+        match motion {
+            Motion::Left => stays(false, false),
+            Motion::Right => stays(true, false),
+            Motion::WordLeft => stays(false, true),
+            Motion::WordRight => stays(true, true),
+            Motion::Up | Motion::PageUp(_) => self.line() == 0,
+            Motion::Down | Motion::PageDown(_) => self.line() + 1 == self.layout.line_count(),
+            Motion::LineStart | Motion::LineEnd => true,
+            Motion::Start => self.focus.index == 0,
+            Motion::End => self.focus.index == self.text.len(),
+        }
+    }
+
+    /// Whether it's towards the end of the text where the cursor is.
+    pub fn is_forward(&self, motion: Motion) -> bool {
+        let is_rtl = || {
+            let has_text = !self.layout.blocks.is_empty();
+            has_text
+                && self.layout.blocks[self.cursor(self.focus).0]
+                    .layout
+                    .is_rtl()
+        };
+        match motion {
+            Motion::Left | Motion::WordLeft => is_rtl(),
+            Motion::Right | Motion::WordRight => !is_rtl(),
+            Motion::Up | Motion::PageUp(_) | Motion::LineStart | Motion::Start => false,
+            Motion::Down | Motion::PageDown(_) | Motion::LineEnd | Motion::End => true,
+        }
+    }
+
+    /// Selects up to the first or last line, as if the cursor came from another text above or
+    /// below. `column` is where it was there, and where it goes on.
+    pub fn extend_to_line(&mut self, is_last: bool, column: f64) {
+        let mut lines = self.layout.line_extents();
+        let line = if is_last { lines.last() } else { lines.next() };
+        if let Some(line) = line {
+            let point = Point::new(column, f64::midpoint(line.start, line.end));
+            self.focus = self.caret_at(point);
+            self.column = Some(column);
+        }
+    }
+
+    /// The line that the cursor is in.
+    fn line(&self) -> usize {
+        let y = self.rect(self.focus).center().y;
+        self.line_at(y)
+    }
+
+    fn line_at(&self, y: f64) -> usize {
+        let lines = self.layout.line_extents();
+        lines
+            .take_while(|line| line.start <= y)
+            .count()
+            .saturating_sub(1)
+    }
+
     /// Starts selecting with the mouse, by a unit at a time.
     pub fn press(&mut self, spot: impl Into<Spot>, unit: Unit) {
         let spot = spot.into();
@@ -657,18 +719,16 @@ impl Editor {
 
     fn vertical(&self, motion: Motion, x: f64) -> Caret {
         let lines: Vec<_> = self.layout.line_extents().collect();
-        let line_at = |y: f64| {
-            let after = lines.partition_point(|line| line.start <= y);
-            after.saturating_sub(1)
-        };
         let y = self.rect(self.focus).center().y;
-        let current = line_at(y);
+        let current = self.line_at(y);
         let next = match motion {
             Motion::Up => current.checked_sub(1),
             Motion::Down => Some(current + 1),
             // At least by a line.
-            Motion::PageUp(height) => (current > 0).then(|| line_at(y - height).min(current - 1)),
-            Motion::PageDown(height) => Some(line_at(y + height).max(current + 1)),
+            Motion::PageUp(height) => {
+                (current > 0).then(|| self.line_at(y - height).min(current - 1))
+            }
+            Motion::PageDown(height) => Some(self.line_at(y + height).max(current + 1)),
             _ => Some(current),
         };
         let Some(next) = next else {

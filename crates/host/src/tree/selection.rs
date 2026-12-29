@@ -1,7 +1,9 @@
 //! What's selected in a `Text` that allows it, or in several that are in a selection area.
 
-use kurbo::{Affine, Point, Rect};
-use text::{Editor, Highlight, Spot, Unit};
+use std::time::{Duration, Instant};
+
+use kurbo::{Affine, Point, Rect, Size, Vec2};
+use text::{Editor, Highlight, Motion, Spot, Unit};
 
 use super::{Target, Text, ViewTree, placement, size};
 use crate::{colors, keys::Edit, menu::Offer};
@@ -11,6 +13,15 @@ const VIEW: char = '\u{fffc}';
 
 /// By how much views can overlap and still be one below the other, for rounding errors.
 const OVERLAP: f64 = 0.5;
+
+/// How fast a view scrolls while the mouse is held past its edge, in logical pixels a second:
+/// at least, more for each pixel that it's away, and at most.
+const MIN_SPEED: f64 = 200.0;
+const SPEED_PER_PIXEL: f64 = 15.0;
+const MAX_SPEED: f64 = 4000.0;
+
+/// It doesn't jump after a frame that took longer.
+const LONGEST_FRAME: Duration = Duration::from_millis(50);
 
 pub struct Selection {
     /// The view that was pressed, which can be next to the texts.
@@ -22,6 +33,8 @@ pub struct Selection {
     /// Whether it started in the last one.
     is_backwards: bool,
     unit: Unit,
+    /// Where in the window the cursor was before keys moved it up or down.
+    column: Option<f64>,
 }
 
 /// What's selected in one text.
@@ -47,6 +60,7 @@ impl Selection {
             parts: vec![part],
             is_backwards: false,
             unit,
+            column: None,
         }
     }
 
@@ -196,48 +210,139 @@ impl ViewTree {
     /// Selects from where a selection started to a point in the window. `press` is for when
     /// that was pressed, instead of dragged to.
     fn extend_selection(&self, last: Selection, position: Point, press: bool) -> Selection {
+        let area = last.area;
+        let places = area.map(|area| self.places(area)).unwrap_or_default();
+        let anchor = last.anchor().tag;
+        let start = places.iter().position(|place| place.tag == anchor);
+        let (start, end) = start.zip(nearest(&places, position)).unwrap_or_default();
+        let tag = places.get(end).filter(|_| start != end);
+        let spot = self.spot(tag.map_or(anchor, |place| place.tag), area, position);
+        self.select_between(last, &places, (start, end), |editor| {
+            if press {
+                editor.press_extending(spot);
+            } else {
+                editor.drag(spot);
+            }
+        })
+    }
+
+    /// Selects from where a selection started, which is in the first of two places, to the
+    /// second. `extend` does it in the text there.
+    fn select_between(
+        &self,
+        last: Selection,
+        places: &[Place],
+        (start, end): (usize, usize),
+        extend: impl FnOnce(&mut Editor),
+    ) -> Selection {
+        let index = if last.is_backwards { last.last() } else { 0 };
         let Selection {
             pressed,
             area,
             mut parts,
+            unit,
+            column,
+            ..
+        } = last;
+        let mut anchor = parts.swap_remove(index);
+        let other = places.get(end).filter(|_| start != end);
+        let other = other.and_then(|place| Some(Part::new(place.tag, self.text(place.tag)?)));
+        let Some(mut focus) = other else {
+            extend(&mut anchor.editor);
+            return Selection {
+                column,
+                ..Selection::new(pressed, area, anchor, unit)
+            };
+        };
+        let is_backwards = end < start;
+        let (near, far) = if is_backwards {
+            (Spot::End, Spot::Start)
+        } else {
+            (Spot::Start, Spot::End)
+        };
+        if unit == Unit::Character {
+            anchor.editor.press_extending(far);
+        } else {
+            anchor.editor.drag(far);
+        }
+        focus.editor.press(near, unit);
+        extend(&mut focus.editor);
+        let mut parts = vec![anchor, focus];
+        if is_backwards {
+            parts.reverse();
+        }
+        let mut selection = Selection {
+            pressed,
+            area,
+            parts,
             is_backwards,
             unit,
-        } = last;
-        let places = area.map(|area| self.places(area)).unwrap_or_default();
-        let mut anchor = parts.swap_remove(if is_backwards { parts.len() - 1 } else { 0 });
-        let start = places.iter().position(|place| place.tag == anchor.tag);
-        let end = nearest(&places, position);
-        let (start, end) = start.zip(end).unwrap_or_default();
-        let is_backwards = end < start;
-        let spot = if start == end {
-            self.spot(anchor.tag, area, position)
-        } else if is_backwards {
-            Spot::Start
-        } else {
-            Spot::End
+            column,
         };
-        if press {
-            anchor.editor.press_extending(spot);
-        } else {
-            anchor.editor.drag(spot);
-        }
-        let mut selection = Selection::new(pressed, area, anchor, unit);
-        if start != end
-            && let tag = places[end].tag
-            && let Some(text) = self.text(tag)
-        {
-            let mut focus = Part::new(tag, text);
-            let near = if is_backwards { Spot::End } else { Spot::Start };
-            focus.editor.press(near, unit);
-            focus.editor.drag(self.spot(tag, area, position));
-            selection.parts.push(focus);
-            if is_backwards {
-                selection.parts.reverse();
-            }
-            selection.is_backwards = is_backwards;
-            self.fill_selection(&mut selection, &places);
-        }
+        self.fill_selection(&mut selection, places);
         selection
+    }
+
+    /// Moves the end of a selection as a key does, on to the next text of the area if it's at
+    /// the edge of one.
+    fn move_selection(&self, mut last: Selection, motion: Motion) -> Selection {
+        let is_vertical = matches!(motion, Motion::Up | Motion::Down);
+        let Part { tag, editor } = last.focus();
+        let tag = *tag;
+        let is_empty = editor.text().is_empty();
+        let is_forward = editor.is_forward(motion);
+        let to_end = matches!(motion, Motion::Start | Motion::End);
+        let is_at_edge = editor.is_at_edge(motion);
+        let column = last.column.filter(|_| is_vertical).or_else(|| {
+            let text = self.text(tag).filter(|_| is_vertical && !is_empty)?;
+            let cursor = editor.cursor_rect().origin() + text.origin;
+            Some((self.to_window(tag) * cursor).x)
+        });
+        last.column = column;
+        let places = last.area.filter(|_| to_end || is_at_edge);
+        let places = places.map(|area| self.places(area)).unwrap_or_default();
+        let find = |tag| places.iter().position(|place: &Place| place.tag == tag);
+        let start = find(last.anchor().tag);
+        let next = find(tag).and_then(|at| match motion {
+            Motion::LineStart | Motion::LineEnd => None,
+            Motion::Start => Some(0),
+            Motion::End => Some(places.len() - 1),
+            Motion::Up | Motion::Down => next_row(
+                &places,
+                at,
+                is_forward,
+                column.unwrap_or(places[at].area.x0),
+            ),
+            _ if is_forward => Some(at + 1).filter(|next| *next < places.len()),
+            _ => at.checked_sub(1),
+        });
+        let Some((start, next)) = start.zip(next) else {
+            if !is_empty {
+                last.focus_mut().editor.move_by(motion, true);
+            }
+            return last;
+        };
+        last.unit = Unit::Character;
+        let tag = places[next].tag;
+        let from_window = self.to_window(tag).inverse();
+        let origin = self.text(tag).map(|text| text.origin).unwrap_or_default();
+        self.select_between(last, &places, (start, next), |editor| {
+            // Where a text starts, coming from the one before.
+            let spot = if is_forward != to_end {
+                Spot::Start
+            } else {
+                Spot::End
+            };
+            editor.press_extending(spot);
+            if let Some(column) = column {
+                let column = from_window * Point::new(column, places[next].area.y0) - origin;
+                editor.extend_to_line(!is_forward, column.x);
+            }
+            let by_word = matches!(motion, Motion::WordLeft | Motion::WordRight);
+            if by_word && !editor.text().is_empty() {
+                editor.move_by(motion, true);
+            }
+        })
     }
 
     /// Selects all that's between the first text of a selection and the last. Returns false
@@ -316,12 +421,78 @@ impl ViewTree {
         Some((self.selection.as_ref()?.anchor().tag, offer))
     }
 
-    /// Selects while the mouse is held.
-    pub fn drag_selection(&mut self, position: Point) {
+    /// Selects while the mouse is held. `window` is its size.
+    pub fn drag_selection(&mut self, position: Point, window: Size) {
         if let Some(selection) = self.selection.take() {
+            let (position, _) = self.edges(selection.anchor().tag, position, window);
             self.selection = Some(self.extend_selection(selection, position, false));
-            self.show_selection();
         }
+    }
+
+    /// Scrolls while the mouse selects and is held past the edge of a view that can go on.
+    /// Has to be called for each frame. Returns whether there's more to scroll.
+    pub fn scroll_selection(&mut self, position: Point, window: Size, now: Instant) -> bool {
+        let last = self.scrolling.selected.take();
+        let Some(anchor) = self.selection.as_ref().map(|last| last.anchor().tag) else {
+            return false;
+        };
+        let (_, past) = self.edges(anchor, position, window);
+        if past.is_empty() {
+            return false;
+        }
+        self.scrolling.selected = Some(now);
+        let passed = last.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+        let passed = passed.min(LONGEST_FRAME).as_secs_f64();
+        for (tag, distance) in past {
+            let speed = |distance: f64| {
+                let speed = (MIN_SPEED + distance.abs() * SPEED_PER_PIXEL).min(MAX_SPEED);
+                if distance == 0.0 {
+                    0.0
+                } else {
+                    speed.copysign(distance)
+                }
+            };
+            let delta = Vec2::new(speed(distance.x), speed(distance.y)) * passed;
+            if let Some(from) = self.position(tag) {
+                self.scroll_to(tag, from + delta);
+                self.bars.show(tag);
+            }
+        }
+        true
+    }
+
+    /// The views around a text that can scroll towards a point outside of them, and how far
+    /// that is from each in its own coordinates. Also gives the closest point that's shown, as
+    /// what they hide isn't selected yet.
+    fn edges(&self, mut tag: i32, mut position: Point, window: Size) -> (Point, Vec<(i32, Vec2)>) {
+        let mut past = Vec::new();
+        // The mouse may not get out of a window that fills the screen.
+        let window = window.to_rect().inset(-1.0);
+        while let Some(parent) = self.views.get(&tag).and_then(|view| view.parent) {
+            tag = parent;
+            let Some(data) = &self.views[&tag].data else {
+                break;
+            };
+            let Some((at, range)) = self.position(tag).zip(self.scroll_range(tag)) else {
+                continue;
+            };
+            let to_window = self.to_window(tag);
+            if !data.scrolling.enabled || range == Vec2::ZERO || to_window.determinant() == 0.0 {
+                continue;
+            }
+            let from_window = to_window.inverse();
+            let shown = size(data).to_rect();
+            let shown = shown.intersect(from_window.transform_rect_bbox(window));
+            let point = from_window * position;
+            let (x, past_x) = keep_within(point.x, (shown.x0, shown.x1), at.x, range.x);
+            let (y, past_y) = keep_within(point.y, (shown.y0, shown.y1), at.y, range.y);
+            let distance = Vec2::new(past_x, past_y);
+            if distance != Vec2::ZERO {
+                position = to_window * Point::new(x, y);
+                past.push((tag, distance));
+            }
+        }
+        (position, past)
     }
 
     /// Selects in a text as `select` does, which returns false if it can't.
@@ -343,28 +514,25 @@ impl ViewTree {
         let Some(mut selection) = self.selection.take() else {
             return false;
         };
-        let is_handled = match edit {
+        match edit {
             Edit::SelectAll => {
                 self.select_all_texts(&mut selection);
+                self.selection = Some(selection);
                 true
             }
             Edit::Move {
                 motion,
                 extend: true,
             } => {
-                let editor = &mut selection.focus_mut().editor;
-                if !editor.text().is_empty() {
-                    editor.move_by(*motion, true);
-                }
+                self.selection = Some(self.move_selection(selection, *motion));
+                self.show_selection();
                 true
             }
-            _ => false,
-        };
-        self.selection = Some(selection);
-        if is_handled && *edit != Edit::SelectAll {
-            self.show_selection();
+            _ => {
+                self.selection = Some(selection);
+                false
+            }
         }
-        is_handled
     }
 
     /// Selects everything in the selection area, or else in the text.
@@ -376,6 +544,7 @@ impl ViewTree {
             .filter_map(|place| Some(Part::whole(place.tag, self.text(place.tag)?)))
             .collect();
         selection.unit = Unit::Character;
+        selection.column = None;
         if all.is_empty() {
             selection.focus_mut().editor.select_all();
         } else {
@@ -476,16 +645,48 @@ impl ViewTree {
     }
 }
 
+/// The closest place to a point along an axis that's shown, and how far it is past that. It
+/// can be anywhere if the view doesn't scroll further that way.
+fn keep_within(point: f64, (start, end): (f64, f64), at: f64, range: f64) -> (f64, f64) {
+    if point < start && at > 0.0 {
+        (start, point - start)
+    } else if point > end && at < range {
+        (end, point - end)
+    } else {
+        (point, 0.0)
+    }
+}
+
+/// The place under or over another one that's closest to a column.
+fn next_row(places: &[Place], at: usize, is_below: bool, column: f64) -> Option<usize> {
+    let from = places[at].area;
+    let is_there = |area: Rect| {
+        if is_below {
+            area.y0 >= from.y1 - OVERLAP
+        } else {
+            area.y1 <= from.y0 + OVERLAP
+        }
+    };
+    let edge = if is_below { from.y1 } else { from.y0 };
+    let others = places.iter().enumerate();
+    let others = others.filter(|(index, place)| *index != at && is_there(place.area));
+    closest(others, Point::new(column, edge))
+}
+
 /// The one that's closest to a point, first by height.
 fn nearest(places: &[Place], point: Point) -> Option<usize> {
+    closest(places.iter().enumerate(), point)
+}
+
+fn closest<'a>(places: impl Iterator<Item = (usize, &'a Place)>, point: Point) -> Option<usize> {
     let distance = |place: &Place| {
         let Rect { x0, y0, x1, y1 } = place.area;
         let outside = |from: f64, to: f64, at: f64| (from - at).max(at - to).max(0.0);
         (outside(y0, y1, point.y), outside(x0, x1, point.x))
     };
-    let distances = places.iter().map(distance).enumerate();
-    let closest = distances.min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    closest.map(|(index, _)| index)
+    let distances = places.map(|(index, place)| (index, distance(place)));
+    let first = distances.min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    first.map(|(index, _)| index)
 }
 
 /// Sorts what's one below the other from top to bottom. What's side by side stays in the order
@@ -516,6 +717,7 @@ mod tests {
     use super::*;
 
     const AREA: i32 = 2;
+    const WINDOW: Size = Size::new(200.0, 1000.0);
 
     /// An area with a text in each row. They're 20 tall, and in the tree from the last to the
     /// first.
@@ -538,7 +740,7 @@ mod tests {
     fn select(tree: &mut ViewTree, from: (f64, f64), to: (f64, f64)) -> Option<String> {
         let from = Point::from(from);
         tree.press_selection(tree.hit_test(from), from, Unit::Character, false);
-        tree.drag_selection(to.into());
+        tree.drag_selection(to.into(), WINDOW);
         tree.selected_text()
     }
 
@@ -553,8 +755,8 @@ mod tests {
         assert_eq!(select(&mut tree, (50.0, 150.0), (0.0, 10.0)).unwrap(), all);
         // Back in the first one, only that is selected.
         tree.press_selection(tree.hit_test(Point::ZERO), Point::ZERO, Unit::Word, false);
-        tree.drag_selection(Point::new(99.0, 50.0));
-        tree.drag_selection(Point::new(0.0, 10.0));
+        tree.drag_selection(Point::new(99.0, 50.0), WINDOW);
+        tree.drag_selection(Point::new(0.0, 10.0), WINDOW);
         assert_eq!(tree.selected_text().unwrap(), "one");
     }
 
@@ -579,6 +781,88 @@ mod tests {
             index: 1,
         }]);
         assert_eq!(tree.selected_text(), None);
+    }
+
+    fn extend(tree: &mut ViewTree, motions: &[Motion]) -> String {
+        for motion in motions {
+            let edit = Edit::Move {
+                motion: *motion,
+                extend: true,
+            };
+            assert!(tree.select_with_key(&edit));
+        }
+        tree.selected_text().unwrap_or_default()
+    }
+
+    #[test]
+    fn goes_on_with_keys() {
+        let mut tree = rows(&[(4, "one two"), (6, ""), (8, "three four")]);
+        // From the end of the first one.
+        select(&mut tree, (99.0, 10.0), (99.0, 10.0));
+        assert_eq!(extend(&mut tree, &[Motion::Right]), "\n");
+        assert_eq!(extend(&mut tree, &[Motion::Right, Motion::Right]), "\n\nt");
+        assert_eq!(extend(&mut tree, &[Motion::Left; 3]), "");
+        assert_eq!(extend(&mut tree, &[Motion::Left; 3]), "two");
+        assert_eq!(extend(&mut tree, &[Motion::End]), "\n\nthree four");
+        assert_eq!(extend(&mut tree, &[Motion::Start]), "one two");
+        assert_eq!(extend(&mut tree, &[Motion::Right; 7]), "");
+        assert_eq!(extend(&mut tree, &[Motion::WordRight; 2]), "\n\nthree");
+        assert_eq!(extend(&mut tree, &[Motion::WordLeft; 2]), "\n");
+
+        // The column stays through a text without any.
+        select(&mut tree, (0.0, 10.0), (0.0, 10.0));
+        assert_eq!(extend(&mut tree, &[Motion::Right; 3]), "one");
+        let down = extend(&mut tree, &[Motion::Down; 2]);
+        assert!(down.starts_with("one two\n\nthr"), "{down}");
+        assert_eq!(extend(&mut tree, &[Motion::Up; 2]), "one");
+        // In the last line there's only the end.
+        assert_eq!(
+            extend(&mut tree, &[Motion::Down; 3]),
+            "one two\n\nthree four"
+        );
+    }
+
+    #[test]
+    fn goes_down_in_a_column() {
+        let mut tree = rows(&[]);
+        for (tag, x, y) in [
+            (10, 50.0, 20.0),
+            (8, 0.0, 20.0),
+            (6, 50.0, 0.0),
+            (4, 0.0, 0.0),
+        ] {
+            insert(&mut tree, tag, AREA, 0, view(x, y, 40.0, 20.0));
+            set_text(&mut tree, tag, "ab");
+        }
+        select(&mut tree, (50.0, 10.0), (50.0, 10.0));
+        assert_eq!(extend(&mut tree, &[Motion::Down]), "ab\nab\t");
+    }
+
+    #[test]
+    fn scrolls_past_edges() {
+        let mut tree = rows(&[(4, "one"), (6, "two"), (8, "three"), (10, "four")]);
+        // Two of them are shown.
+        let area = data(&mut tree, AREA);
+        area.frame.height = 40.0;
+        area.scrolling.range.y = 40.0;
+        select(&mut tree, (0.0, 10.0), (99.0, 500.0));
+        assert_eq!(tree.selected_text().unwrap(), "one\ntwo");
+        let (past, start) = (Point::new(99.0, 500.0), Instant::now());
+        let mut now = start;
+        while tree.scroll_selection(past, WINDOW, now) {
+            tree.drag_selection(past, WINDOW);
+            now += Duration::from_millis(10);
+        }
+        assert!(now - start < Duration::from_millis(100));
+        assert_eq!(tree.scroll_offset(AREA), Some(Vec2::new(0.0, 40.0)));
+        tree.drag_selection(past, WINDOW);
+        assert_eq!(tree.selected_text().unwrap(), "one\ntwo\nthree\nfour");
+        // Inside, it stays where it is.
+        assert!(!tree.scroll_selection(Point::new(0.0, 20.0), WINDOW, now));
+        // The last pixel of the screen is enough.
+        let window = Size::new(200.0, 40.0);
+        tree.scroll_to(AREA, Vec2::ZERO);
+        assert!(tree.scroll_selection(Point::new(0.0, 39.5), window, now));
     }
 
     #[test]
