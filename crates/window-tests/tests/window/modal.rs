@@ -209,3 +209,20 @@ fn shows_the_next_alert_in_place() {
     app.press_key(&[], Key::Enter);
     app.wait_for(|picture| behind(picture) == 255);
 }
+
+#[test]
+fn focuses_what_is_behind_an_alert() {
+    let mut app = open("FocusBehindAlert", 400, 260);
+    let corner = (395, 255);
+    app.wait_for(|picture| is(picture, corner, RED));
+    app.click(5, 10);
+    app.wait_for(|picture| is(picture, corner, [153, 0, 0]));
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| is(picture, corner, GREEN));
+
+    // The app can still take the focus away and give it back.
+    app.click(5, 30);
+    app.wait_for(|picture| is(picture, corner, RED));
+    app.click(5, 50);
+    app.wait_for(|picture| is(picture, corner, GREEN));
+}

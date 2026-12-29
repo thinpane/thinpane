@@ -22,7 +22,8 @@ pub(super) struct Modal {
     openness: f64,
     /// When that changed last, while it's moving.
     moved: Option<Instant>,
-    /// What had the focus before.
+    /// What gets the focus when it closes: what had it before, or what the app focused
+    /// behind it since then.
     focus: Option<i32>,
     /// Everything in it, once the app has closed it. It's kept until it's out of sight.
     closing: Option<HashSet<i32>>,
@@ -179,6 +180,24 @@ impl ViewTree {
         self.modals[before].focus = focused.last().copied().or(self.focus.view);
     }
 
+    /// Gives a view the focus once the modal in front of it closes. It's in this root or
+    /// modal.
+    pub(super) fn focus_later(&mut self, tag: i32, root: i32) {
+        let is_open = |modal: &&mut Modal| modal.closing.is_none();
+        let mut open = self.modals.iter_mut().filter(is_open);
+        let is_behind = root == self.root || open.any(|modal| modal.tag == root);
+        if is_behind && let Some(modal) = open.next() {
+            modal.focus = Some(tag);
+        }
+    }
+
+    /// Doesn't give a view the focus when a modal closes.
+    pub(super) fn forget_focus(&mut self, tag: i32) {
+        for modal in &mut self.modals {
+            modal.focus.take_if(|focus| *focus == tag);
+        }
+    }
+
     fn find_modals(&self, tag: i32, found: &mut Vec<i32>) {
         for &child in &self.views[&tag].children {
             let modal = stand_in(child);
@@ -220,7 +239,7 @@ impl ViewTree {
 mod tests {
     use kurbo::Point;
 
-    use super::super::tests::{family, insert, view};
+    use super::super::tests::{data, family, insert, view};
     use runtime::ROOT_TAG;
 
     use super::*;
@@ -278,6 +297,43 @@ mod tests {
         assert_eq!(tree.modals.len(), 1);
         assert!(!tree.move_modals(start + DURATION * 2));
         assert_eq!(tree.views.len(), before);
+    }
+
+    #[test]
+    fn focuses_what_is_behind_once_it_closes() {
+        let focus = |tag| MountOperation::Focus { tag };
+        // Two modals, the second opened from the first. Views 4 and 6 are behind both, and
+        // 12 is in the first.
+        let opened = || {
+            let mut tree = family();
+            open(&mut tree, 8, 2);
+            insert(&mut tree, 12, 8, 0, view(0.0, 0.0, 50.0, 50.0));
+            open(&mut tree, 10, 8);
+            for tag in [4, 6, 12] {
+                data(&mut tree, tag).focusable = true;
+            }
+            tree
+        };
+        let close_both = || [remove(10, 8), remove(12, 8), remove(8, 2)].concat();
+
+        let mut tree = opened();
+        tree.apply(vec![focus(4), focus(12), focus(6)]);
+        assert_eq!(tree.focused(), None);
+        tree.apply(remove(10, 8).into());
+        assert_eq!(tree.focused(), Some(12));
+        tree.apply([remove(12, 8), remove(8, 2)].concat());
+        assert_eq!(tree.focused(), Some(6));
+
+        let mut tree = opened();
+        tree.apply(vec![focus(12), focus(6)]);
+        tree.apply(close_both());
+        assert_eq!(tree.focused(), Some(6));
+
+        // Unless the app changes its mind.
+        let mut tree = opened();
+        tree.apply(vec![focus(6), MountOperation::Blur { tag: 6 }]);
+        tree.apply(close_both());
+        assert_eq!(tree.focused(), None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {useShortcut} from 'thinpane';
@@ -136,6 +137,31 @@ function Alerts() {
   );
 }
 
+// The first button opens an alert and focuses the input behind it, which makes the window
+// green. The second takes the focus from the input, and the third focuses it again.
+function FocusBehindAlert() {
+  const input = useRef(null);
+  const [isFocused, setIsFocused] = useState(false);
+  const open = () => {
+    Alert.alert('Saved');
+    input.current.focus();
+  };
+  const buttons = [open, () => input.current.blur(), () => input.current.focus()];
+  return (
+    <View style={{flex: 1, backgroundColor: isFocused ? '#00ff00' : '#ff0000'}}>
+      {buttons.map((onPress, index) => (
+        <Pressable key={index} focusable={false} onPress={onPress} style={{height: 20}} />
+      ))}
+      <TextInput
+        ref={input}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+      />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('FocusBehindAlert', () => FocusBehindAlert);
 AppRegistry.registerComponent('Alerts', () => Alerts);
 AppRegistry.registerComponent('Modals', () => Modals);
 AppRegistry.registerComponent('FadingModal', () => () => <MovingModal animationType="fade" />);

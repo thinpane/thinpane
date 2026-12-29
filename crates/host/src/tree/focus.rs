@@ -37,7 +37,8 @@ impl ViewTree {
         self.focus.is_assisted = is_assisted;
     }
 
-    /// Focuses a view that can be, and scrolls to it.
+    /// Focuses a view that can be, and scrolls to it. One behind a modal gets the focus
+    /// once that closes.
     pub(super) fn focus(&mut self, tag: i32) {
         if self.can_focus(tag) {
             self.set_focus(Some(tag));
@@ -46,10 +47,15 @@ impl ViewTree {
                 field.show_cursor();
             }
             self.show_view(tag);
+        } else if self.is_focusable(tag)
+            && let Some(root) = self.shown_root(tag)
+        {
+            self.focus_later(tag, root);
         }
     }
 
     pub(super) fn blur(&mut self, tag: i32) {
+        self.forget_focus(tag);
         if self.focus.view == Some(tag) {
             self.set_focus(None);
         }
@@ -174,25 +180,31 @@ impl ViewTree {
     }
 
     fn can_focus(&self, tag: i32) -> bool {
-        let is_focusable = |tag| {
-            let view = self.views.get(&tag)?;
-            Some(view.data.as_ref()?.focusable)
-        };
-        is_focusable(tag) == Some(true) && self.is_shown(tag)
+        self.is_focusable(tag) && self.is_shown(tag)
+    }
+
+    fn is_focusable(&self, tag: i32) -> bool {
+        let data = self.views.get(&tag).and_then(|view| view.data.as_ref());
+        data.is_some_and(|data| data.focusable)
     }
 
     /// Whether neither it nor a view around it is hidden, and it isn't behind a modal.
-    pub(super) fn is_shown(&self, mut tag: i32) -> bool {
-        while let Some(view) = self.views.get(&tag) {
+    pub(super) fn is_shown(&self, tag: i32) -> bool {
+        self.shown_root(tag) == Some(self.front())
+    }
+
+    /// The root or the modal that a view is in, unless it or a view around it is hidden.
+    fn shown_root(&self, mut tag: i32) -> Option<i32> {
+        loop {
+            let view = self.views.get(&tag)?;
             if view.data.as_ref().is_some_and(|data| data.hidden) {
-                return false;
+                return None;
             }
             match view.parent {
                 Some(parent) => tag = parent,
-                None => return tag == self.front(),
+                None => return Some(tag),
             }
         }
-        false
     }
 
     /// Scrolls the views around one as little as needed to show an area in it.
