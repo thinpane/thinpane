@@ -71,3 +71,4 @@ apps with yet.
 - [Windows](/docs/windows/): titles, closing, several windows and title bars of your own.
 - [Keyboard and mouse](/docs/keyboard-and-mouse/): shortcuts, focus, hovering and cursors.
 - [Native code](/docs/native-code/): functions and components in Rust.
+- [API](/docs/api/): everything that the `thinpane` package has.
