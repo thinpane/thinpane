@@ -24,6 +24,11 @@ const SPEED_PER_PIXEL: f64 = 15.0;
 const SPEED_PER_SECOND: f64 = 400.0;
 const MAX_SPEED: f64 = 4000.0;
 
+/// How wide a selected line break is where a text is empty, as a part of its height and in
+/// logical pixels at most. In other texts, Parley gives it about the same width.
+const LINE_BREAK_WIDTH: f64 = 0.25;
+const MAX_LINE_BREAK_WIDTH: f64 = 8.0;
+
 /// It doesn't jump after a frame that took longer.
 const LONGEST_FRAME: Duration = Duration::from_millis(50);
 
@@ -941,6 +946,25 @@ impl ViewTree {
         })
     }
 
+    /// What shows that the line break after an empty text is selected.
+    pub(super) fn line_break_highlight(&self, tag: i32) -> Option<(Rect, Color)> {
+        let text = self.text(tag).filter(|text| !text.can_select())?;
+        let (_, others) = self.selection.as_ref()?.parts.split_last()?;
+        if !others.iter().any(|part| part.tag == Some(tag)) {
+            return None;
+        }
+        let (_, data) = self.mounted(tag);
+        let Size { width, height } = size(data);
+        let end = (height * LINE_BREAK_WIDTH).min(MAX_LINE_BREAK_WIDTH);
+        let start = if data.scrolling.is_mirrored {
+            width - end
+        } else {
+            0.0
+        };
+        let area = Rect::new(start, 0.0, start + end, height);
+        Some((area, colors::selection(text.selection_color)))
+    }
+
     /// Scrolls to the end that moves.
     fn show_selection(&mut self) {
         let Some(Part {
@@ -1239,6 +1263,18 @@ mod tests {
         assert!((380.0..450.0).contains(&first), "{first}");
         let all = scroll_until(1010, 6000);
         assert!((8000.0..9000.0).contains(&all), "{all}");
+    }
+
+    #[test]
+    fn shows_line_breaks_of_empty_texts() {
+        let mut tree = rows(&[(4, "one"), (6, ""), (8, "three")]);
+        select(&mut tree, (0.0, 10.0), (99.0, 50.0));
+        let (area, _) = tree.line_break_highlight(6).unwrap();
+        assert_eq!(area, Rect::new(0.0, 0.0, 5.0, 20.0));
+        assert_eq!(tree.line_break_highlight(4), None);
+        // Nothing after it is selected.
+        select(&mut tree, (0.0, 10.0), (99.0, 30.0));
+        assert_eq!(tree.line_break_highlight(6), None);
     }
 
     #[test]

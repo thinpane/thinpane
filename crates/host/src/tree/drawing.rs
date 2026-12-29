@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use anyrender::PaintScene;
+use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, Rect, Size, Vec2};
 use peniko::{BlendMode, Compose, Fill, Mix};
 
@@ -167,6 +167,16 @@ impl ViewTree {
                 && is_visible(image.bounds())
             {
                 image.draw(scene, transform, self.scale, &self.frames);
+            }
+            if let Some((area, color)) = self.line_break_highlight(tag) {
+                scene.fill(
+                    Fill::NonZero,
+                    transform,
+                    color,
+                    None,
+                    &area,
+                    AntiAliasing::Enabled,
+                );
             }
             if let Some(text) = &view.text
                 && is_visible(text.bounds())
