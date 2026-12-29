@@ -204,6 +204,44 @@ function FieldWithShortcuts() {
   );
 }
 
+// The arrows go through a menu, whose picked row is green, and Enter closes it. The bar is as
+// long as the text up to the "b", and red once it was submitted.
+function FieldWithMenu() {
+  const [text, setText] = useState('');
+  const [picked, setPicked] = useState(0);
+  const [isOpen, setIsOpen] = useState(true);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  useShortcut('ArrowDown', isOpen ? () => setPicked(old => Math.min(old + 1, 3)) : null, {
+    whileTyping: true,
+    repeats: true,
+  });
+  useShortcut('Enter', isOpen ? () => setIsOpen(false) : null, {whileTyping: true});
+  return (
+    <>
+      <TextInput
+        autoFocus
+        onChangeText={setText}
+        onSubmitEditing={() => setIsSubmitted(true)}
+        style={{height: 50, padding: 0, fontSize: 30}}
+      />
+      <View
+        style={{
+          width: 20 * (text.indexOf('b') + 1),
+          height: 50,
+          backgroundColor: isSubmitted ? '#ff0000' : '#0000ff',
+        }}
+      />
+      {isOpen &&
+        [0, 1, 2, 3].map(row => (
+          <View
+            key={row}
+            style={{height: 25, backgroundColor: row === picked ? '#00ff00' : '#ffff00'}}
+          />
+        ))}
+    </>
+  );
+}
+
 function TextInputs() {
   const style = {borderWidth: 1, padding: 4, fontSize: 16, color: '#204080'};
   const long = 'A text that is too long for it';
@@ -226,6 +264,7 @@ AppRegistry.registerComponent('ChangedFields', () => ChangedFields);
 AppRegistry.registerComponent('FieldEvents', () => FieldEvents);
 AppRegistry.registerComponent('GrowingField', () => GrowingField);
 AppRegistry.registerComponent('ControlledField', () => ControlledField);
+AppRegistry.registerComponent('FieldWithMenu', () => FieldWithMenu);
 AppRegistry.registerComponent('FieldWithShortcuts', () => FieldWithShortcuts);
 AppRegistry.registerComponent('TextInputs', () => TextInputs);
 AppRegistry.registerComponent('SubmittingField', () => () => <GrowingField submits />);

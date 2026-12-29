@@ -33,8 +33,47 @@ export default function App() {
   `F12`.
 - With `null`, the keys do what they would without the shortcut.
 - If several components want the same keys, the last one to ask gets them.
-- While the user types in a `TextInput`, keys without Ctrl, Alt or Meta go to the text. `Escape`
-  still works.
+- Holding the keys calls the function once. With `{repeats: true}` it's called again and again.
+
+### While typing
+
+While a `TextInput` has the focus, the keys it uses go to the text, like letters, the arrows and
+Enter. `Escape`, `Tab` and keys with Ctrl, Alt or Meta still reach shortcuts. To get the others
+too, use `whileTyping`. Here the arrows and Enter belong to a menu while there's one:
+
+```tsx title="App.tsx"
+import {useState} from 'react';
+import {Text, TextInput, View} from 'react-native';
+import {useShortcut} from 'thinpane';
+
+const NAMES = ['Ada', 'Alan', 'Grace'];
+
+export default function App() {
+  const [text, setText] = useState('');
+  const [picked, setPicked] = useState(0);
+  const isOpen = text.startsWith('@');
+  const move = (by: number) =>
+    setPicked(old => Math.min(Math.max(old + by, 0), NAMES.length - 1));
+  const arrows = {whileTyping: true, repeats: true};
+  useShortcut('ArrowDown', isOpen ? () => move(1) : null, arrows);
+  useShortcut('ArrowUp', isOpen ? () => move(-1) : null, arrows);
+  useShortcut('Enter', isOpen ? () => setText(NAMES[picked]) : null, {whileTyping: true});
+  return (
+    <View style={{padding: 20}}>
+      <TextInput placeholder="Type @" value={text} onChangeText={setText} />
+      {isOpen &&
+        NAMES.map((name, index) => (
+          <Text key={name} style={{backgroundColor: index === picked ? 'gold' : 'white'}}>
+            {name}
+          </Text>
+        ))}
+    </View>
+  );
+}
+```
+
+Shortcuts are for the whole window. If it has other fields, only pass a function while the right
+one has the focus.
 
 ## Keys
 
@@ -44,6 +83,10 @@ around it. `key` and `code` have the same names as on the web.
 ```tsx
 <Pressable onKeyDown={event => console.log(event.nativeEvent.key)} />
 ```
+
+They only hear of keys, which still do what they usually do, like moving the cursor of a
+`TextInput`. To use a key for something else, make it a [shortcut](#while-typing). The view
+doesn't hear of those.
 
 ## Focus
 

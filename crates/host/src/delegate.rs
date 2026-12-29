@@ -10,7 +10,7 @@ use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
-    Preferences, StackFrame, WindowRequest,
+    Preferences, ShortcutOptions, StackFrame, WindowRequest,
 };
 use winit::event_loop::EventLoopProxy;
 
@@ -196,9 +196,16 @@ impl Delegate for HostDelegate {
         let _ = self.proxy.send_event(Wake::Errors);
     }
 
-    fn add_shortcut(&self, window: i32, id: i32, keys: &str) -> Result<(), String> {
-        let shortcut = Shortcut::parse(keys)
+    fn add_shortcut(
+        &self,
+        window: i32,
+        id: i32,
+        keys: &str,
+        options: ShortcutOptions,
+    ) -> Result<(), String> {
+        let mut shortcut = Shortcut::parse(keys)
             .map_err(|reason| format!("`{keys}` isn't a shortcut: {reason}"))?;
+        shortcut.options = options;
         let mut shortcuts = self.shortcuts.lock().unwrap();
         shortcuts.insert((window, id), shortcut);
         Ok(())

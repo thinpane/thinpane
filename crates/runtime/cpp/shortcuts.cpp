@@ -19,7 +19,7 @@ class Shortcuts final : public react::TurboModule {
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Events>> events)
       : TurboModule("Shortcuts", std::move(jsInvoker)), events_(std::move(events)) {
-    methodMap_["add"] = {.argCount = 3, .invoker = add};
+    methodMap_["add"] = {.argCount = 5, .invoker = add};
     methodMap_["remove"] = {.argCount = 2, .invoker = remove};
   }
 
@@ -29,8 +29,13 @@ class Shortcuts final : public react::TurboModule {
     auto window = static_cast<int32_t>(arguments[0].asNumber());
     auto id = static_cast<int32_t>(arguments[1].asNumber());
     auto keys = arguments[2].asString(runtime).utf8(runtime);
+    ShortcutOptions options{
+        .while_typing = arguments[3].asBool(),
+        .repeats = arguments[4].asBool(),
+    };
     try {
-      (*static_cast<Shortcuts&>(module).events_)->add_shortcut(window, id, toRust(keys));
+      (*static_cast<Shortcuts&>(module).events_)
+          ->add_shortcut(window, id, toRust(keys), options);
     } catch (const rust::Error& error) {
       throw jsi::JSError(runtime, error.what());
     }

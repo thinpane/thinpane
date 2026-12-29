@@ -20,8 +20,8 @@ use runtime::{
     Frame, HttpHeader, Image, ImageRequest, ImageSource, JsError, KeyPress, LayoutDirection,
     LinkRequest, LogLevel, ModalAnimation, Modifiers, MountOperation, Offset, PointerAction,
     PointerEvent, PointerEvents, Preferences, ROOT_TAG, ResizeMode, Runtime, ScrollPhase,
-    SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch, TouchPhase, Transform,
-    ViewData, WindowMetrics, WindowRequest,
+    ShortcutOptions, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, Touch,
+    TouchPhase, Transform, ViewData, WindowMetrics, WindowRequest,
 };
 use serde::{Deserialize, Serialize};
 use text::TextLayout;
@@ -96,7 +96,7 @@ impl Delegate for Recorder {
 
     fn errors_requested(&self) {}
 
-    fn add_shortcut(&self, _: i32, _: i32, _: &str) -> Result<(), String> {
+    fn add_shortcut(&self, _: i32, _: i32, _: &str, _: ShortcutOptions) -> Result<(), String> {
         unreachable!("no app here asks for one");
     }
 

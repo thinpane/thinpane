@@ -14,7 +14,7 @@ mod surroundings;
 mod title_bar;
 
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     rc::Rc,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -83,8 +83,9 @@ pub struct OpenWindow {
     pointer: Pointer,
     fingers: Fingers,
     shortcuts: Arc<Mutex<Shortcuts>>,
-    /// The keys that are held after a shortcut, which nothing else hears of.
-    shortcut_keys: HashSet<PhysicalKey>,
+    /// The keys that are held after a shortcut or in a menu, which nothing else hears of, and
+    /// the shortcuts they ran.
+    shortcut_keys: HashMap<PhysicalKey, Option<i32>>,
     /// While fingers on a touchpad scroll.
     swipe: Option<Swipe>,
     /// When fingers on a touchpad started to move, if that came before how far they did.
@@ -127,7 +128,7 @@ pub struct OpenWindow {
 /// What stays when the app in a window starts again.
 pub struct WindowParts {
     pointer: Pointer,
-    shortcut_keys: HashSet<PhysicalKey>,
+    shortcut_keys: HashMap<PhysicalKey, Option<i32>>,
     renderer: SkiaWindowRenderer,
     accessibility: Accessibility,
     is_occluded: bool,
@@ -159,7 +160,7 @@ impl WindowParts {
         assert!(renderer.complete_resume(), "the renderer didn't start");
         Self {
             pointer: Pointer::default(),
-            shortcut_keys: HashSet::new(),
+            shortcut_keys: HashMap::new(),
             renderer,
             accessibility,
             is_occluded: false,

@@ -3,7 +3,7 @@
 use cxx::UniquePtr;
 
 use crate::{
-    ffi::{self, ColorScheme, ImageSource, JsError, WindowShape},
+    ffi::{self, ColorScheme, ImageSource, JsError, ShortcutOptions, WindowShape},
     promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise},
 };
 
@@ -36,7 +36,13 @@ pub trait Delegate: Send + Sync {
     fn errors_requested(&self);
     /// The app wants to hear of some keys in a window, like `Mod+K`, with
     /// [`Runtime::shortcut`]. Fails if they don't make sense. A greater `id` is newer.
-    fn add_shortcut(&self, window: i32, id: i32, keys: &str) -> Result<(), String>;
+    fn add_shortcut(
+        &self,
+        window: i32,
+        id: i32,
+        keys: &str,
+        options: ShortcutOptions,
+    ) -> Result<(), String>;
     fn remove_shortcut(&self, window: i32, id: i32);
     fn window_requested(&self, window: i32, request: WindowRequest);
 }
@@ -172,8 +178,14 @@ impl Events {
         self.0.errors_requested();
     }
 
-    pub fn add_shortcut(&self, window: i32, id: i32, keys: String) -> Result<(), String> {
-        self.0.add_shortcut(window, id, &keys)
+    pub fn add_shortcut(
+        &self,
+        window: i32,
+        id: i32,
+        keys: String,
+        options: ShortcutOptions,
+    ) -> Result<(), String> {
+        self.0.add_shortcut(window, id, &keys, options)
     }
 
     pub fn remove_shortcut(&self, window: i32, id: i32) {

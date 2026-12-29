@@ -258,6 +258,33 @@ fn keeps_plain_keys_from_shortcuts() {
     app.wait_for(|picture| length(picture, 75, GREEN) == 80);
 }
 
+/// The rows of the menu are 25 tall, and the bar is 20 longer for each letter up to the "b".
+#[test]
+fn gives_keys_to_shortcuts_that_ask() {
+    let mut app = open("FieldWithMenu", 200, 200);
+    let is_picked =
+        |row: u32| move |picture: &Picture| picture.pixel(100, 100 + row * 25 + 12) == GREEN;
+    app.wait_for(is_picked(0));
+    type_keys(&mut app, &[Key::A, Key::A, Key::Left]);
+    app.press_key(&[], Key::Down);
+    app.wait_for(is_picked(1));
+    // It would have moved the cursor to the end.
+    type_keys(&mut app, &[Key::B]);
+    app.wait_for(|picture| length(picture, 75, BLUE) == 40);
+    app.hold_key(&[], Key::Down);
+    app.wait_for(is_picked(3));
+
+    // The shortcut is without Shift, so this selects up to the end.
+    app.press_key(&[Key::Shift], Key::Down);
+    type_keys(&mut app, &[Key::B]);
+    // The menu closes, and the held key doesn't go on to submit the text.
+    app.hold_key(&[], Key::Enter);
+    let picture = app.wait_for(|picture| picture.pixel(100, 187) == [255; 3]);
+    assert_eq!(length(&picture, 75, BLUE), 40);
+    app.press_key(&[], Key::Enter);
+    app.wait_for(|picture| length(picture, 75, RED) == 40);
+}
+
 /// The first line is always there, also before the field has space for the new ones.
 #[test]
 fn grows_without_jumping() {

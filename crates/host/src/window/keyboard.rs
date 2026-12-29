@@ -21,7 +21,7 @@ impl OpenWindow {
     pub(super) fn press_key(&mut self, event: &KeyEvent) {
         if let Some(menu) = &mut self.menu {
             // The app doesn't hear of its release either.
-            self.shortcut_keys.insert(event.physical_key);
+            self.shortcut_keys.insert(event.physical_key, None);
             if let Key::Named(key) = event.logical_key {
                 let pressed = menu.press_key(key);
                 self.use_menu(pressed);
@@ -105,28 +105,34 @@ impl OpenWindow {
         true
     }
 
-    /// Returns whether the key belongs to a shortcut, which then ran if it wasn't held
-    /// already. While typing, keys without Ctrl and the like belong to the text.
+    /// Runs the shortcut of a key. While it's held, only that one can run again, so the key
+    /// doesn't do something else once that shortcut is gone. Returns whether the key belongs
+    /// to a shortcut.
     fn press_shortcut(&mut self, event: &KeyEvent, press: &Press, is_typing: bool) -> bool {
+        let shortcuts = self.shortcuts.lock().unwrap();
         if event.repeat {
-            return self.shortcut_keys.contains(&event.physical_key);
+            let Some(&held) = self.shortcut_keys.get(&event.physical_key) else {
+                return false;
+            };
+            if let Some(id) = held
+                && let Some(shortcut) = shortcuts.get(&(self.root(), id))
+                && shortcut.options.repeats
+                && shortcut.matches(press)
+            {
+                self.runtime.shortcut(id);
+            }
+            return true;
         }
-        let Modifiers {
-            ctrl, alt, meta, ..
-        } = press.modifiers;
-        if is_typing && !ctrl && !alt && !meta {
-            return false;
-        }
-        let shortcut = shortcuts::find(&self.shortcuts.lock().unwrap(), self.root(), press);
+        let shortcut = shortcuts::find(&shortcuts, self.root(), press, is_typing);
         if let Some(id) = shortcut {
-            self.shortcut_keys.insert(event.physical_key);
+            self.shortcut_keys.insert(event.physical_key, shortcut);
             self.runtime.shortcut(id);
         }
         shortcut.is_some()
     }
 
     pub(super) fn release_key(&mut self, event: &KeyEvent) {
-        if !self.shortcut_keys.remove(&event.physical_key) {
+        if self.shortcut_keys.remove(&event.physical_key).is_none() {
             self.report_key(event);
         }
     }

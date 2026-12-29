@@ -762,6 +762,15 @@ pub mod ffi {
         meta: bool,
     }
 
+    /// When a shortcut runs, besides when its keys go down.
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    struct ShortcutOptions {
+        /// Also for keys that the text field with the focus would use.
+        while_typing: bool,
+        /// Again and again while they're held.
+        repeats: bool,
+    }
+
     /// A key that went down or up, with the names the web has for it.
     struct KeyPress {
         is_down: bool,
@@ -1120,7 +1129,13 @@ pub mod ffi {
         fn announcement_requested(self: &Events, text: String, is_urgent: bool);
         fn reload_requested(self: &Events);
         fn errors_requested(self: &Events);
-        fn add_shortcut(self: &Events, window: i32, id: i32, keys: String) -> Result<()>;
+        fn add_shortcut(
+            self: &Events,
+            window: i32,
+            id: i32,
+            keys: String,
+            options: ShortcutOptions,
+        ) -> Result<()>;
         fn remove_shortcut(self: &Events, window: i32, id: i32);
         fn window_open_requested(
             self: &Events,

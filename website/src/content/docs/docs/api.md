@@ -107,11 +107,21 @@ If the app doesn't answer for two seconds, the user can close the main window wi
 ### useShortcut
 
 ```ts
-function useShortcut(keys: string, handler?: (() => void) | null): void;
+function useShortcut(
+  keys: string,
+  handler?: (() => void) | null,
+  options?: {whileTyping?: boolean; repeats?: boolean},
+): void;
 ```
 
 Calls a function when keys like `Mod+Shift+K` are pressed in the window. Without a function, the
-keys do what they would otherwise. Holding them calls it once. Names that don't exist throw.
+keys do what they would otherwise. Names that don't exist throw.
+
+- `whileTyping`: also get keys that a `TextInput` with the focus would use, like the arrows, Enter
+  or letters. Without it, they go to the text.
+- `repeats`: call the function again and again while the keys are held. Without it, holding them
+  calls it once.
+
 [Which keys there are](/docs/keyboard-and-mouse/#shortcuts)
 
 ## Styles

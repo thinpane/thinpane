@@ -2,19 +2,26 @@
 
 use std::collections::BTreeMap;
 
-use runtime::Modifiers;
+use runtime::{Modifiers, ShortcutOptions};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 /// By the root views of their windows, and their numbers, which are greater for newer ones.
 pub type Shortcuts = BTreeMap<(i32, i32), Shortcut>;
 
-/// A window's newest shortcut for a key, if there's one.
-pub fn find(shortcuts: &Shortcuts, window: i32, press: &Press) -> Option<i32> {
+/// A window's newest shortcut for a key, if there's one. While typing, keys without Ctrl and
+/// the like belong to the text, unless a shortcut asks for them.
+pub fn find(shortcuts: &Shortcuts, window: i32, press: &Press, is_typing: bool) -> Option<i32> {
+    let Modifiers {
+        ctrl, alt, meta, ..
+    } = press.modifiers;
+    let is_for_text = is_typing && !ctrl && !alt && !meta;
     let mut newest_first = shortcuts
         .range((window, i32::MIN)..=(window, i32::MAX))
         .rev();
     newest_first
-        .find(|(_, shortcut)| shortcut.matches(press))
+        .find(|(_, shortcut)| {
+            (!is_for_text || shortcut.options.while_typing) && shortcut.matches(press)
+        })
         .map(|((_, id), _)| *id)
 }
 
@@ -31,6 +38,7 @@ pub struct Press<'a> {
 pub struct Shortcut {
     modifiers: Modifiers,
     key: ShortcutKey,
+    pub options: ShortcutOptions,
 }
 
 #[derive(Debug, PartialEq)]
@@ -101,10 +109,14 @@ impl Shortcut {
                 "`{symbol}` can't have Shift, use the character that's typed with it"
             ));
         }
-        Ok(Self { modifiers, key })
+        Ok(Self {
+            modifiers,
+            key,
+            options: ShortcutOptions::default(),
+        })
     }
 
-    fn matches(&self, press: &Press) -> bool {
+    pub fn matches(&self, press: &Press) -> bool {
         let mut held = press.modifiers;
         let is_key = match self.key {
             ShortcutKey::Named(named) => *press.logical == Key::Named(named),
@@ -354,12 +366,44 @@ mod tests {
             physical: PhysicalKey::Code(KeyCode::Escape),
             modifiers: NONE,
         };
-        assert_eq!(find(&shortcuts, 1, &press), Some(3));
-        assert_eq!(find(&shortcuts, 21, &press), Some(5));
+        assert_eq!(find(&shortcuts, 1, &press, false), Some(3));
+        assert_eq!(find(&shortcuts, 21, &press, false), Some(5));
         press.modifiers = CTRL;
-        assert_eq!(find(&shortcuts, 1, &press), Some(4));
+        assert_eq!(find(&shortcuts, 1, &press, false), Some(4));
         press.modifiers = SHIFT;
-        assert_eq!(find(&shortcuts, 1, &press), None);
+        assert_eq!(find(&shortcuts, 1, &press, false), None);
+    }
+
+    #[test]
+    fn leaves_keys_to_the_text() {
+        let shortcut = |keys, while_typing| Shortcut {
+            options: ShortcutOptions {
+                while_typing,
+                repeats: false,
+            },
+            ..Shortcut::parse(keys).unwrap()
+        };
+        let shortcuts = Shortcuts::from([
+            ((1, 1), shortcut("ArrowDown", true)),
+            ((1, 2), shortcut("ArrowDown", false)),
+            ((1, 3), shortcut("Shift+ArrowDown", false)),
+            ((1, 4), shortcut("Ctrl+ArrowDown", false)),
+        ]);
+        let down = Key::Named(NamedKey::ArrowDown);
+        let found = |modifiers, is_typing| {
+            let press = Press {
+                logical: &down,
+                unmodified: &down,
+                physical: PhysicalKey::Code(KeyCode::ArrowDown),
+                modifiers,
+            };
+            find(&shortcuts, 1, &press, is_typing)
+        };
+        assert_eq!(found(NONE, false), Some(2));
+        assert_eq!(found(NONE, true), Some(1));
+        assert_eq!(found(SHIFT, false), Some(3));
+        assert_eq!(found(SHIFT, true), None);
+        assert_eq!(found(CTRL, true), Some(4));
     }
 
     #[test]

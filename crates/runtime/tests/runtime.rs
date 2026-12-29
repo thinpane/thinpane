@@ -9,7 +9,7 @@ use std::{
 use native::Native;
 use runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
-    LogLevel, Preferences, Runtime, WindowMetrics, WindowRequest,
+    LogLevel, Preferences, Runtime, ShortcutOptions, WindowMetrics, WindowRequest,
 };
 
 enum Event {
@@ -49,7 +49,7 @@ impl Delegate for Recorder {
 
     fn errors_requested(&self) {}
 
-    fn add_shortcut(&self, _: i32, _: i32, _: &str) -> Result<(), String> {
+    fn add_shortcut(&self, _: i32, _: i32, _: &str, _: ShortcutOptions) -> Result<(), String> {
         unreachable!("no app here asks for one");
     }
 

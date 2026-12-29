@@ -41,9 +41,9 @@ pub use ffi::{
     JsError, KeyPress, LayoutDirection, Length, LiveRegion, ModalAnimation, Modifiers, Offset,
     OptionalNumber, Outline, PointerAction, PointerEvent, PointerEvents, Preferences, RadialSize,
     Repeat, ResizeMode, ScrollPhase, Scrolling, SelectedRows, SelectionRole, SelectionRow,
-    Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
-    TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
-    WindowShape, WindowState,
+    ShortcutOptions, Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
+    TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
+    ViewData, WindowMetrics, WindowShape, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;

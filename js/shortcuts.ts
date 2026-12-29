@@ -8,13 +8,23 @@ import {
 
 interface Spec extends TurboModule {
   /** The window is known by the tag of its root view. */
-  add(window: number, id: number, keys: string): void;
+  add(window: number, id: number, keys: string, whileTyping: boolean, repeats: boolean): void;
   remove(window: number, id: number): void;
 }
 
 const Shortcuts = TurboModuleRegistry.getEnforcing<Spec>('Shortcuts');
 
 let lastId = 0;
+
+export interface ShortcutOptions {
+  /**
+   * Whether it also gets keys that the `TextInput` with the focus would use, like the arrows,
+   * Enter or letters. Those with Ctrl, Alt or Meta it always gets. False by default.
+   */
+  whileTyping?: boolean;
+  /** Whether the function is called again and again while the keys are held. False by default. */
+  repeats?: boolean;
+}
 
 /**
  * Calls a function when some keys are pressed in the component's window, whatever has the
@@ -28,7 +38,11 @@ let lastId = 0;
  *
  * If several components want the same keys, the one that did last gets them.
  */
-export function useShortcut(keys: string, handler?: (() => void) | null) {
+export function useShortcut(
+  keys: string,
+  handler?: (() => void) | null,
+  {whileTyping = false, repeats = false}: ShortcutOptions = {},
+) {
   const window = Number(useContext(RootTagContext));
   const isActive = handler != null;
   // Made while rendering, because effects run for children first, and a child is newer
@@ -39,7 +53,7 @@ export function useShortcut(keys: string, handler?: (() => void) | null) {
     if (id == null) {
       return;
     }
-    Shortcuts.add(window, id, keys);
+    Shortcuts.add(window, id, keys, whileTyping, repeats);
     const subscription = DeviceEventEmitter.addListener('shortcutPressed', (pressed: number) => {
       if (pressed === id) {
         onPress();
@@ -49,5 +63,5 @@ export function useShortcut(keys: string, handler?: (() => void) | null) {
       subscription.remove();
       Shortcuts.remove(window, id);
     };
-  }, [window, id, keys]);
+  }, [window, id, keys, whileTyping, repeats]);
 }
