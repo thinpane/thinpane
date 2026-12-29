@@ -29,8 +29,8 @@ pub(super) struct ScrollState {
     pub(super) last_swipes: BTreeMap<i32, LastSwipe>,
     /// Those that aren't any more since the app was told.
     pub(super) arrived: Vec<i32>,
-    /// When the mouse last scrolled something by selecting past its edge, if it still does.
-    pub(super) selected: Option<Instant>,
+    /// Since when the mouse scrolls something by selecting past its edge, and when it last did.
+    pub(super) selected: Option<(Instant, Instant)>,
     /// The last use of the wheel on a view that snaps.
     pub(super) turn: Option<Turn>,
 }

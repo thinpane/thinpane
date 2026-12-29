@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
+use peniko::Color;
 use runtime::{SelectedRows, SelectionRole};
 use text::{Editor, Highlight, Motion, Spot, Unit};
 
@@ -16,9 +17,11 @@ const VIEW: char = '\u{fffc}';
 const OVERLAP: f64 = 0.5;
 
 /// How fast a view scrolls while the mouse is held past its edge, in logical pixels a second:
-/// at least, more for each pixel that it's away, and at most.
+/// at least, more for each pixel that it's away and each second that it's held, and at most.
+/// It can't get away from the edge of the screen.
 const MIN_SPEED: f64 = 200.0;
 const SPEED_PER_PIXEL: f64 = 15.0;
+const SPEED_PER_SECOND: f64 = 400.0;
 const MAX_SPEED: f64 = 4000.0;
 
 /// It doesn't jump after a frame that took longer.
@@ -688,12 +691,15 @@ impl ViewTree {
         if past.is_empty() {
             return false;
         }
-        self.scrolling.selected = Some(now);
-        let passed = last.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+        let (start, last) = last.unwrap_or((now, now));
+        self.scrolling.selected = Some((start, now));
+        let held = now.saturating_duration_since(start).as_secs_f64();
+        let passed = now.saturating_duration_since(last);
         let passed = passed.min(LONGEST_FRAME).as_secs_f64();
         for (tag, distance) in past {
             let speed = |distance: f64| {
-                let speed = (MIN_SPEED + distance.abs() * SPEED_PER_PIXEL).min(MAX_SPEED);
+                let speed = MIN_SPEED + distance.abs() * SPEED_PER_PIXEL + held * SPEED_PER_SECOND;
+                let speed = speed.min(MAX_SPEED);
                 if distance == 0.0 {
                     0.0
                 } else {
@@ -1212,6 +1218,27 @@ mod tests {
         let window = Size::new(200.0, 40.0);
         tree.scroll_to(AREA, Vec2::ZERO);
         assert!(tree.scroll_selection(Point::new(0.0, 39.5), window, now));
+    }
+
+    #[test]
+    fn scrolls_faster_while_held() {
+        let mut tree = rows(&[(4, "one"), (6, "two"), (8, "three")]);
+        let area = data(&mut tree, AREA);
+        area.frame.height = 40.0;
+        area.scrolling.range.y = 100_000.0;
+        select(&mut tree, (0.0, 10.0), (0.0, 40.5));
+        let start = Instant::now();
+        let mut scroll_until = |from: u64, to: u64| {
+            for time in (from..=to).step_by(10) {
+                let now = start + Duration::from_millis(time);
+                assert!(tree.scroll_selection(Point::new(0.0, 40.5), WINDOW, now));
+            }
+            tree.scroll_offset(AREA).unwrap().y
+        };
+        let first = scroll_until(0, 1000);
+        assert!((380.0..450.0).contains(&first), "{first}");
+        let all = scroll_until(1010, 6000);
+        assert!((8000.0..9000.0).contains(&all), "{all}");
     }
 
     #[test]
