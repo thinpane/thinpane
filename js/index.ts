@@ -12,6 +12,6 @@ declare module 'react-native' {
   }
 }
 
-export {SelectionArea} from './selection';
+export {SelectionArea, SelectionItem} from './selection';
 export {useShortcut} from './shortcuts';
 export {useCloseRequest, useWindow, useWindowTitle, Window, WindowDragArea} from './window';

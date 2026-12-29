@@ -17,6 +17,7 @@
 #include "promises.h"
 #include "runtime/src/bridge.rs.h"
 #include "settler.h"
+#include "selection.h"
 #include "shortcuts.h"
 #include "web_sockets.h"
 #include "window.h"
@@ -366,6 +367,9 @@ void installNativeModules(
     }
     if (name == "Networking") {
       return makeNetworking(jsInvoker, requests, blobs, thread);
+    }
+    if (name == "Selection") {
+      return makeSelection(jsInvoker, events);
     }
     if (name == "Shortcuts") {
       return makeShortcuts(jsInvoker, events);

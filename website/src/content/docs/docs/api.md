@@ -16,6 +16,20 @@ The hooks are about the window that the component is in.
 A view in which the mouse can select across several `Text`s that are `selectable`. It takes the
 props of `View`. [How to use it](/docs/keyboard-and-mouse/#selecting-text)
 
+For a list that only mounts some of its rows, like `FlatList`, it needs all of these too:
+
+| Prop | Type | |
+| --- | --- | --- |
+| `data` | `readonly Item[]` | All rows, from top to bottom. |
+| `keyExtractor` | `(item: Item, index: number) => string` | The `id` of an item's `SelectionItem`. |
+| `getItemText` | `(item: Item, index: number) => string \| null` | What's copied for a row between the first and the last one. With `null`, it's left out. |
+
+### SelectionItem
+
+A row of a list in a `SelectionArea` that has `data`. It takes the props of `View`, and `id`, which
+is what `keyExtractor` returns for the item.
+[How to use it](/docs/keyboard-and-mouse/#selecting-in-lists)
+
 ### Window
 
 Another window of the app, which is open for as long as this is mounted.

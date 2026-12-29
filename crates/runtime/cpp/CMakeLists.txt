@@ -129,6 +129,7 @@ add_library(host STATIC
   platform/react/renderer/components/view/HostPlatformViewProps.cpp
   scroll_view.cpp
   selectable_text.cpp
+  selection.cpp
   shortcuts.cpp
   text_input.cpp
   text_layouts.cpp

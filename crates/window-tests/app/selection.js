@@ -1,6 +1,8 @@
+import {LegendList} from '@legendapp/list/react-native';
 import {useState} from 'react';
 import {
   AppRegistry,
+  FlatList,
   PanResponder,
   Pressable,
   ScrollView,
@@ -9,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {SelectionArea} from 'thinpane';
+import {SelectionArea, SelectionItem, useShortcut} from 'thinpane';
 
 // Text that scrolls, with a link that turns the bar under it green, and a field.
 function SelectableText() {
@@ -87,6 +89,67 @@ function SelectionAreas() {
     </>
   );
 }
+
+const MANY = Array.from({length: 10000}, (_, index) => index);
+
+const keyOf = String;
+
+// Every hundredth row is a header, which isn't copied.
+const textOf = row => (row % 100 === 0 ? null : `line ${row}`);
+
+// The rows are 25 tall, and have their numbers. F2 adds one before all others and turns the
+// bar on the right green, and F3 removes the first 50 and turns it blue.
+function SelectionList({List, ...props}) {
+  const [rows, setRows] = useState(MANY);
+  const [color, setColor] = useState('#ff0000');
+  useShortcut('F2', () => {
+    setRows([rows[0] - 1, ...rows]);
+    setColor('#00ff00');
+  });
+  useShortcut('F3', () => {
+    setRows(rows.slice(50));
+    setColor('#0000ff');
+  });
+  const renderRow = ({item}) => (
+    <SelectionItem id={keyOf(item)} style={{height: 25, flexDirection: 'row'}}>
+      <Text style={[styles.text, {width: 60}]}>{item}</Text>
+      <Text selectable={item % 100 !== 0} style={[styles.text, {flex: 1}]}>
+        {textOf(item) ?? 'header'}
+      </Text>
+    </SelectionItem>
+  );
+  return (
+    <View style={{flex: 1, flexDirection: 'row'}}>
+      <SelectionArea
+        data={rows}
+        getItemText={textOf}
+        keyExtractor={keyOf}
+        style={{flex: 1}}>
+        <List
+          {...props}
+          data={rows}
+          keyExtractor={keyOf}
+          renderItem={renderRow}
+          style={{flex: 1}}
+        />
+      </SelectionArea>
+      <View style={{width: 50, backgroundColor: color}} />
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('SelectionFlatList', () => () => <SelectionList List={FlatList} />);
+
+const HEADERS = MANY.filter(row => row % 100 === 0);
+
+AppRegistry.registerComponent('SelectionLegendList', () => () => (
+  <SelectionList
+    List={LegendList}
+    estimatedItemSize={25}
+    recycleItems
+    stickyHeaderIndices={HEADERS}
+  />
+));
 
 const styles = StyleSheet.create({
   line: {position: 'absolute', left: 0, right: 0, height: 25, flexDirection: 'row'},

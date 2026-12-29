@@ -109,6 +109,7 @@ impl Delegate for Recorder {
             ClipboardRequest::Write(text) => {
                 let _ = self.0.send(Event::Log(format!("copied {text}")));
             }
+            ClipboardRequest::Share(_) => unreachable!("no app here has a list to select in"),
             ClipboardRequest::Read(promise) => promise.resolve("é👋"),
         }
     }

@@ -40,9 +40,10 @@ pub use ffi::{
     Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
     JsError, KeyPress, LayoutDirection, Length, LiveRegion, ModalAnimation, Modifiers, Offset,
     OptionalNumber, Outline, PointerAction, PointerEvent, PointerEvents, Preferences, RadialSize,
-    Repeat, ResizeMode, ScrollPhase, Scrolling, Snapping, StackFrame, SubmitBehavior, TextInput,
-    TextInputEvent, TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch,
-    TouchPhase, Transform, ViewData, WindowMetrics, WindowShape, WindowState,
+    Repeat, ResizeMode, ScrollPhase, Scrolling, SelectedRows, SelectionRole, SelectionRow,
+    Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent, TextInputEventKind, TextLink,
+    TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    WindowShape, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
@@ -221,6 +222,18 @@ impl Runtime {
     /// Tells the app that a view got the focus or lost it.
     pub fn focus_changed(&self, tag: i32, is_focused: bool) {
         self.instance.focus_changed(tag, is_focused);
+    }
+
+    /// Asks a list for the text of what's selected in it, which it writes to the clipboard, or
+    /// shares with [`ClipboardRequest::Share`].
+    pub fn copy_rows(&self, list: i32, rows: &SelectedRows, is_shared: bool) {
+        self.instance.copy_rows(list, rows, is_shared);
+    }
+
+    /// Tells a list that the selection ends in rows that aren't mounted any more. It says
+    /// where they are from then on, in [`ViewData::selection_rows`].
+    pub fn rows_unmounted(&self, list: i32, ids: &[String]) {
+        self.instance.rows_unmounted(list, ids);
     }
 
     /// Presses a view without touching it, as with a key.

@@ -673,6 +673,9 @@ impl OpenWindow {
         self.report_scrolling();
         // What animations changed and what follows the scrolling.
         self.tree.apply(self.runtime.take_transaction(self.root()));
+        if let Some((list, rows)) = self.tree.take_unmounted_rows() {
+            self.runtime.rows_unmounted(list, &rows);
+        }
         let is_moving = self.tree.move_modals(now) || is_gliding || is_scrolling;
         // The app may have taken the focus from its field, or removed the text.
         let text = self.tree.menu().map(|(text, _)| text);

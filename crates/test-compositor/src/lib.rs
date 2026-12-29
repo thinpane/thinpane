@@ -68,6 +68,8 @@ pub enum Key {
     B = 48,
     Slash = 53,
     Space = 57,
+    F2 = 60,
+    F3 = 61,
     F11 = 87,
     Home = 102,
     Up = 103,

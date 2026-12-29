@@ -364,6 +364,14 @@ void Instance::focus_changed(int32_t tag, bool isFocused) const {
   state_->fabric->focusChanged(tag, isFocused);
 }
 
+void Instance::copy_rows(int32_t list, const SelectedRows& rows, bool isShared) const {
+  state_->fabric->copyRows(list, rows, isShared);
+}
+
+void Instance::rows_unmounted(int32_t list, rust::Slice<const rust::String> ids) const {
+  state_->fabric->rowsUnmounted(list, ids);
+}
+
 void Instance::press(int32_t tag) const {
   state_->fabric->press(tag);
 }

@@ -77,6 +77,8 @@ pub enum ImageRequest {
 /// What JavaScript wants done with the clipboard.
 pub enum ClipboardRequest {
     Write(String),
+    /// Lets the middle mouse button paste what was selected.
+    Share(String),
     /// What's read is empty if there's no text.
     Read(TextPromise),
 }
@@ -232,6 +234,10 @@ impl Events {
 
     pub fn clipboard_write_requested(&self, text: String) {
         self.0.clipboard_requested(ClipboardRequest::Write(text));
+    }
+
+    pub fn clipboard_share_requested(&self, text: String) {
+        self.0.clipboard_requested(ClipboardRequest::Share(text));
     }
 
     pub fn clipboard_read_requested(&self, promise: UniquePtr<ffi::TextPromise>) {

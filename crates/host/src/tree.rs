@@ -518,7 +518,7 @@ mod tests {
     use kurbo::Point;
     use runtime::{
         BorderStyle, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges, Frame, Offset, Outline,
-        PointerEvents, ROOT_TAG, Scrolling, Snapping, Transform,
+        PointerEvents, ROOT_TAG, Scrolling, SelectionRole, Snapping, Transform,
     };
     use text::{Bounds, Paragraph, Run, Style, TextContext};
 
@@ -583,7 +583,8 @@ mod tests {
             pointer_events: PointerEvents::Auto,
             cursor: Cursor::Auto,
             focusable: false,
-            selection_area: false,
+            selection_role: SelectionRole::None,
+            selection_rows: Vec::new(),
             can_be_pulled: false,
             hit_slop: none,
             scrolling: Scrolling {

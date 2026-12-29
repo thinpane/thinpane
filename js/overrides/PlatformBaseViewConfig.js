@@ -9,6 +9,9 @@ export default {
     ...AndroidViewConfig.directEventTypes,
     // Only iOS has this, and the first ones below.
     topAccessibilityTap: {registrationName: 'onAccessibilityTap'},
+    // Of our `SelectionArea`.
+    topCopyRows: {registrationName: 'onCopyRows'},
+    topRowsUnmounted: {registrationName: 'onRowsUnmounted'},
   },
   validAttributes: {
     ...AndroidViewConfig.validAttributes,
@@ -17,8 +20,9 @@ export default {
     onAccessibilityTap: true,
     backdropFilter: filterAttribute,
     cursor: true,
-    // Of our `SelectionArea`.
-    selectionArea: true,
+    // Of our `SelectionArea` and `SelectionItem`.
+    selectionRole: true,
+    selectionRows: true,
     shadowOffset: true,
     shadowOpacity: true,
     shadowRadius: true,

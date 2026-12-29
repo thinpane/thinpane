@@ -81,7 +81,10 @@ impl OpenWindow {
     pub(super) fn edit_text(&mut self, edit: &Edit, is_repeated: bool) -> bool {
         let copied = match edit {
             Edit::Cut => self.tree.cut_from_field(),
-            Edit::Copy => self.tree.selected_text(),
+            Edit::Copy => {
+                self.copy(Board::Clipboard);
+                None
+            }
             Edit::Paste => {
                 if let Some(tag) = self.tree.focused_field() {
                     self.paste(Board::Clipboard, Place::Field(tag));
@@ -115,10 +118,17 @@ impl OpenWindow {
 
     /// Lets the middle mouse button paste what's selected.
     pub(super) fn share_selection(&self) {
-        if cfg!(target_os = "linux")
-            && let Some(text) = self.tree.selected_text()
-        {
-            self.clipboard.write(Board::Selection, text);
+        if cfg!(target_os = "linux") {
+            self.copy(Board::Selection);
+        }
+    }
+
+    fn copy(&self, board: Board) {
+        if let Some((list, rows)) = self.tree.selected_rows() {
+            self.runtime
+                .copy_rows(list, &rows, board == Board::Selection);
+        } else if let Some(text) = self.tree.selected_text() {
+            self.clipboard.write(board, text);
         }
     }
 

@@ -17,6 +17,7 @@ struct KeyPress;
 struct PointerEvent;
 struct Offset;
 struct Preferences;
+struct SelectedRows;
 struct WindowState;
 struct Requests;
 struct Sockets;
@@ -61,6 +62,8 @@ class Instance {
   void pointer(const PointerEvent& event) const;
   int32_t scroll_blocker() const;
   void focus_changed(int32_t tag, bool is_focused) const;
+  void copy_rows(int32_t list, const SelectedRows& rows, bool is_shared) const;
+  void rows_unmounted(int32_t list, rust::Slice<const rust::String> ids) const;
   void press(int32_t tag) const;
   void request_close(int32_t tag) const;
   void activate(int32_t tag) const;

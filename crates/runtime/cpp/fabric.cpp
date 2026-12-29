@@ -883,6 +883,33 @@ void Fabric::focusChanged(react::Tag tag, bool isFocused) {
   }
 }
 
+void Fabric::copyRows(react::Tag list, const SelectedRows& rows, bool isShared) {
+  if (auto view = views_.find(list); view != views_.end()) {
+    auto toId = [](bool isPastAll, const rust::String& id) {
+      return isPastAll ? folly::dynamic(nullptr) : folly::dynamic(std::string(id));
+    };
+    view->second.eventEmitter->dispatchEvent(
+        "copyRows",
+        folly::dynamic::object("first", toId(rows.from_start, rows.first))(
+            "before", std::string(rows.before))("last", toId(rows.to_end, rows.last))(
+            "after", std::string(rows.after))("isShared", isShared),
+        react::RawEvent::Category::Discrete);
+  }
+}
+
+void Fabric::rowsUnmounted(react::Tag list, rust::Slice<const rust::String> ids) {
+  if (auto view = views_.find(list); view != views_.end()) {
+    auto array = folly::dynamic::array();
+    for (const auto& id : ids) {
+      array.push_back(std::string(id));
+    }
+    view->second.eventEmitter->dispatchEvent(
+        "rowsUnmounted",
+        folly::dynamic::object("ids", std::move(array)),
+        react::RawEvent::Category::Discrete);
+  }
+}
+
 std::unique_ptr<Elements> Fabric::elements() const {
   return findElementsIn(scheduler_.getUIManager()->getShadowTreeRegistry());
 }

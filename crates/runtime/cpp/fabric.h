@@ -39,6 +39,7 @@ struct Events;
 struct KeyPress;
 struct PointerEvent;
 struct Offset;
+struct SelectedRows;
 struct TextContext;
 struct Touch;
 struct TextInputEvent;
@@ -74,6 +75,9 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // The view that wants fingers for itself, or zero.
   facebook::react::Tag scrollBlocker() const;
   void focusChanged(facebook::react::Tag tag, bool isFocused);
+  // Ask a `SelectionArea` with a list for what's selected, and where rows are.
+  void copyRows(facebook::react::Tag list, const SelectedRows& rows, bool isShared);
+  void rowsUnmounted(facebook::react::Tag list, rust::Slice<const rust::String> ids);
   void press(facebook::react::Tag tag);
   // Tells a modal that the user wants to close it.
   void requestClose(facebook::react::Tag tag);

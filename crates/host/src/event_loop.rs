@@ -567,6 +567,7 @@ impl RunningApp {
 fn use_clipboard(clipboard: &Clipboard, request: ClipboardRequest) {
     match request {
         ClipboardRequest::Write(text) => clipboard.write(Board::Clipboard, text),
+        ClipboardRequest::Share(text) => clipboard.write(Board::Selection, text),
         ClipboardRequest::Read(promise) => {
             let answer = move |text: String| promise.resolve(&text);
             clipboard.read(Board::Clipboard, answer);

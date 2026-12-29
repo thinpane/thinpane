@@ -129,5 +129,58 @@ export default function App() {
   the area.
 - Views scroll while the mouse is held past their edge.
 - There's a line break between copied texts, or a tab if they're side by side.
-- Rows of a list that aren't mounted can't be selected. The selection ends when the row it starts
-  or ends in is removed.
+- The selection ends when the text it starts or ends in is removed.
+
+### Selecting in lists
+
+`FlatList` and others only mount the rows around those in view, so the text of the others has to
+come from your data. Give the data to the `SelectionArea`, and put each row in a `SelectionItem`:
+
+```tsx title="App.tsx"
+import {FlatList, Text} from 'react-native';
+import {SelectionArea, SelectionItem} from 'thinpane';
+
+interface Line {
+  id: string;
+  text: string;
+}
+
+const LINES: Line[] = Array.from({length: 10000}, (_, index) => ({
+  id: `line-${index}`,
+  text: `This is line ${index + 1}`,
+}));
+
+const keyOf = (line: Line) => line.id;
+const textOf = (line: Line) => line.text;
+
+export default function App() {
+  return (
+    <SelectionArea
+      data={LINES}
+      keyExtractor={keyOf}
+      getItemText={textOf}
+      style={{flex: 1}}>
+      <FlatList
+        data={LINES}
+        keyExtractor={keyOf}
+        renderItem={({item}) => (
+          <SelectionItem id={item.id}>
+            <Text selectable>{item.text}</Text>
+          </SelectionItem>
+        )}
+      />
+    </SelectionArea>
+  );
+}
+```
+
+- The first and the last row are copied as they're selected, and those between them as
+  `getItemText` says. If it returns `null`, like for a header, the row is left out.
+- Rows are known by their keys, so others can be added or removed while something is selected. The
+  selection ends when the row it starts or ends in isn't in the data any more.
+- The data is in the order that rows are read, from top to bottom. For an `inverted` list, that's
+  the other way around than the list's own.
+- It works with other lists too, also if they reuse the views of rows, like LegendList with
+  `recycleItems`.
+- Only text in a `SelectionItem` is selected together. Other `selectable` text, like in the list's
+  header, is selected by itself.

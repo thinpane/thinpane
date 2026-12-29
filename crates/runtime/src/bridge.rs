@@ -93,12 +93,47 @@ pub mod ffi {
         cursor: Cursor,
         /// Whether the keyboard can go to it.
         focusable: bool,
-        /// Whether the mouse can select across the texts in it.
-        selection_area: bool,
+        selection_role: SelectionRole,
+        /// The row itself, or those a list was asked for with [`Instance::rows_unmounted`].
+        selection_rows: Vec<SelectionRow>,
         /// Whether fingers on a touchpad can pull it down to refresh what's in it.
         can_be_pulled: bool,
         scrolling: Scrolling,
         snapping: Snapping,
+    }
+
+    /// What a view is for selecting across texts.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum SelectionRole {
+        None,
+        /// The mouse can select across the texts in it.
+        Area,
+        /// The same for a list that doesn't have all of its rows mounted.
+        List,
+        /// One of those rows.
+        Row,
+    }
+
+    /// A row of a list, and where it is in the data. That's negative if it isn't there.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct SelectionRow {
+        id: String,
+        index: i32,
+    }
+
+    /// What's selected in a list, from one row to another. What's between them has to come
+    /// from the app.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct SelectedRows {
+        /// Whether it starts before all rows, instead of in the first one here.
+        from_start: bool,
+        first: String,
+        /// What's selected in it.
+        before: String,
+        /// Whether it ends after all rows.
+        to_end: bool,
+        last: String,
+        after: String,
     }
 
     /// How a modal opens and closes.
@@ -1102,6 +1137,7 @@ pub mod ffi {
         fn window_title_bar_pressed(self: &Events, window: i32);
         fn window_menu_requested(self: &Events, window: i32);
         fn clipboard_write_requested(self: &Events, text: String);
+        fn clipboard_share_requested(self: &Events, text: String);
         fn clipboard_read_requested(self: &Events, promise: UniquePtr<TextPromise>);
         fn link_open_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
         fn link_check_requested(self: &Events, url: String, promise: UniquePtr<BooleanPromise>);
@@ -1251,6 +1287,8 @@ pub mod ffi {
         fn pointer(&self, event: &PointerEvent);
         fn scroll_blocker(&self) -> i32;
         fn focus_changed(&self, tag: i32, is_focused: bool);
+        fn copy_rows(&self, list: i32, rows: &SelectedRows, is_shared: bool);
+        fn rows_unmounted(&self, list: i32, ids: &[String]);
         fn press(&self, tag: i32);
         fn request_close(&self, tag: i32);
         fn activate(&self, tag: i32);

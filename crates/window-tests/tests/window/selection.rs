@@ -1,7 +1,7 @@
 //! Checks how text that isn't in a field is selected and copied. The text has 9 lines that
 //! are 25 tall, of which the first ones show, and the second is a link.
 
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use test_compositor::{App, Board, Key, Picture};
 
@@ -246,4 +246,96 @@ fn leaves_presses_to_what_is_in_the_area() {
     select(&mut app, BUTTON, (55, 112));
     let picture = app.wait_for(|picture| picture.pixel(BUTTON.0, BUTTON.1) == GREEN);
     assert!(blank(&picture));
+}
+
+fn start_list(name: &str) -> App {
+    let mut app = open(name, 300, 200);
+    // Once it has rows.
+    app.wait_for(|picture| (60..100).any(|x| picture.pixel(x, 187) != [255; 3]));
+    app
+}
+
+/// What's copied of rows, without those that are headers.
+fn lines(rows: Range<i32>) -> String {
+    let rows = rows.filter(|row| row % 100 != 0);
+    rows.map(|row| format!("line {row}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The last row in what's copied.
+fn last_line(text: &str) -> i32 {
+    let last = text.lines().last().unwrap();
+    last.strip_prefix("line ").unwrap().parse().unwrap()
+}
+
+/// Selects from the start of the fifth row, at a height, through many others.
+fn select_far(app: &mut App, y: u32) -> i32 {
+    app.move_mouse(61, y);
+    app.press();
+    app.move_mouse(240, 450);
+    app.run_for(Duration::from_secs(2));
+    app.move_mouse(240, 180);
+    app.release();
+    let copied = copied(app);
+    let last = last_line(&copied);
+    assert!(last > 200, "it only got to {last}");
+    assert_eq!(copied, lines(5..last + 1));
+    assert_eq!(app.wait_for_offer(Board::Selection), copied);
+    last
+}
+
+fn selects_in_a_list(name: &str) {
+    let mut app = start_list(name);
+    let last = select_far(&mut app, 137);
+
+    // A row is added before all of them, while the first ones aren't mounted.
+    let is_colored = |color| move |picture: &Picture| picture.pixel(275, 100) == color;
+    app.press_key(&[], Key::F2);
+    app.wait_for(is_colored(GREEN));
+    assert_eq!(copied(&mut app), lines(5..last + 1));
+    app.click_holding(Key::Shift, 240, 180);
+    let moved = copied(&mut app);
+    assert!((last - 2..=last).contains(&last_line(&moved)));
+    assert_eq!(moved, lines(5..last_line(&moved) + 1));
+
+    // Back at the top, where it started.
+    app.move_mouse(150, 100);
+    app.turn_wheel(-1000);
+    // Before that, headers aren't selected either.
+    app.wait_for(|picture| first_selected(picture) == Some(150));
+    app.click_holding(Key::Shift, 240, 187);
+    assert_eq!(copied(&mut app), lines(5..7));
+
+    app.press_key(&[Key::Ctrl], Key::A);
+    assert_eq!(copied(&mut app), lines(-1..10000));
+    app.click(61, 162);
+    app.press_key(&[Key::Ctrl, Key::Shift], Key::End);
+    assert_eq!(copied(&mut app), lines(5..10000));
+
+    // Without the row it starts in, nothing is selected.
+    select_far(&mut app, 162);
+    app.wait_for(|picture| first_selected(picture).is_some());
+    app.press_key(&[], Key::F3);
+    app.wait_for(is_colored([0, 0, 255]));
+    app.wait_for(|picture| first_selected(picture).is_none());
+}
+
+/// Where the first color is at the start of the lines. Text is gray there.
+fn first_selected(picture: &Picture) -> Option<u32> {
+    (0..200).find(|y| {
+        let [red, _, blue] = picture.pixel(61, *y);
+        blue > red.saturating_add(10)
+    })
+}
+
+#[test]
+fn selects_in_a_flat_list() {
+    selects_in_a_list("SelectionFlatList");
+}
+
+/// Its views are used for other rows, and headers stick.
+#[test]
+fn selects_in_a_legend_list() {
+    selects_in_a_list("SelectionLegendList");
 }

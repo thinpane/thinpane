@@ -503,6 +503,19 @@ ImageSource toImageSource(const react::ImageSource& source) {
   return result;
 }
 
+SelectionRole toSelectionRole(react::SelectionRole role) {
+  switch (role) {
+    case react::SelectionRole::None:
+      return SelectionRole::None;
+    case react::SelectionRole::Area:
+      return SelectionRole::Area;
+    case react::SelectionRole::List:
+      return SelectionRole::List;
+    case react::SelectionRole::Row:
+      return SelectionRole::Row;
+  }
+}
+
 bool canBePulled(const react::ShadowView& view) {
   if (view.componentHandle != react::AndroidSwipeRefreshLayoutShadowNode::Handle()) {
     return false;
@@ -548,6 +561,11 @@ ViewData toViewData(const react::ShadowView& shadowView) {
   rust::Vec<Filter> backdropFilters;
   for (const auto& function : props.backdropFilter) {
     backdropFilters.push_back(toFilter(function));
+  }
+  rust::Vec<SelectionRow> selectionRows;
+  for (const auto& row : props.selectionRows) {
+    selectionRows.push_back(
+        SelectionRow{.id = rust::String::lossy(row.id), .index = row.index});
   }
   // Drawing is flat, so the parts of the matrix about depth aren't used.
   const auto transform = props.resolveTransform(shadowView.layoutMetrics);
@@ -622,7 +640,8 @@ ViewData toViewData(const react::ShadowView& shadowView) {
           : toCursor(props.cursor),
       // As on Android, disabled ones can't.
       .focusable = props.focusable && !isReadOnly && !(state && state->disabled),
-      .selection_area = props.selectionArea,
+      .selection_role = toSelectionRole(props.selectionRole),
+      .selection_rows = std::move(selectionRows),
       .can_be_pulled = canBePulled(shadowView),
       .scrolling = toScrolling(shadowView),
       .snapping = toSnapping(shadowView),

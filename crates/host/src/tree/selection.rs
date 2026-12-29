@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
+use runtime::{SelectedRows, SelectionRole};
 use text::{Editor, Highlight, Motion, Spot, Unit};
 
 use super::{Target, Text, ViewTree, placement, size};
@@ -28,28 +29,55 @@ pub struct Selection {
     pressed: i32,
     /// The view whose texts can be selected together, if there's one.
     area: Option<i32>,
-    /// The texts from the first to the last one, as they're read. There's always one.
+    /// The texts from the first to the last one, as they're read. There's always one. In a
+    /// list, those between the ends are only the ones that are mounted.
     parts: Vec<Part>,
     /// Whether it started in the last one.
     is_backwards: bool,
     unit: Unit,
     /// Where in the window the cursor was before keys moved it up or down.
     column: Option<f64>,
+    /// The rows it ends in that the app was last told aren't mounted.
+    unmounted: Vec<String>,
 }
 
 /// What's selected in one text.
 struct Part {
-    /// The view with the text.
-    tag: i32,
+    /// The view with the text, unless it's in a row that isn't mounted.
+    tag: Option<i32>,
     /// Nothing is ever typed in it.
     editor: Editor,
+    /// Where it is, if that's in a list.
+    row: Option<Row>,
+}
+
+/// Where a text is in a list. Its row can be in another view later, or in none.
+struct Row {
+    /// There's none before all rows and after them.
+    id: Option<String>,
+    index: i32,
+    /// Which of the texts in the row it is.
+    nth: usize,
+    /// All of those, and what they cover. They're only there for the ends of a selection.
+    texts: Vec<(Rect, String)>,
 }
 
 /// A text that can be selected, and what its view covers in the window.
 struct Place {
     tag: i32,
     area: Rect,
+    row: Option<RowPlace>,
 }
+
+struct RowPlace {
+    /// The view of the row.
+    tag: i32,
+    index: i32,
+    nth: usize,
+}
+
+/// Which of the texts in an area comes first. In a list, it's the row and the text in it.
+type Order = (i32, usize);
 
 impl Selection {
     /// In one text, for now.
@@ -61,7 +89,18 @@ impl Selection {
             is_backwards: false,
             unit,
             column: None,
+            unmounted: Vec::new(),
         }
+    }
+
+    /// The first and the last text.
+    fn edges(&self) -> (&Part, &Part) {
+        (&self.parts[0], &self.parts[self.last()])
+    }
+
+    /// The area, if that has a list.
+    fn list(&self) -> Option<i32> {
+        self.area.filter(|_| self.parts[0].row.is_some())
     }
 
     /// The text it started in.
@@ -83,8 +122,17 @@ impl Selection {
         self.parts.len() - 1
     }
 
-    fn ends(&self) -> [i32; 2] {
+    fn ends(&self) -> [Option<i32>; 2] {
         [self.anchor().tag, self.focus().tag]
+    }
+
+    /// In a list, the rows it starts and ends in, if there can be others between them.
+    fn distant_rows(&self) -> Option<(&Row, &Row)> {
+        let (first, last) = self.edges();
+        let (first, last) = first.row.as_ref().zip(last.row.as_ref())?;
+        let is_past = first.id.is_none() || last.id.is_none();
+        let is_close = !is_past && last.index - first.index <= 1;
+        (!is_close && first.index != last.index).then_some((first, last))
     }
 }
 
@@ -92,13 +140,35 @@ impl Part {
     fn new(tag: i32, text: &Text) -> Self {
         let mut editor = Editor::new(text.layout.text().to_owned(), false);
         editor.set_layout(text.layout.clone());
-        Self { tag, editor }
+        Self {
+            tag: Some(tag),
+            editor,
+            row: None,
+        }
     }
 
-    fn whole(tag: i32, text: &Text) -> Self {
-        let mut part = Self::new(tag, text);
-        part.editor.select_all();
-        part
+    /// Before all rows of a list, or after them.
+    fn past_rows(is_after: bool) -> Self {
+        Self {
+            tag: None,
+            editor: Editor::new(String::new(), false),
+            row: Some(Row {
+                id: None,
+                index: if is_after { i32::MAX } else { i32::MIN },
+                nth: 0,
+                texts: Vec::new(),
+            }),
+        }
+    }
+
+    fn order(&self, places: &[Place]) -> Option<Order> {
+        if let Some(row) = &self.row {
+            return Some((row.index, row.nth));
+        }
+        let index = places
+            .iter()
+            .position(|place| Some(place.tag) == self.tag)?;
+        Some((0, index))
     }
 
     /// Takes a new layout of the text. Returns false if what's selected isn't in it any
@@ -115,6 +185,12 @@ impl Part {
         }
         is_kept
     }
+}
+
+/// The order of a place, which has an index among all of them.
+fn order((index, place): (usize, &Place)) -> Order {
+    let row = place.row.as_ref();
+    row.map_or((0, index), |row| (row.index, row.nth))
 }
 
 impl Text {
@@ -141,17 +217,18 @@ impl ViewTree {
         };
         let is_same = |last: &Selection| match area {
             Some(_) => last.area == area,
-            None => last.anchor().tag == tag,
+            None => last.anchor().tag == Some(tag),
         };
         self.selection = if let Some(mut last) = last.filter(|last| extend && is_same(last)) {
             last.pressed = target.tag;
             last.unit = Unit::Character;
             Some(self.extend_selection(last, position, true))
         } else {
-            self.text(tag).map(|text| {
-                let mut part = Part::new(tag, text);
+            self.part_in(area, tag).map(|(mut part, places)| {
                 part.editor.press(self.spot(tag, area, position), unit);
-                Selection::new(target.tag, area, part, unit)
+                let mut selection = Selection::new(target.tag, area, part, unit);
+                self.remember_rows(&mut selection, &places);
+                selection
             })
         };
     }
@@ -159,9 +236,9 @@ impl ViewTree {
     /// The text to select in when a view is pressed, and the selection area it's in. Next to
     /// text in one, it's the closest.
     fn find_text(&self, pressed: i32, position: Point) -> Option<(i32, Option<i32>)> {
-        let area = self.selection_area(pressed);
+        let area = self.area_around(pressed);
         if self.text(pressed).is_some_and(Text::can_select) {
-            return Some((pressed, area));
+            return Some((pressed, self.selection_area(pressed)));
         }
         let mut tag = pressed;
         while Some(tag) != area {
@@ -177,14 +254,64 @@ impl ViewTree {
     }
 
     /// The nearest selection area around a view.
-    fn selection_area(&self, mut tag: i32) -> Option<i32> {
-        loop {
-            let view = self.views.get(&tag)?;
-            if view.data.as_ref().is_some_and(|data| data.selection_area) {
-                return Some(tag);
-            }
-            tag = view.parent?;
+    fn area_around(&self, mut tag: i32) -> Option<i32> {
+        while !matches!(self.role(tag), SelectionRole::Area | SelectionRole::List) {
+            tag = self.views.get(&tag)?.parent?;
         }
+        Some(tag)
+    }
+
+    /// The area that a text can be selected with. In one with a list, that's only for its rows.
+    fn selection_area(&self, mut tag: i32) -> Option<i32> {
+        let area = self.area_around(tag)?;
+        while self.role(area) == SelectionRole::List && self.row_index(tag).is_none() {
+            tag = self.views[&tag].parent.filter(|_| tag != area)?;
+        }
+        Some(area)
+    }
+
+    fn role(&self, tag: i32) -> SelectionRole {
+        let data = self.views.get(&tag).and_then(|view| view.data.as_ref());
+        data.map_or(SelectionRole::None, |data| data.selection_role)
+    }
+
+    /// Where the row of a list is, if a view is one that's in the data.
+    fn row_index(&self, tag: i32) -> Option<i32> {
+        if self.role(tag) != SelectionRole::Row {
+            return None;
+        }
+        let rows = &self.views[&tag].data.as_ref()?.selection_rows;
+        let index = rows.first()?.index;
+        (index >= 0).then_some(index)
+    }
+
+    /// A text in an area with nothing selected yet, and the other texts there if it has a list.
+    fn part_in(&self, area: Option<i32>, tag: i32) -> Option<(Part, Vec<Place>)> {
+        let list = area.filter(|area| self.role(*area) == SelectionRole::List);
+        let Some(list) = list else {
+            return Some((Part::new(tag, self.text(tag)?), Vec::new()));
+        };
+        let places = self.places(list);
+        let place = places.iter().find(|place| place.tag == tag)?;
+        Some((self.part(place)?, places))
+    }
+
+    fn part(&self, place: &Place) -> Option<Part> {
+        let mut part = Part::new(place.tag, self.text(place.tag)?);
+        if let Some(row) = &place.row {
+            part.row = Some(Row {
+                id: Some(self.row_id(row).to_owned()),
+                index: row.index,
+                nth: row.nth,
+                texts: Vec::new(),
+            });
+        }
+        Some(part)
+    }
+
+    fn row_id(&self, row: &RowPlace) -> &str {
+        let (_, data) = self.mounted(row.tag);
+        &data.selection_rows[0].id
     }
 
     fn text(&self, tag: i32) -> Option<&Text> {
@@ -212,12 +339,14 @@ impl ViewTree {
     fn extend_selection(&self, last: Selection, position: Point, press: bool) -> Selection {
         let area = last.area;
         let places = area.map(|area| self.places(area)).unwrap_or_default();
-        let anchor = last.anchor().tag;
-        let start = places.iter().position(|place| place.tag == anchor);
-        let (start, end) = start.zip(nearest(&places, position)).unwrap_or_default();
-        let tag = places.get(end).filter(|_| start != end);
-        let spot = self.spot(tag.map_or(anchor, |place| place.tag), area, position);
-        self.select_between(last, &places, (start, end), |editor| {
+        let place = nearest(&places, position).map(|index| &places[index]);
+        let Some(tag) = place.map(|place| place.tag).or(last.anchor().tag) else {
+            // No row of the list is mounted now.
+            return last;
+        };
+        let spot = self.spot(tag, area, position);
+        let to = place.and_then(|place| self.part(place));
+        self.select_between(last, &places, to, |editor| {
             if press {
                 editor.press_extending(spot);
             } else {
@@ -226,69 +355,56 @@ impl ViewTree {
         })
     }
 
-    /// Selects from where a selection started, which is in the first of two places, to the
-    /// second. `extend` does it in the text there.
+    /// Selects from where a selection started to another text, or in the same one. `extend`
+    /// does it in the text where it ends.
     fn select_between(
         &self,
-        last: Selection,
+        mut last: Selection,
         places: &[Place],
-        (start, end): (usize, usize),
+        to: Option<Part>,
         extend: impl FnOnce(&mut Editor),
     ) -> Selection {
         let index = if last.is_backwards { last.last() } else { 0 };
-        let Selection {
-            pressed,
-            area,
-            mut parts,
-            unit,
-            column,
-            ..
-        } = last;
-        let mut anchor = parts.swap_remove(index);
-        let other = places.get(end).filter(|_| start != end);
-        let other = other.and_then(|place| Some(Part::new(place.tag, self.text(place.tag)?)));
-        let Some(mut focus) = other else {
+        let mut anchor = last.parts.swap_remove(index);
+        last.is_backwards = false;
+        let start = anchor.order(places);
+        let Some(mut focus) = to.filter(|to| to.order(places) != start) else {
             extend(&mut anchor.editor);
-            return Selection {
-                column,
-                ..Selection::new(pressed, area, anchor, unit)
-            };
+            last.parts = vec![anchor];
+            self.remember_rows(&mut last, places);
+            return last;
         };
-        let is_backwards = end < start;
-        let (near, far) = if is_backwards {
+        last.is_backwards = focus.order(places) < start;
+        let (near, far) = if last.is_backwards {
             (Spot::End, Spot::Start)
         } else {
             (Spot::Start, Spot::End)
         };
-        if unit == Unit::Character {
+        if last.unit == Unit::Character {
             anchor.editor.press_extending(far);
         } else {
             anchor.editor.drag(far);
         }
-        focus.editor.press(near, unit);
+        focus.editor.press(near, last.unit);
         extend(&mut focus.editor);
-        let mut parts = vec![anchor, focus];
-        if is_backwards {
-            parts.reverse();
+        last.parts = vec![anchor, focus];
+        if last.is_backwards {
+            last.parts.reverse();
         }
-        let mut selection = Selection {
-            pressed,
-            area,
-            parts,
-            is_backwards,
-            unit,
-            column,
-        };
-        self.fill_selection(&mut selection, places);
-        selection
+        self.fill_selection(&mut last, places);
+        self.remember_rows(&mut last, places);
+        last
     }
 
     /// Moves the end of a selection as a key does, on to the next text of the area if it's at
     /// the edge of one.
     fn move_selection(&self, mut last: Selection, motion: Motion) -> Selection {
         let is_vertical = matches!(motion, Motion::Up | Motion::Down);
-        let Part { tag, editor } = last.focus();
-        let tag = *tag;
+        let Part { tag, editor, .. } = last.focus();
+        let Some(tag) = *tag else {
+            // It isn't seen where it would go.
+            return last;
+        };
         let is_empty = editor.text().is_empty();
         let is_forward = editor.is_forward(motion);
         let to_end = matches!(motion, Motion::Start | Motion::End);
@@ -301,9 +417,13 @@ impl ViewTree {
         last.column = column;
         let places = last.area.filter(|_| to_end || is_at_edge);
         let places = places.map(|area| self.places(area)).unwrap_or_default();
-        let find = |tag| places.iter().position(|place: &Place| place.tag == tag);
-        let start = find(last.anchor().tag);
-        let next = find(tag).and_then(|at| match motion {
+        if to_end && last.list().is_some() {
+            last.unit = Unit::Character;
+            let end = Part::past_rows(motion == Motion::End);
+            return self.select_between(last, &places, Some(end), |_| {});
+        }
+        let at = places.iter().position(|place| place.tag == tag);
+        let next = at.and_then(|at| match motion {
             Motion::LineStart | Motion::LineEnd => None,
             Motion::Start => Some(0),
             Motion::End => Some(places.len() - 1),
@@ -316,7 +436,7 @@ impl ViewTree {
             _ if is_forward => Some(at + 1).filter(|next| *next < places.len()),
             _ => at.checked_sub(1),
         });
-        let Some((start, next)) = start.zip(next) else {
+        let Some(next) = next else {
             if !is_empty {
                 last.focus_mut().editor.move_by(motion, true);
             }
@@ -326,7 +446,8 @@ impl ViewTree {
         let tag = places[next].tag;
         let from_window = self.to_window(tag).inverse();
         let origin = self.text(tag).map(|text| text.origin).unwrap_or_default();
-        self.select_between(last, &places, (start, next), |editor| {
+        let to = self.part(&places[next]);
+        self.select_between(last, &places, to, |editor| {
             // Where a text starts, coming from the one before.
             let spot = if is_forward != to_end {
                 Spot::Start
@@ -348,35 +469,155 @@ impl ViewTree {
     /// Selects all that's between the first text of a selection and the last. Returns false
     /// if they aren't in this order any more.
     fn fill_selection(&self, selection: &mut Selection, places: &[Place]) -> bool {
-        let find = |part: Option<&Part>| {
-            let tag = part?.tag;
-            places.iter().position(|place| place.tag == tag)
-        };
-        let first = find(selection.parts.first());
-        let last = find(selection.parts.last());
-        let Some((first, last)) = first.zip(last).filter(|(first, last)| first < last) else {
+        let (first, last) = selection.edges();
+        let ends = first.order(places).zip(last.order(places));
+        let Some((first, last)) = ends.filter(|(first, last)| first < last) else {
             return false;
         };
-        let between = places[first + 1..last].iter();
-        let between =
-            between.filter_map(|place| Some(Part::whole(place.tag, self.text(place.tag)?)));
+        let between = places.iter().enumerate().filter(|place| {
+            let order = order(*place);
+            first < order && order < last
+        });
+        let between = between.filter_map(|(_, place)| {
+            let mut part = self.part(place)?;
+            part.editor.select_all();
+            Some(part)
+        });
         let end = selection.last();
         selection.parts.splice(1..end, between);
         true
     }
 
-    /// The texts in a view that can be selected, as they're read.
-    fn places(&self, tag: i32) -> Vec<Place> {
-        self.places_in(tag, self.to_window(tag))
+    /// Keeps all texts of the rows a selection ends in, for when they aren't mounted any more.
+    fn remember_rows(&self, selection: &mut Selection, places: &[Place]) {
+        let last = selection.last();
+        for (index, part) in selection.parts.iter_mut().enumerate() {
+            let is_end = index == 0 || index == last;
+            let Some(row) = part.row.as_mut().filter(|_| is_end && part.tag.is_some()) else {
+                continue;
+            };
+            let is_in_row = |place: &&Place| {
+                let other = place.row.as_ref();
+                other.is_some_and(|other| other.index == row.index)
+            };
+            let texts = places.iter().filter(is_in_row).filter_map(|place| {
+                let text = self.text(place.tag)?.layout.text();
+                Some((place.area, text.to_owned()))
+            });
+            row.texts = texts.collect();
+        }
     }
 
-    /// `to_window` is from the view's coordinates.
-    fn places_in(&self, tag: i32, to_window: Affine) -> Vec<Place> {
+    /// Finds the rows that a selection in a list ends in, after they may have moved to other
+    /// views or places. Returns false if one doesn't have what was selected any more.
+    fn follow_rows(&self, selection: &mut Selection, places: &[Place]) -> bool {
+        let Some(list) = selection.list() else {
+            return false;
+        };
+        let end = selection.last();
+        if end > 0 {
+            selection.parts.drain(1..end);
+        }
+        let mut is_known = true;
+        for part in &mut selection.parts {
+            let Some((id, row)) = part
+                .row
+                .as_mut()
+                .and_then(|row| Some((row.id.clone()?, row)))
+            else {
+                continue;
+            };
+            let nth = row.nth;
+            let mut mounted = places
+                .iter()
+                .filter_map(|place| Some((place.tag, place.row.as_ref()?)))
+                .filter(|(_, place)| self.row_id(place) == id)
+                .peekable();
+            if mounted.peek().is_some() {
+                let Some((tag, place)) = mounted.find(|(_, place)| place.nth == nth) else {
+                    return false;
+                };
+                row.index = place.index;
+                part.tag = Some(tag);
+                if !self.text(tag).is_some_and(|text| part.follow(text)) {
+                    return false;
+                }
+                continue;
+            }
+            part.tag = None;
+            let (_, data) = self.mounted(list);
+            match data.selection_rows.iter().find(|told| told.id == id) {
+                Some(told) if told.index < 0 => return false,
+                Some(told) => row.index = told.index,
+                // The app hasn't said yet.
+                None => is_known = false,
+            }
+        }
+        self.remember_rows(selection, places);
+        selection.parts.len() == 1 || self.fill_selection(selection, places) || !is_known
+    }
+
+    /// The list and the rows that a selection ends in, when others than before aren't mounted.
+    /// The app has to be told, so that it says where they are.
+    pub fn take_unmounted_rows(&mut self) -> Option<(i32, Vec<String>)> {
+        let selection = self.selection.as_mut()?;
+        let list = selection.list()?;
+        let (first, last) = selection.edges();
+        let ends = [first, last].into_iter().filter(|part| part.tag.is_none());
+        let mut ids: Vec<_> = ends
+            .filter_map(|part| part.row.as_ref()?.id.clone())
+            .collect();
+        ids.dedup();
+        if ids == selection.unmounted {
+            return None;
+        }
+        selection.unmounted.clone_from(&ids);
+        (!ids.is_empty()).then_some((list, ids))
+    }
+
+    /// The texts in an area that can be selected, as they're read.
+    fn places(&self, area: i32) -> Vec<Place> {
+        let everywhere = f64::INFINITY;
+        let everywhere = Rect::new(-everywhere, -everywhere, everywhere, everywhere);
+        let mut places = self.places_in(area, self.to_window(area), everywhere);
+        if self.role(area) == SelectionRole::List {
+            // Rows that stick aren't where they're read.
+            places.retain(|place| place.row.is_some());
+            places.sort_by_key(|place| order((0, place)));
+            places.dedup_by_key(|place| order((0, place)));
+        } else {
+            for place in &mut places {
+                place.row = None;
+            }
+        }
+        places
+    }
+
+    /// `to_window` is from the view's coordinates. `reach` is what isn't cut off in the window,
+    /// or can be scrolled to: lists keep rows that they don't use somewhere else.
+    fn places_in(&self, tag: i32, to_window: Affine, reach: Rect) -> Vec<Place> {
         let (view, data) = self.mounted(tag);
         if view.text.as_ref().is_some_and(|text| text.selectable) {
             let area = to_window.transform_rect_bbox(size(data).to_rect());
-            return vec![Place { tag, area }];
+            // Empty text can have no width.
+            let is_reached = area.y0 < reach.y1
+                && reach.y0 < area.y1
+                && area.x0 <= reach.x1
+                && reach.x0 <= area.x1;
+            let place = is_reached.then_some(Place {
+                tag,
+                area,
+                row: None,
+            });
+            return place.into_iter().collect();
         }
+        let reach = if data.clips {
+            let range = self.scroll_range(tag).unwrap_or_default();
+            let content = (size(data) + range.to_size()).to_rect() - view.scroll;
+            reach.intersect(to_window.transform_rect_bbox(content))
+        } else {
+            reach
+        };
         let to_window = to_window * Affine::translate(-view.scroll);
         let children = view.children.iter().filter_map(|child| {
             let (_, data) = self.mounted(*child);
@@ -384,11 +625,17 @@ impl ViewTree {
             if data.hidden || placement.determinant() == 0.0 {
                 return None;
             }
-            let places = self.places_in(*child, to_window * placement);
+            let places = self.places_in(*child, to_window * placement, reach);
             let areas = places.iter().map(|place| place.area);
             Some((areas.reduce(|a, b| a.union(b))?, places))
         });
-        in_rows(children.collect()).into_iter().flatten().collect()
+        let mut places: Vec<_> = in_rows(children.collect()).into_iter().flatten().collect();
+        if let Some(index) = self.row_index(tag) {
+            for (nth, place) in places.iter_mut().enumerate() {
+                place.row = Some(RowPlace { tag, index, nth });
+            }
+        }
+        places
     }
 
     /// Whether a view was pressed last, and that selects text.
@@ -415,16 +662,17 @@ impl ViewTree {
     pub(super) fn selection_menu(&self) -> Option<(i32, Offer)> {
         let offer = Offer {
             edits: false,
-            copies: self.text_selected().is_some(),
+            copies: self.text_selected().is_some() || self.selected_rows().is_some(),
             selects: true,
         };
-        Some((self.selection.as_ref()?.anchor().tag, offer))
+        let selection = self.selection.as_ref()?;
+        Some((selection.area.or(selection.anchor().tag)?, offer))
     }
 
     /// Selects while the mouse is held. `window` is its size.
     pub fn drag_selection(&mut self, position: Point, window: Size) {
         if let Some(selection) = self.selection.take() {
-            let (position, _) = self.edges(selection.anchor().tag, position, window);
+            let (position, _) = self.edges(&selection, position, window);
             self.selection = Some(self.extend_selection(selection, position, false));
         }
     }
@@ -433,10 +681,10 @@ impl ViewTree {
     /// Has to be called for each frame. Returns whether there's more to scroll.
     pub fn scroll_selection(&mut self, position: Point, window: Size, now: Instant) -> bool {
         let last = self.scrolling.selected.take();
-        let Some(anchor) = self.selection.as_ref().map(|last| last.anchor().tag) else {
+        let Some(selection) = &self.selection else {
             return false;
         };
-        let (_, past) = self.edges(anchor, position, window);
+        let (_, past) = self.edges(selection, position, window);
         if past.is_empty() {
             return false;
         }
@@ -461,11 +709,21 @@ impl ViewTree {
         true
     }
 
-    /// The views around a text that can scroll towards a point outside of them, and how far
+    /// The views around what's selected that can scroll towards a point outside of them, and how far
     /// that is from each in its own coordinates. Also gives the closest point that's shown, as
     /// what they hide isn't selected yet.
-    fn edges(&self, mut tag: i32, mut position: Point, window: Size) -> (Point, Vec<(i32, Vec2)>) {
+    fn edges(
+        &self,
+        selection: &Selection,
+        mut position: Point,
+        window: Size,
+    ) -> (Point, Vec<(i32, Vec2)>) {
         let mut past = Vec::new();
+        let any = || Some(self.places(selection.area?).first()?.tag);
+        let [anchor, focus] = selection.ends();
+        let Some(mut tag) = anchor.or(focus).or_else(any) else {
+            return (position, past);
+        };
         // The mouse may not get out of a window that fills the screen.
         let window = window.to_rect().inset(-1.0);
         while let Some(parent) = self.views.get(&tag).and_then(|view| view.parent) {
@@ -497,13 +755,17 @@ impl ViewTree {
 
     /// Selects in a text as `select` does, which returns false if it can't.
     pub(super) fn select_in_text(&mut self, tag: i32, select: impl FnOnce(&mut Editor) -> bool) {
-        let Some(text) = self.text(tag).filter(|text| text.can_select()) else {
+        if !self.text(tag).is_some_and(Text::can_select) {
+            return;
+        }
+        let area = self.selection_area(tag);
+        let Some((mut part, places)) = self.part_in(area, tag) else {
             return;
         };
-        let mut part = Part::new(tag, text);
         if select(&mut part.editor) {
-            let area = self.selection_area(tag);
-            self.selection = Some(Selection::new(tag, area, part, Unit::Character));
+            let mut selection = Selection::new(tag, area, part, Unit::Character);
+            self.remember_rows(&mut selection, &places);
+            self.selection = Some(selection);
             self.show_selection();
         }
     }
@@ -537,14 +799,20 @@ impl ViewTree {
 
     /// Selects everything in the selection area, or else in the text.
     fn select_all_texts(&self, selection: &mut Selection) {
-        let places = selection.area.map(|area| self.places(area));
-        let all: Vec<_> = places
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|place| Some(Part::whole(place.tag, self.text(place.tag)?)))
-            .collect();
         selection.unit = Unit::Character;
         selection.column = None;
+        let places = selection.area.map(|area| self.places(area));
+        let places = places.unwrap_or_default();
+        if selection.list().is_some() {
+            selection.is_backwards = false;
+            selection.parts = vec![Part::past_rows(false), Part::past_rows(true)];
+            self.fill_selection(selection, &places);
+            return;
+        }
+        let mut all: Vec<_> = places.iter().filter_map(|place| self.part(place)).collect();
+        for part in &mut all {
+            part.editor.select_all();
+        }
         if all.is_empty() {
             selection.focus_mut().editor.select_all();
         } else {
@@ -556,7 +824,7 @@ impl ViewTree {
     /// What's selected in a text.
     pub(super) fn selection_in(&self, tag: i32) -> Option<&Editor> {
         let mut parts = self.selection.as_ref()?.parts.iter();
-        let part = parts.find(|part| part.tag == tag)?;
+        let part = parts.find(|part| part.tag == Some(tag))?;
         Some(&part.editor)
     }
 
@@ -564,21 +832,45 @@ impl ViewTree {
         self.selection.is_some()
     }
 
+    /// There's none if the app has to be asked for it, with [`ViewTree::selected_rows`].
     pub(super) fn text_selected(&self) -> Option<String> {
-        let mut all = String::new();
-        let mut last: Option<Rect> = None;
-        for Part { tag, editor } in &self.selection.as_ref()?.parts {
-            let (_, data) = self.mounted(*tag);
-            let area = size(data).to_rect();
-            let area = self.to_window(*tag).transform_rect_bbox(area);
-            if let Some(last) = last {
-                let is_beside = area.y0 < last.y1 - OVERLAP && last.y0 < area.y1 - OVERLAP;
-                all.push(if is_beside { '\t' } else { '\n' });
+        let selection = self.selection.as_ref()?;
+        let text = if selection.list().is_none() {
+            join(selection.parts.iter().filter_map(|part| {
+                let tag = part.tag?;
+                let (_, data) = self.mounted(tag);
+                let area = size(data).to_rect();
+                let area = self.to_window(tag).transform_rect_bbox(area);
+                Some((area, part.editor.selected_text()))
+            }))
+        } else if selection.distant_rows().is_some() {
+            return None;
+        } else {
+            let (first, last) = selection.edges();
+            if first.order(&[])?.0 == last.order(&[])?.0 {
+                row_text(Some(first), Some(last))
+            } else {
+                [row_text(Some(first), None), row_text(None, Some(last))].join("\n")
             }
-            last = Some(area);
-            all.extend(editor.selected_text().split(VIEW));
-        }
-        (!all.is_empty()).then_some(all)
+        };
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// What's selected in a list and that list, if there can be rows in between that only the
+    /// app knows.
+    pub fn selected_rows(&self) -> Option<(i32, SelectedRows)> {
+        let selection = self.selection.as_ref()?;
+        let (first, last) = selection.distant_rows()?;
+        let (start, end) = selection.edges();
+        let rows = SelectedRows {
+            from_start: first.id.is_none(),
+            first: first.id.clone().unwrap_or_default(),
+            before: row_text(Some(start), None),
+            to_end: last.id.is_none(),
+            last: last.id.clone().unwrap_or_default(),
+            after: row_text(None, Some(end)),
+        };
+        Some((selection.area?, rows))
     }
 
     /// Has to be called after a transaction.
@@ -586,11 +878,22 @@ impl ViewTree {
         let Some(mut selection) = self.selection.take() else {
             return;
         };
-        let ends = selection.ends();
+        if let Some(list) = selection.list() {
+            let is_kept = self.role(list) == SelectionRole::List
+                && self.is_shown(list)
+                && self.follow_rows(&mut selection, &self.places(list));
+            self.selection = is_kept.then_some(selection);
+            return;
+        }
+        let ends = selection.ends().map(Option::unwrap_or_default);
         if !ends.iter().all(|tag| self.is_shown(*tag)) {
             return;
         }
         selection.area = self.selection_area(ends[0]);
+        if (selection.area).is_some_and(|area| self.role(area) == SelectionRole::List) {
+            // It wasn't one before.
+            return;
+        }
         // There can be others between them now.
         let is_kept = selection.parts.len() == 1
             || selection.area.is_some_and(|area| {
@@ -602,12 +905,17 @@ impl ViewTree {
 
     /// Has to be called when a text has another layout.
     pub(super) fn update_selection(&mut self, tag: i32) {
-        let Some(mut selection) = self.selection.take() else {
+        // The view can be for another row now, which is found out after the transaction.
+        let is_in_text = |selection: &mut Selection| selection.list().is_none();
+        let Some(mut selection) = self.selection.take_if(is_in_text) else {
             return;
         };
         // Those in between are looked up again after the transaction.
-        let is_end = selection.ends().contains(&tag);
-        let part = selection.parts.iter_mut().find(|part| part.tag == tag);
+        let is_end = selection.ends().contains(&Some(tag));
+        let part = selection
+            .parts
+            .iter_mut()
+            .find(|part| part.tag == Some(tag));
         let is_kept = match (part.filter(|_| is_end), self.text(tag)) {
             (Some(part), Some(text)) => part.follow(text),
             _ => true,
@@ -629,7 +937,12 @@ impl ViewTree {
 
     /// Scrolls to the end that moves.
     fn show_selection(&mut self) {
-        let Some(Part { tag, editor }) = self.selection.as_ref().map(Selection::focus) else {
+        let Some(Part {
+            tag: Some(tag),
+            editor,
+            ..
+        }) = self.selection.as_ref().map(Selection::focus)
+        else {
             return;
         };
         if let Some(text) = self.text(*tag) {
@@ -643,6 +956,42 @@ impl ViewTree {
             self.scroll_into_view(tag, end);
         }
     }
+}
+
+/// What's selected in the row of a list, from a text of it or its start, up to another one or
+/// its end.
+fn row_text(first: Option<&Part>, last: Option<&Part>) -> String {
+    let Some(row) = first.or(last).and_then(|part| part.row.as_ref()) else {
+        return String::new();
+    };
+    let nth = |part: &Part| part.row.as_ref().map(|row| row.nth);
+    let start = first.and_then(nth).unwrap_or_default();
+    let end = last.and_then(nth).unwrap_or(usize::MAX);
+    let texts = row.texts.iter().enumerate();
+    let texts = texts.filter(|(index, _)| (start..=end).contains(index));
+    join(texts.map(|(index, (area, text))| {
+        let mut ends = first.into_iter().chain(last);
+        let end = ends.find(|part| nth(part) == Some(index));
+        (
+            *area,
+            end.map_or(text.as_str(), |end| end.editor.selected_text()),
+        )
+    }))
+}
+
+/// Puts texts together that cover these areas.
+fn join<'a>(texts: impl Iterator<Item = (Rect, &'a str)>) -> String {
+    let mut all = String::new();
+    let mut last: Option<Rect> = None;
+    for (area, text) in texts {
+        if let Some(last) = last {
+            let is_beside = area.y0 < last.y1 - OVERLAP && last.y0 < area.y1 - OVERLAP;
+            all.push(if is_beside { '\t' } else { '\n' });
+        }
+        last = Some(area);
+        all.extend(text.split(VIEW));
+    }
+    all
 }
 
 /// The closest place to a point along an axis that's shown, and how far it is past that. It
@@ -711,7 +1060,7 @@ fn in_rows<T>(items: Vec<(Rect, T)>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{MountOperation, ROOT_TAG};
+    use runtime::{MountOperation, ROOT_TAG, SelectionRow};
 
     use super::super::tests::{data, insert, set_text, view};
     use super::*;
@@ -724,7 +1073,7 @@ mod tests {
     fn rows(texts: &[(i32, &str)]) -> ViewTree {
         let mut tree = ViewTree::new(ROOT_TAG);
         let mut area = view(0.0, 0.0, 100.0, 200.0);
-        area.selection_area = true;
+        area.selection_role = SelectionRole::Area;
         insert(&mut tree, AREA, ROOT_TAG, 0, area);
         for (index, (tag, text)) in texts.iter().enumerate() {
             add_row(&mut tree, *tag, index as f32 * 20.0, text);
@@ -879,8 +1228,121 @@ mod tests {
     #[test]
     fn stays_in_one_text_without_an_area() {
         let mut tree = rows(&[(4, "one"), (6, "two")]);
-        data(&mut tree, AREA).selection_area = false;
+        data(&mut tree, AREA).selection_role = SelectionRole::None;
         assert_eq!(select(&mut tree, (0.0, 10.0), (99.0, 30.0)).unwrap(), "one");
         assert_eq!(select(&mut tree, (50.0, 150.0), (0.0, 10.0)), None);
+    }
+
+    /// A list with rows that have two texts. They're 40 tall, with the last one first in the
+    /// tree.
+    fn list(rows: &[(i32, &str, i32)]) -> ViewTree {
+        let mut tree = ViewTree::new(ROOT_TAG);
+        let mut list = view(0.0, 0.0, 100.0, 100.0);
+        list.selection_role = SelectionRole::List;
+        list.clips = true;
+        insert(&mut tree, AREA, ROOT_TAG, 0, list);
+        for (at, (tag, id, index)) in rows.iter().enumerate() {
+            let mut row = view(0.0, at as f32 * 40.0, 100.0, 40.0);
+            row.selection_role = SelectionRole::Row;
+            row.selection_rows = vec![told(id, *index)];
+            insert(&mut tree, *tag, AREA, 0, row);
+            for (nth, name) in ["a", "b"].iter().enumerate() {
+                let text = tag + 2 + nth as i32 * 2;
+                let place = view(0.0, nth as f32 * 20.0, 100.0, 20.0);
+                insert(&mut tree, text, *tag, 0, place);
+                set_text(&mut tree, text, &format!("{id} {name}"));
+            }
+        }
+        tree
+    }
+
+    fn told(id: &str, index: i32) -> SelectionRow {
+        SelectionRow {
+            id: id.to_owned(),
+            index,
+        }
+    }
+
+    /// Uses the view of a row for another one, as lists do.
+    fn recycle(tree: &mut ViewTree, tag: i32, id: &str, index: i32) {
+        data(tree, tag).selection_rows = vec![told(id, index)];
+        for (text, name) in [(tag + 2, "a"), (tag + 4, "b")] {
+            set_text(tree, text, &format!("{id} {name}"));
+            tree.update_selection(text);
+        }
+    }
+
+    #[test]
+    fn follows_rows_of_lists() {
+        let mut tree = list(&[(10, "x", 0), (20, "y", 1)]);
+        // From the second text of the first row.
+        assert_eq!(
+            select(&mut tree, (0.0, 30.0), (99.0, 50.0)).unwrap(),
+            "x b\ny a"
+        );
+        assert_eq!(tree.take_unmounted_rows(), None);
+
+        // That view is for the last row now.
+        recycle(&mut tree, 10, "z", 2);
+        data(&mut tree, 10).frame.y = 80.0;
+        tree.apply(vec![]);
+        assert_eq!(tree.take_unmounted_rows(), Some((AREA, vec!["x".into()])));
+        assert_eq!(tree.take_unmounted_rows(), None);
+        tree.drag_selection(Point::new(99.0, 90.0), WINDOW);
+        assert_eq!(tree.selected_text(), None);
+        let (list, rows) = tree.selected_rows().unwrap();
+        assert_eq!((list, rows.from_start, rows.to_end), (AREA, false, false));
+        assert_eq!((&*rows.first, &*rows.before), ("x", "x b"));
+        assert_eq!((&*rows.last, &*rows.after), ("z", "z a"));
+        assert_eq!(tree.selection_in(22).unwrap().selected_text(), "y a");
+        assert_eq!(tree.selection_in(24).unwrap().selected_text(), "y b");
+
+        // Ten rows are added before all of them.
+        data(&mut tree, AREA).selection_rows = vec![told("x", 10)];
+        data(&mut tree, 20).selection_rows = vec![told("y", 11)];
+        data(&mut tree, 10).selection_rows = vec![told("z", 12)];
+        tree.apply(vec![]);
+        assert_eq!(tree.selected_rows().unwrap().1, rows);
+
+        // It comes back in the other view.
+        recycle(&mut tree, 20, "x", 10);
+        tree.apply(vec![]);
+        assert!(tree.selection_in(22).is_none());
+        assert_eq!(tree.selection_in(24).unwrap().selected_text(), "x b");
+
+        // The app doesn't have it any more.
+        recycle(&mut tree, 20, "y", 0);
+        data(&mut tree, 10).selection_rows = vec![told("z", 1)];
+        data(&mut tree, AREA).selection_rows = vec![told("x", -1)];
+        tree.apply(vec![]);
+        assert!(!tree.has_selection());
+    }
+
+    #[test]
+    fn selects_all_of_lists() {
+        let mut tree = list(&[(10, "x", 5), (20, "y", 6)]);
+        // A row that isn't used is somewhere else.
+        insert(&mut tree, 30, AREA, 0, {
+            let mut row = view(0.0, -9999.0, 100.0, 40.0);
+            row.selection_role = SelectionRole::Row;
+            row.selection_rows = vec![told("w", 4)];
+            row
+        });
+        insert(&mut tree, 32, 30, 0, view(0.0, 0.0, 100.0, 20.0));
+        set_text(&mut tree, 32, "w");
+        select(&mut tree, (0.0, 10.0), (0.0, 10.0));
+        assert_eq!(extend(&mut tree, &[Motion::Left]), "");
+        assert!(tree.select_with_key(&Edit::SelectAll));
+        let (_, rows) = tree.selected_rows().unwrap();
+        assert!(rows.from_start && rows.to_end);
+        assert_eq!(tree.selection_in(24).unwrap().selected_text(), "y b");
+        assert!(tree.selection_in(32).is_none());
+
+        // To both ends from a text.
+        select(&mut tree, (0.0, 30.0), (0.0, 30.0));
+        extend(&mut tree, &[Motion::End]);
+        let (_, rows) = tree.selected_rows().unwrap();
+        assert_eq!((rows.from_start, rows.to_end), (false, true));
+        assert_eq!((&*rows.first, &*rows.before), ("x", "x b"));
     }
 }
