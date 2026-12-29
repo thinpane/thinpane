@@ -143,6 +143,21 @@ fn follows_dark_mode() {
 }
 
 #[test]
+fn has_a_background() {
+    let (desktop, mut app) = Desktop::open("Background", [(COLOR_SCHEME, DARK.into())]);
+    // It's there from the first frame, before the app is.
+    let first = app.wait_for(|_| true);
+    assert_eq!(first.pixel(50, 50), BLUE);
+    desktop.change(COLOR_SCHEME, LIGHT);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+    desktop.change(COLOR_SCHEME, DARK);
+    app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
+    app.wait_for(|picture| picture.pixel(10, 10) == GREEN);
+    app.click(50, 50);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+}
+
+#[test]
 fn follows_the_accent_color() {
     let settings = [(ACCENT_COLOR, Value::from((1.0, 1.0, 0.0)))];
     let (desktop, mut app) = Desktop::open("AccentColors", settings);

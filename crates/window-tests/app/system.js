@@ -28,6 +28,15 @@ function ColorScheme() {
   );
 }
 
+// A green square, and nothing on the rest of the window. A click chooses light mode.
+function Background() {
+  return (
+    <Pressable onPress={() => Appearance.setColorScheme('light')} style={{flex: 1}}>
+      <View style={{width: 20, height: 20, backgroundColor: '#00ff00'}} />
+    </Pressable>
+  );
+}
+
 // A box with the accent color on the left, and on the right a text whose lines and background
 // have it, then a border and a field. The other half has what's readable on it, and a
 // fallback for a color that no desktop has.
@@ -228,6 +237,7 @@ function CallsModule() {
 AppRegistry.registerComponent('CallsModule', () => CallsModule);
 AppRegistry.registerComponent('AccentColors', () => AccentColors);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);
+AppRegistry.registerComponent('Background', () => Background);
 AppRegistry.registerComponent('ColorScheme', () => ColorScheme);
 AppRegistry.registerComponent('Focus', () => Focus);
 AppRegistry.registerComponent('ScreenSize', () => ScreenSize);

@@ -197,6 +197,7 @@ impl Host<'_> {
             min_width,
             min_height,
             title_bar,
+            background,
             ..
         } = *self.app;
         Opening {
@@ -210,6 +211,7 @@ impl Host<'_> {
                 has_custom_title_bar: title_bar == TitleBar::Custom,
             },
             color_scheme: None,
+            background,
             buttons: self.buttons,
         }
     }
@@ -433,6 +435,7 @@ impl Host<'_> {
             title: title.unwrap_or(self.app.title),
             shape,
             color_scheme: app.color_scheme,
+            background: self.app.background,
             buttons: self.buttons,
         };
         let (window, accessibility) = window::create(

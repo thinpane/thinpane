@@ -3,7 +3,7 @@
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
 use host::{
-    App, TitleBar,
+    App, Background, TitleBar,
     native::{
         self, Component, Context, Module, Native, Nested, View,
         anyrender::{AntiAliasing, PaintScene, Scene},
@@ -29,6 +29,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             TitleBar::Custom
         } else {
             TitleBar::System
+        },
+        background: if app == "Background" {
+            Background {
+                light: 0xff0000,
+                dark: 0x0000ff,
+            }
+        } else {
+            Background {
+                light: 0xffffff,
+                dark: 0xffffff,
+            }
         },
         component: &app,
         bundle: Path::new(&bundle),

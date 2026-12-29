@@ -3,7 +3,7 @@
 
 use std::{env, error::Error};
 
-use host::{App, TitleBar};
+use host::{App, Background, TitleBar};
 
 fn main() -> Result<(), Box<dyn Error>> {
     // In development, the app comes from Metro instead.
@@ -17,6 +17,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         min_width: 320,
         min_height: 240,
         title_bar: TitleBar::System,
+        // The same as in `App.tsx`, for the time until that's there.
+        background: Background {
+            light: 0xffffff,
+            dark: 0xffffff,
+        },
         component: "App",
         bundle: &bundle,
         fonts: &[],

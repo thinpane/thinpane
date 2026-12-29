@@ -21,7 +21,9 @@ use std::{
 };
 
 use accesskit::ActionRequest;
-use anyrender::{CompositeAlphaMode, PaintScene, RendererConfig, WindowRenderer, recording::Scene};
+use anyrender::{
+    AntiAliasing, CompositeAlphaMode, PaintScene, RendererConfig, WindowRenderer, recording::Scene,
+};
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Size, Vec2};
 use peniko::{Color, Fill};
@@ -46,7 +48,7 @@ use surroundings::Surroundings;
 use title_bar::TitleBarPress;
 
 use crate::{
-    App,
+    App, Background,
     accessibility::Accessibility,
     appearance,
     blink::Blink,
@@ -116,8 +118,9 @@ pub struct OpenWindow {
     /// While it's open, the mouse and the keyboard are only for it.
     menu: Option<Menu>,
     proxy: EventLoopProxy<Wake>,
-    /// What the menu looks like.
+    /// What the menu, our title bar and the background look like.
     color_scheme: ColorScheme,
+    background: Background,
     window: Arc<Window>,
 }
 
@@ -179,6 +182,7 @@ pub struct Opening<'a> {
     pub shape: WindowShape,
     /// The app's choice, if it doesn't follow the system.
     pub color_scheme: Option<ColorScheme>,
+    pub background: Background,
     /// Those of our title bar.
     pub buttons: Buttons,
 }
@@ -279,6 +283,7 @@ impl OpenWindow {
             menu: None,
             proxy,
             color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),
+            background: opening.background,
             window: parts.window,
         };
         surroundings.let_through(&window.window, window.size());
@@ -402,6 +407,7 @@ impl OpenWindow {
     pub fn set_color_scheme(&mut self, system: ColorScheme, chosen: Option<ColorScheme>) {
         self.color_scheme = chosen.unwrap_or(system);
         self.window.set_theme(appearance::theme(system, chosen));
+        self.window.request_redraw();
     }
 
     pub fn set_buttons(&mut self, buttons: Buttons) {
@@ -703,12 +709,14 @@ impl OpenWindow {
         self.update_default_title_bar();
         let surroundings = MAY_DRAW_FRAME.then_some(self.surroundings);
         let title_bar = &self.title_bar;
+        let background = appearance::background(self.background, self.color_scheme);
+        let around = (surroundings, title_bar, background);
         if let Some(problem) = &self.problem {
             self.window.pre_present_notify();
             let text = self.runtime.text();
             let font_scale = self.metrics.font_scale;
             self.renderer.render(|scene| {
-                draw_window(surroundings, title_bar, scene, size, scale, |scene, at| {
+                draw_window(around, scene, size, scale, |scene, at| {
                     problem::draw(problem, text, scene, size, at, scale, font_scale);
                 });
             });
@@ -718,14 +726,9 @@ impl OpenWindow {
         // While the window is hidden, one that waits to be shown stops the next.
         if is_compared && !is_moving && !self.is_occluded {
             let mut scene = Scene::default();
-            draw_window(
-                surroundings,
-                title_bar,
-                &mut scene,
-                size,
-                scale,
-                |scene, at| draw_app(tree, menu, paused, scene, size, at),
-            );
+            draw_window(around, &mut scene, size, scale, |scene, at| {
+                draw_app(tree, menu, paused, scene, size, at)
+            });
             if self.frames.is_shown(scene) {
                 self.frames.leave_out(Instant::now(), self.frame_interval());
                 if self.tree.wants_images() {
@@ -738,7 +741,7 @@ impl OpenWindow {
         }
         self.window.pre_present_notify();
         self.renderer.render(|scene| {
-            draw_window(surroundings, title_bar, scene, size, scale, |scene, at| {
+            draw_window(around, scene, size, scale, |scene, at| {
                 draw_app(tree, menu, paused, scene, size, at);
             });
         });
@@ -795,22 +798,24 @@ impl OpenWindow {
 /// system.
 const MAY_DRAW_FRAME: bool = cfg!(target_os = "linux");
 
-/// Draws what's around the app, and the app with `draw`. `size` is the app's.
+/// Draws what's around and behind the app, and the app with `draw`. `size` is the app's.
 fn draw_window<S: PaintScene>(
-    surroundings: Option<Surroundings>,
-    title_bar: &DefaultTitleBar,
+    (surroundings, title_bar, background): (Option<Surroundings>, &DefaultTitleBar, Color),
     scene: &mut S,
     size: Size,
     scale: f64,
     draw: impl FnOnce(&mut S, Affine),
 ) {
     let Some(surroundings) = surroundings else {
-        draw(scene, Affine::scale(scale));
+        let transform = Affine::scale(scale);
+        let (area, smooth) = (size.to_rect(), AntiAliasing::Enabled);
+        scene.fill(Fill::NonZero, transform, background, None, &area, smooth);
+        draw(scene, transform);
         return;
     };
     let origin = surroundings.physical_origin(scale);
     let transform = Affine::translate(origin) * Affine::scale(scale);
-    surroundings.draw(scene, size, transform, |scene| {
+    surroundings.draw(scene, size, transform, background, |scene| {
         if surroundings.title_bar() == 0.0 {
             draw(scene, transform);
             return;

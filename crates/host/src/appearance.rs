@@ -3,10 +3,11 @@
 use std::{sync::mpsc::channel, time::Duration};
 
 use mundy::{AccentColor, Contrast, Interest, ReducedMotion, Subscription};
+use peniko::Color;
 use runtime::{ColorScheme, Preferences};
 use winit::{event_loop::EventLoopProxy, window::Theme};
 
-use crate::delegate::Wake;
+use crate::{Background, delegate::Wake};
 
 /// How long the window waits to know them. They're known in a few milliseconds,
 /// unless the desktop is still starting, and the app follows them later as well.
@@ -83,6 +84,16 @@ pub fn theme(system: ColorScheme, chosen: Option<ColorScheme>) -> Option<Theme> 
         ColorScheme::Dark => Theme::Dark,
         _ => Theme::Light,
     })
+}
+
+/// What's behind the app.
+pub fn background(Background { light, dark }: Background, color_scheme: ColorScheme) -> Color {
+    let color = match color_scheme {
+        ColorScheme::Dark => dark,
+        _ => light,
+    };
+    let [_, red, green, blue] = color.to_be_bytes();
+    Color::from_rgb8(red, green, blue)
 }
 
 #[cfg(test)]

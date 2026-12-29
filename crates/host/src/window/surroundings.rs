@@ -163,19 +163,20 @@ impl Surroundings {
         )
     }
 
-    /// Draws them, except for the title bar, and with `draw` what's in the window. `size` is the
-    /// app's. The surface has to be transparent.
+    /// Draws them, except for the title bar, then the window's background, and with `draw` what's
+    /// in the window. `size` is the app's. The surface has to be transparent.
     pub fn draw<S: PaintScene>(
         self,
         scene: &mut S,
         size: Size,
         transform: Affine,
+        background: Color,
         draw: impl FnOnce(&mut S),
     ) {
         let area = Rect::new(0.0, -self.title_bar(), size.width, size.height);
         let smooth = AntiAliasing::Enabled;
         if !self.has_shadow() {
-            scene.fill(Fill::NonZero, transform, Color::WHITE, None, &area, smooth);
+            scene.fill(Fill::NonZero, transform, background, None, &area, smooth);
             draw(scene);
             return;
         }
@@ -183,7 +184,7 @@ impl Surroundings {
         let shape = rounded(area, radius);
         self.draw_around(scene, &shape, transform);
         scene.push_clip_layer(Fill::NonZero, transform, &area);
-        scene.fill(Fill::NonZero, transform, Color::WHITE, None, &area, smooth);
+        scene.fill(Fill::NonZero, transform, background, None, &area, smooth);
         draw(scene);
         scene.pop_layer();
         if self.is_tiled() {

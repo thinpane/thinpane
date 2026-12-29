@@ -67,6 +67,8 @@ pub struct App<'a> {
     pub min_height: u32,
     /// The window's.
     pub title_bar: TitleBar,
+    /// What its windows show until the app has drawn something, and wherever it draws nothing.
+    pub background: Background,
     /// The name the bundle registers with `AppRegistry`.
     pub component: &'a str,
     pub bundle: &'a Path,
@@ -87,6 +89,15 @@ pub enum TitleBar {
     /// The app does, with a `WindowDragArea`. On macOS, the system's buttons are still there,
     /// on top of it.
     Custom,
+}
+
+/// The colors behind an app, like `0xffffff` for white. They should be the app's own, so that
+/// nothing flashes when it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Background {
+    pub light: u32,
+    /// In dark mode.
+    pub dark: u32,
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -152,6 +163,10 @@ mod tests {
             min_width: 0,
             min_height: 0,
             title_bar: TitleBar::System,
+            background: Background {
+                light: 0xffffff,
+                dark: 0xffffff,
+            },
             component: "",
             bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],
