@@ -1,10 +1,6 @@
 import {useContext, useEffect, useEffectEvent, useMemo} from 'react';
-import {
-  DeviceEventEmitter,
-  RootTagContext,
-  TurboModuleRegistry,
-  type TurboModule,
-} from 'react-native';
+import {RootTagContext, TurboModuleRegistry, type TurboModule} from 'react-native';
+import RawEventEmitter from '#react-native/Libraries/Core/RawEventEmitter';
 
 interface Spec extends TurboModule {
   /** The window is known by the tag of its root view. */
@@ -54,8 +50,9 @@ export function useShortcut(
       return;
     }
     Shortcuts.add(window, id, keys, whileTyping, repeats);
-    const subscription = DeviceEventEmitter.addListener('shortcutPressed', (pressed: number) => {
-      if (pressed === id) {
+    // Unlike with `DeviceEventEmitter`, React draws what a press changes before the next one.
+    const subscription = RawEventEmitter.addListener('shortcutPressed', ({nativeEvent}) => {
+      if (nativeEvent.id === id) {
         onPress();
       }
     });

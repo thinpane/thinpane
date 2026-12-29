@@ -221,5 +221,15 @@ AppRegistry.registerComponent('LinkInText', () => LinkInText);
 AppRegistry.registerComponent('FocusedButtons', () => FocusedButtons);
 AppRegistry.registerComponent('HoveredButtons', () => HoveredButtons);
 AppRegistry.registerComponent('StillMouse', () => StillMouse);
+// The bar gets longer with each press, by what was drawn before it. Drawing takes a while.
+function QuickPresses() {
+  const [count, setCount] = useState(0);
+  useShortcut('ArrowDown', () => setCount(count + 1));
+  const end = Date.now() + 20;
+  while (Date.now() < end);
+  return <View style={{width: 10 + 20 * count, height: 50, backgroundColor: '#0000ff'}} />;
+}
+
+AppRegistry.registerComponent('QuickPresses', () => QuickPresses);
 AppRegistry.registerComponent('Shortcuts', () => Shortcuts);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

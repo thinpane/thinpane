@@ -961,6 +961,17 @@ void Fabric::key(react::Tag tag, const KeyPress& key) {
   }
 }
 
+react::SharedEventTarget Fabric::rootTarget() const {
+  for (const auto& surface : surfaces_) {
+    const auto revision = surface->getMountingCoordinator()->getBaseRevision();
+    const auto& children = revision.rootShadowNode->getChildren();
+    if (!children.empty()) {
+      return children.front()->getEventEmitter()->getEventTarget();
+    }
+  }
+  return nullptr;
+}
+
 void Fabric::textInput(react::Tag tag, const TextInputEvent& event) {
   if (auto view = views_.find(tag); view != views_.end() && isTextInput(view->second)) {
     reportTextInput(view->second, event);

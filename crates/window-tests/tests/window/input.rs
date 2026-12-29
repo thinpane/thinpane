@@ -202,6 +202,18 @@ fn clicks_focus_without_a_mark() {
     app.wait_for(|picture| picture.pixel(50, 25) == PRESSED && picture.pixel(50, 1) != PRESSED);
 }
 
+/// Each press has to see what the one before it did, also when they come faster than the app
+/// draws.
+#[test]
+fn draws_between_shortcuts() {
+    let mut app = open("QuickPresses", 200, 50);
+    app.wait_for(|picture| picture.pixel(5, 25) == BLUE);
+    for _ in 0..6 {
+        app.press_key(&[], Key::Down);
+    }
+    app.wait_for(|picture| picture.pixel(125, 25) == BLUE && picture.pixel(135, 25) == WHITE);
+}
+
 #[test]
 fn runs_shortcuts() {
     let mut app = open("Shortcuts", 200, 200);

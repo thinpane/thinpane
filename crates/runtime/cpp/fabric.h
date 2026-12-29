@@ -85,6 +85,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   void activate(facebook::react::Tag tag);
   void accessibilityAction(facebook::react::Tag tag, const std::string& name);
   void key(facebook::react::Tag tag, const KeyPress& key);
+  // For events that aren't for a view: what's around the whole app, if it's there.
+  facebook::react::SharedEventTarget rootTarget() const;
   void textInput(facebook::react::Tag tag, const TextInputEvent& event);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();

@@ -2,12 +2,17 @@
 
 #include <chrono>
 #include <future>
+#include <mutex>
 #include <string>
 
 #include <cxxreact/JSBigString.h>
+#include <folly/ScopeGuard.h>
 #include <hermes/inspector-modern/chrome/HermesRuntimeTargetDelegate.h>
 #include <hermes/hermes.h>
 #include <react/renderer/componentregistry/native/NativeComponentRegistryBinding.h>
+#include <react/renderer/core/DynamicEventPayload.h>
+#include <react/renderer/core/EventEmitter.h>
+#include <react/renderer/uimanager/UIManagerBinding.h>
 #include <react/runtime/JSRuntimeBindings.h>
 #include <react/runtime/JSRuntimeFactory.h>
 #include <react/runtime/ReactInstance.h>
@@ -393,8 +398,27 @@ void Instance::key(int32_t tag, const KeyPress& key) const {
 }
 
 void Instance::shortcut(int32_t id) const {
-  state_->react->callFunctionOnModule(
-      "RCTDeviceEventEmitter", "emit", folly::dynamic::array("shortcutPressed", id));
+  // React draws what a discrete event changes before the next task. Those that go through the
+  // event queue can share a task.
+  state_->react->getBufferedRuntimeExecutor()([id, target = state_->fabric->rootTarget()](
+                                                  jsi::Runtime& runtime) {
+    if (target) {
+      const std::scoped_lock lock(react::EventEmitter::DispatchMutex());
+      target->retain(runtime);
+    }
+    SCOPE_EXIT {
+      if (target) {
+        target->release(runtime);
+      }
+    };
+    react::UIManagerBinding::getBinding(runtime)->dispatchEvent(
+        runtime,
+        target.get(),
+        "shortcutPressed",
+        react::ReactEventPriority::Discrete,
+        react::DynamicEventPayload(folly::dynamic::object("id", id)),
+        react::HighResTimeStamp::now());
+  });
 }
 
 void Instance::window_focused(int32_t window) const {
