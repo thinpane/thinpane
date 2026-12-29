@@ -36,6 +36,8 @@ console.log(await file.text());
 - `Paths.document` is a folder of the app's own, not the one with the user's documents.
 - `Paths.bundle` is the folder with the program.
 - `File.pickFileAsync` fails if there's no dialog. Expo's says that the user canceled it.
+- When the user cancels `Directory.pickDirectoryAsync`, the error's `code` is
+  `ERR_PICKER_CANCELLED`, like Expo's on Android.
 - `Paths.relative` and `Paths.normalize` give paths without a slash at the end.
 
 These are missing:

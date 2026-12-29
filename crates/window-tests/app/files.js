@@ -104,8 +104,10 @@ async function pickFiles() {
   assertEqual(await File.pickFileAsync({mimeTypes: '*/*'}), {result: null, canceled: true});
   const folder = await Directory.pickDirectoryAsync();
   assertEqual([folder.uri, folder instanceof Directory], ['file:///c/', true]);
-  const canceled = await Directory.pickDirectoryAsync().catch(error => error.message);
-  assertEqual(canceled, 'The user canceled the dialog');
+  const canceled = await Directory.pickDirectoryAsync().catch(error => error.code);
+  assertEqual(canceled, 'ERR_PICKER_CANCELLED');
+  const failed = await Directory.pickDirectoryAsync().catch(error => error);
+  assertEqual([failed.message.includes('no dialogs today'), failed.code], [true, undefined]);
   const reason = await File.pickFileAsync().catch(error => error.message);
   assertEqual(reason.includes('no dialogs today'), true);
 }

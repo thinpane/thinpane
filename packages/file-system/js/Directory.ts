@@ -32,7 +32,7 @@ export class Directory extends Entry {
 
   /**
    * Has the user pick a folder in the system's dialog, which starts in `initialUri`. Fails if
-   * they cancel it.
+   * they cancel it, with `ERR_PICKER_CANCELLED` as the error's `code`.
    */
   static async pickDirectoryAsync(initialUri?: string): Promise<Directory> {
     const uris = await FileSystem.pick({
@@ -42,7 +42,10 @@ export class Directory extends Entry {
       isDirectory: true,
     });
     if (!uris) {
-      throw new Error('The user canceled the dialog');
+      // Expo's code on Android. It has another on iOS.
+      throw Object.assign(new Error('The user canceled the dialog'), {
+        code: 'ERR_PICKER_CANCELLED',
+      });
     }
     return new Directory(uris[0]!);
   }

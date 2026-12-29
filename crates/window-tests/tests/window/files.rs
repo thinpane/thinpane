@@ -111,6 +111,7 @@ fn picks_in_dialogs() {
     let dialogs = Dialogs {
         actions: Arc::new(Mutex::new(vec![
             Action::Fail,
+            Action::Fail,
             Action::Cancel,
             Action::Pick(&["file:///c"]),
             Action::Cancel,
@@ -138,7 +139,7 @@ fn picks_in_dialogs() {
     assert_works(&mut App::launch(command, 100, 100, 1.0));
 
     let asked = dialogs.asked.lock().unwrap();
-    assert_eq!(asked.len(), 6);
+    assert_eq!(asked.len(), 7);
     for asked in &*asked {
         let name = asked.parent.strip_prefix("wayland:");
         assert!(
@@ -148,9 +149,9 @@ fn picks_in_dialogs() {
         );
     }
     let is_multiple: Vec<_> = asked.iter().map(|asked| asked.is("multiple")).collect();
-    assert_eq!(is_multiple, [false, true, false, false, false, false]);
+    assert_eq!(is_multiple, [false, true, false, false, false, false, false]);
     let is_directory: Vec<_> = asked.iter().map(|asked| asked.is("directory")).collect();
-    assert_eq!(is_directory, [false, false, false, true, true, false]);
+    assert_eq!(is_directory, [false, false, false, true, true, true, false]);
 
     let filters = asked[1].options["filters"].try_clone().unwrap();
     let filters = Vec::<(String, Vec<(u32, String)>)>::try_from(filters).unwrap();
@@ -165,7 +166,7 @@ fn picks_in_dialogs() {
     let folder = asked[1].options["current_folder"].try_clone().unwrap();
     let expected = format!("{}\0", home.join(ID).display());
     assert_eq!(Vec::<u8>::try_from(folder).unwrap(), expected.into_bytes());
-    for other in [0, 2, 3, 4, 5] {
+    for other in [0, 2, 3, 4, 5, 6] {
         assert!(!asked[other].options.contains_key("filters"));
     }
 }

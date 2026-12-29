@@ -84,7 +84,8 @@ const folder = await Directory.pickDirectoryAsync();
 
 - Without `multipleFiles`, `result` is a single `File`.
 - `initialUri` is the folder where the dialog starts.
-- `pickDirectoryAsync` fails if the user cancels it, like Expo's.
+- `pickDirectoryAsync` fails if the user cancels it, like Expo's. The error's `code` is then
+  `ERR_PICKER_CANCELLED`, and with any other error the dialog couldn't open.
 
 ## What's missing
 
