@@ -302,8 +302,10 @@ fn selects_in_a_list(name: &str) {
     // Back at the top, where it started.
     app.move_mouse(150, 100);
     app.turn_wheel(-1000);
-    // Before that, headers aren't selected either.
-    app.wait_for(|picture| first_selected(picture) == Some(150));
+    // Before that, headers aren't selected either, and neither are rows that aren't there yet.
+    let has_first_row =
+        |picture: &Picture| (0..60).any(|x| (0..25).any(|y| picture.pixel(x, y) != [255; 3]));
+    app.wait_for(|picture| has_first_row(picture) && first_selected(picture) == Some(150));
     app.click_holding(Key::Shift, 240, 187);
     assert_eq!(copied(&mut app), lines(5..7));
 
