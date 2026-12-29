@@ -984,14 +984,12 @@ void Fabric::setElement(Transaction& transaction, const react::ShadowView& view)
 }
 
 void Fabric::setText(Transaction& transaction, const react::ShadowView& view) const {
-  const auto& origin = view.layoutMetrics.getContentFrame().origin;
   const auto color = isSelectableText(view)
       ? static_cast<const SelectableTextProps&>(*view.props).selectionColor
       : react::SharedColor{};
   transaction.set_text(
       view.tag,
-      origin.x,
-      origin.y,
+      toFrame(view.layoutMetrics.getContentFrame()),
       **getTextLayout(view),
       static_cast<const react::ParagraphProps&>(*view.props).isSelectable,
       color ? static_cast<uint32_t>(*color) : 0);

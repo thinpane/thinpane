@@ -4,8 +4,11 @@
 
 namespace host {
 
+struct Frame;
 struct Image;
 struct ViewData;
+
+Frame toFrame(const facebook::react::Rect& rect);
 
 // What drawing and input need to know about a view, from its props and layout.
 ViewData toViewData(const facebook::react::ShadowView& shadowView);

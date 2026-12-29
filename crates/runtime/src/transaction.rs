@@ -7,7 +7,7 @@ use native::Element;
 
 use crate::{
     app_components::ElementHandle,
-    ffi::{Accessibility, Image, ModalAnimation, Offset, TextInput, TextLink, ViewData},
+    ffi::{Accessibility, Frame, Image, ModalAnimation, Offset, TextInput, TextLink, ViewData},
     text::{LayoutHandle, TextContext},
 };
 
@@ -70,9 +70,8 @@ pub enum MountOperation {
     /// Follows `Insert` and `Update` for a `Text`.
     SetText {
         tag: i32,
-        /// Where the text starts, relative to the view.
-        x: f32,
-        y: f32,
+        /// Where the text goes, relative to the view.
+        area: Frame,
         layout: Arc<TextLayout>,
         selectable: bool,
         /// Behind what's selected. 0 if the app doesn't choose.
@@ -216,16 +215,14 @@ impl Transaction {
     pub fn set_text(
         &mut self,
         tag: i32,
-        x: f32,
-        y: f32,
+        area: Frame,
         layout: &LayoutHandle,
         selectable: bool,
         selection_color: u32,
     ) {
         self.operations.push(MountOperation::SetText {
             tag,
-            x,
-            y,
+            area,
             layout: layout.0.clone(),
             selectable,
             selection_color,

@@ -1215,8 +1215,7 @@ pub mod ffi {
         fn set_text(
             self: &mut Transaction,
             tag: i32,
-            x: f32,
-            y: f32,
+            area: Frame,
             layout: &LayoutHandle,
             selectable: bool,
             selection_color: u32,

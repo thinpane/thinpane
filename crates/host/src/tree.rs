@@ -107,6 +107,8 @@ struct Extent {
 
 struct Text {
     origin: Vec2,
+    /// Of the space for it, without the view's padding and border.
+    size: Size,
     layout: Arc<TextLayout>,
     selectable: bool,
     /// 0 if the app doesn't choose.
@@ -235,14 +237,14 @@ impl ViewTree {
             }
             MountOperation::SetText {
                 tag,
-                x,
-                y,
+                area,
                 layout,
                 selectable,
                 selection_color,
             } => {
                 self.view_mut(tag).text = Some(Text {
-                    origin: Vec2::new(x.into(), y.into()),
+                    origin: Vec2::new(area.x.into(), area.y.into()),
+                    size: Size::new(area.width.into(), area.height.into()),
                     layout,
                     selectable,
                     selection_color,
@@ -636,6 +638,7 @@ mod tests {
         let layout = TextContext::default().layout(&runs, Paragraph::default(), bounds);
         tree.views.get_mut(&tag).unwrap().text = Some(Text {
             origin: Vec2::new(5.0, 6.0),
+            size: Size::new(90.0, 12.0),
             layout: Arc::new(layout),
             selectable: true,
             selection_color: 0,

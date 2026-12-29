@@ -463,15 +463,6 @@ ResizeMode toResizeMode(react::ImageResizeMode mode) {
   }
 }
 
-Frame toFrame(const react::Rect& rect) {
-  return {
-      .x = rect.origin.x,
-      .y = rect.origin.y,
-      .width = rect.size.width,
-      .height = rect.size.height,
-  };
-}
-
 CacheMode toCacheMode(react::ImageSource::CacheStategy mode) {
   switch (mode) {
     case react::ImageSource::CacheStategy::Default:
@@ -525,6 +516,15 @@ bool canBePulled(const react::ShadowView& view) {
 }
 
 } // namespace
+
+Frame toFrame(const react::Rect& rect) {
+  return {
+      .x = rect.origin.x,
+      .y = rect.origin.y,
+      .width = rect.size.width,
+      .height = rect.size.height,
+  };
+}
 
 ViewData toViewData(const react::ShadowView& shadowView) {
   const auto& props = static_cast<const react::ViewProps&>(*shadowView.props);

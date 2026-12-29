@@ -954,14 +954,14 @@ impl ViewTree {
             return None;
         }
         let (_, data) = self.mounted(tag);
-        let Size { width, height } = size(data);
+        let Size { width, height } = text.size;
         let end = (height * LINE_BREAK_WIDTH).min(MAX_LINE_BREAK_WIDTH);
         let start = if data.scrolling.is_mirrored {
             width - end
         } else {
             0.0
         };
-        let area = Rect::new(start, 0.0, start + end, height);
+        let area = Rect::new(start, 0.0, start + end, height) + text.origin;
         Some((area, colors::selection(text.selection_color)))
     }
 
@@ -1270,7 +1270,10 @@ mod tests {
         let mut tree = rows(&[(4, "one"), (6, ""), (8, "three")]);
         select(&mut tree, (0.0, 10.0), (99.0, 50.0));
         let (area, _) = tree.line_break_highlight(6).unwrap();
-        assert_eq!(area, Rect::new(0.0, 0.0, 5.0, 20.0));
+        assert_eq!(area, Rect::new(5.0, 6.0, 8.0, 18.0));
+        data(&mut tree, 6).scrolling.is_mirrored = true;
+        let (area, _) = tree.line_break_highlight(6).unwrap();
+        assert_eq!(area, Rect::new(92.0, 6.0, 95.0, 18.0));
         assert_eq!(tree.line_break_highlight(4), None);
         // Nothing after it is selected.
         select(&mut tree, (0.0, 10.0), (99.0, 30.0));

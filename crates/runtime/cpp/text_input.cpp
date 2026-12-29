@@ -8,6 +8,7 @@
 
 #include "runtime/src/bridge.rs.h"
 #include "text_layouts.h"
+#include "view_data.h"
 
 namespace host {
 
@@ -132,7 +133,6 @@ TextInput toTextInput(const react::ShadowView& view) {
   if (!props.multiline && !props.paragraphAttributes.textAlignVertical) {
     paragraph.vertical_alignment = TextAlignmentVertical::Center;
   }
-  const auto area = view.layoutMetrics.getContentFrame();
   rust::Vec<TextRun> runs;
   for (const auto& fragment : state.reactTreeAttributedString.getFragments()) {
     runs.push_back(toTextRun(fragment));
@@ -144,13 +144,7 @@ TextInput toTextInput(const react::ShadowView& view) {
       .runs = std::move(runs),
       .measured_text = rust::String::lossy(state.attributedStringBox.getValue().getString()),
       .event_count = props.mostRecentEventCount,
-      .area =
-          Frame{
-              .x = area.origin.x,
-              .y = area.origin.y,
-              .width = area.size.width,
-              .height = area.size.height,
-          },
+      .area = toFrame(view.layoutMetrics.getContentFrame()),
       .scale = view.layoutMetrics.pointScaleFactor,
       .style = toTextRun(style.getFragments().front()),
       .paragraph = paragraph,

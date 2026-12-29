@@ -130,8 +130,7 @@ impl Delegate for Recorder {
 
 #[derive(Debug)]
 struct Text {
-    x: f32,
-    y: f32,
+    area: Frame,
     layout: Arc<TextLayout>,
 }
 
@@ -218,11 +217,10 @@ impl Tree {
                 self.node(*tag).input = Some((**input).clone());
             }
             MountOperation::SetText {
-                tag, x, y, layout, ..
+                tag, area, layout, ..
             } => {
                 self.node(*tag).text = Some(Text {
-                    x: *x,
-                    y: *y,
+                    area: *area,
                     layout: layout.clone(),
                 });
             }
@@ -496,8 +494,9 @@ fn mounts_laid_out_views() {
     assert_eq!(text.frame.height, layout.height());
 
     // As wide as its text, and its padding.
-    let Text { x, y, layout } = app.tree.text(3);
-    assert_eq!((*x, *y), (5.0, 5.0));
+    let Text { area, layout } = app.tree.text(3);
+    assert_eq!((area.x, area.y), (5.0, 5.0));
+    assert_eq!((area.width, area.height), (layout.width(), layout.height()));
     assert_eq!(label.frame.y, text.frame.y + text.frame.height);
     assert_eq!(label.frame.width, layout.width() + 10.0);
     assert_eq!(label.frame.height, layout.height() + 10.0);
