@@ -24,7 +24,7 @@ use peniko::Color;
 pub use change::follow_change;
 pub use decoration::{Decoration, LineStyle};
 pub use draw::{Highlight, LineInfo, to_whole_pixels};
-pub use editor::{Deletion, Editor, Motion, Unit};
+pub use editor::{Deletion, Editor, Motion, Spot, Unit};
 pub use fonts::FontFile;
 pub use line::{Bar, Cluster, Line, Metrics, Picture};
 pub use parley::{Alignment, BaseDirection, LineBreak};

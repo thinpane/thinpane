@@ -11,6 +11,8 @@ HostPlatformViewProps::HostPlatformViewProps(
     const RawProps& rawProps)
     : BaseViewProps(context, sourceProps, rawProps),
       focusable(convertRawProp(context, rawProps, "focusable", sourceProps.focusable, false)),
+      selectionArea(convertRawProp(
+          context, rawProps, "selectionArea", sourceProps.selectionArea, false)),
       backdropFilter(convertRawProp(
           context, rawProps, "backdropFilter", sourceProps.backdropFilter, {})) {}
 
@@ -25,6 +27,7 @@ void HostPlatformViewProps::setProp(
 
   switch (hash) {
     RAW_SET_PROP_SWITCH_CASE_BASIC(focusable);
+    RAW_SET_PROP_SWITCH_CASE_BASIC(selectionArea);
     RAW_SET_PROP_SWITCH_CASE_BASIC(backdropFilter);
   }
 }

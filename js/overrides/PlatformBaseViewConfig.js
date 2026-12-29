@@ -17,6 +17,8 @@ export default {
     onAccessibilityTap: true,
     backdropFilter: filterAttribute,
     cursor: true,
+    // Of our `SelectionArea`.
+    selectionArea: true,
     shadowOffset: true,
     shadowOpacity: true,
     shadowRadius: true,

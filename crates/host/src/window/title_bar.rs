@@ -67,7 +67,7 @@ impl OpenWindow {
             return;
         }
         let pressed = self.pointer.pressed();
-        if pressed.is_some_and(|target| self.tree.is_selecting(target.tag)) {
+        if pressed.is_some_and(|target| self.tree.is_text_pressed(target.tag)) {
             return;
         }
         if self.pointer.clicks().is_multiple_of(2) {

@@ -22,6 +22,8 @@ class HostPlatformViewProps : public BaseViewProps {
       const RawValue& value);
 
   bool focusable{false};
+  // Whether the mouse can select across the texts in it.
+  bool selectionArea{false};
   // Like `filter`, for what's behind the view.
   std::vector<FilterFunction> backdropFilter{};
 };

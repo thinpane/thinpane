@@ -93,6 +93,8 @@ pub mod ffi {
         cursor: Cursor,
         /// Whether the keyboard can go to it.
         focusable: bool,
+        /// Whether the mouse can select across the texts in it.
+        selection_area: bool,
         /// Whether fingers on a touchpad can pull it down to refresh what's in it.
         can_be_pulled: bool,
         scrolling: Scrolling,

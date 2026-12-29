@@ -7,7 +7,6 @@ use text::{Editor, Span, SpanPosition};
 use super::{
     View, ViewTree,
     accessibility::{Description, to_id},
-    selection::Selection,
 };
 
 /// Tags have 31 bits, and what comes before is which part of the view's text it is.
@@ -117,14 +116,7 @@ impl ViewTree {
             self.show_field_cursor(tag);
             return;
         }
-        let text = self.views.get(&tag).and_then(|view| view.text.as_ref());
-        if let Some(text) = text.filter(|text| text.can_select()) {
-            let mut selection = Selection::new(tag, text);
-            if select(&mut selection.editor) {
-                self.selection = Some(selection);
-                self.show_selection();
-            }
-        }
+        self.select_in_text(tag, select);
     }
 
     /// Changes all the text of a `TextInput`, as if the user did.
@@ -162,38 +154,14 @@ fn describe_span(span: &Span, text: &str, offset: Vec2) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use accesskit::{ActionData, ActionRequest, TreeId};
     use kurbo::Size;
     use runtime::{Accessibility, MountOperation, ROOT_TAG};
-    use text::{Bounds, Paragraph, Run, Style, TextContext};
 
-    use super::super::{
-        Text,
-        tests::{insert, view},
-    };
+    use super::super::tests::{insert, set_text, view};
     use super::*;
 
     const TAG: i32 = 4;
-
-    fn set_text(tree: &mut ViewTree, tag: i32, text: &str) {
-        let bounds = Bounds {
-            min_width: 0.0,
-            max_width: f32::INFINITY,
-            min_height: 0.0,
-            max_height: f32::INFINITY,
-            scale: 1.0,
-        };
-        let runs = [Run::text(text, Style::default())];
-        let layout = TextContext::default().layout(&runs, Paragraph::default(), bounds);
-        tree.views.get_mut(&tag).unwrap().text = Some(Text {
-            origin: Vec2::new(5.0, 6.0),
-            layout: Arc::new(layout),
-            selectable: true,
-            selection_color: 0,
-        });
-    }
 
     fn with_text(text: &str) -> ViewTree {
         let mut tree = ViewTree::new(ROOT_TAG);

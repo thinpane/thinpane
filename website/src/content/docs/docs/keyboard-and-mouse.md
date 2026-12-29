@@ -1,6 +1,6 @@
 ---
 title: Keyboard and mouse
-description: Shortcuts, key events, focus, hovering, cursors and right clicks.
+description: Shortcuts, key events, focus, hovering, cursors, right clicks and selecting text.
 ---
 
 ## Shortcuts
@@ -95,3 +95,36 @@ Native's types only know `auto` and `pointer`, so TypeScript needs a cast for th
 
 Text fields and `selectable` text have a menu for the right button already.
 `contextMenuHidden` turns off the one of a field.
+
+## Selecting text
+
+As in React Native, a `Text` with `selectable` can be selected and copied, by itself. To select
+across several, like the paragraphs of a page, put them in a `SelectionArea`:
+
+```tsx title="App.tsx"
+import {Text, View} from 'react-native';
+import {SelectionArea} from 'thinpane';
+
+const LINES = ['const a = 1;', 'const b = 2;', 'console.log(a + b);'];
+
+export default function App() {
+  return (
+    <SelectionArea style={{padding: 20}}>
+      {LINES.map((line, index) => (
+        <View key={index} style={{flexDirection: 'row', gap: 10}}>
+          <Text style={{color: 'gray'}}>{index + 1}</Text>
+          <Text selectable>{line}</Text>
+        </View>
+      ))}
+    </SelectionArea>
+  );
+}
+```
+
+- Text without `selectable` is neither selected nor copied, like the numbers here.
+- The selection stays in the area, so two next to each other don't mix.
+- Dragging can also start next to text, but not on a button or something else that can have the
+  focus.
+- There's a line break between copied texts, or a tab if they're side by side.
+- Rows of a list that aren't mounted can't be selected. The selection ends when the row it starts
+  or ends in is removed.

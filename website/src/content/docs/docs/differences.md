@@ -31,7 +31,8 @@ module that isn't there makes `getEnforcing` throw, often when the library is im
 
 ### Text
 
-- Selecting text works in one `Text` at a time.
+- `selectable` text is selected with the mouse, a part of it or all. That's in one `Text` at a time,
+  unless they're in a [`SelectionArea`](/docs/keyboard-and-mouse/#selecting-text).
 - Nested `Text` can't have a `cursor`. If the mouse is let go outside of one, `onPress` still runs.
 - Text follows the size that the user set in the system on GNOME and Windows, but not on macOS.
 

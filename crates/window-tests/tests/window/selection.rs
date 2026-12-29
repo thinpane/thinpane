@@ -167,3 +167,77 @@ fn has_a_menu() {
     app.click(40, 40);
     app.wait_for(|picture| bar(picture) == GREEN);
 }
+
+const ALL: &str = "first line\n\nthird line\nleft\tright\nlast words";
+
+/// In the rows of `SelectionAreas`.
+const BUTTON: (u32, u32) = (50, 112);
+const HANDLE: (u32, u32) = (150, 112);
+
+fn start_areas() -> App {
+    let mut app = open("SelectionAreas", 250, 225);
+    app.wait_for(|picture| picture.pixel(BUTTON.0, BUTTON.1) == RED);
+    app
+}
+
+#[test]
+fn selects_across_texts() {
+    let mut app = start_areas();
+    select(&mut app, (31, 12), (249, 137));
+    assert_eq!(app.wait_for_offer(Board::Selection), ALL);
+    assert_eq!(copied(&mut app), ALL);
+    let picture = app.wait_for(|picture| picture.pixel(32, 2) != [255; 3]);
+    assert_picture("SelectedTexts", &picture);
+    app.right_click(60, 62);
+    app.click(90, 82);
+    assert_eq!(app.wait_for_offer(Board::Clipboard), ALL);
+
+    // From a line's number up to the blank space under everything, and the other way.
+    select(&mut app, (5, 12), (100, 165));
+    assert_eq!(copied(&mut app), ALL);
+    select(&mut app, (100, 165), (5, 62));
+    assert_eq!(copied(&mut app), "third line\nleft\tright\nlast words");
+    app.click_holding(Key::Shift, 5, 12);
+    assert_eq!(copied(&mut app), ALL);
+
+    // Whole words.
+    app.click(40, 12);
+    app.move_mouse(40, 12);
+    app.press();
+    app.move_mouse(40, 62);
+    app.release();
+    assert_eq!(copied(&mut app), "first line\n\nthird");
+
+    app.click(200, 165);
+    app.press_key(&[Key::Ctrl], Key::A);
+    assert_eq!(copied(&mut app), ALL);
+}
+
+#[test]
+fn stays_in_its_area() {
+    let mut app = start_areas();
+    select(&mut app, (31, 62), (249, 220));
+    assert_eq!(copied(&mut app), "third line\nleft\tright\nlast words");
+    // Without one, it's one text at a time.
+    select(&mut app, (1, 187), (249, 220));
+    assert_eq!(copied(&mut app), "outside");
+}
+
+#[test]
+fn leaves_presses_to_what_is_in_the_area() {
+    let mut app = start_areas();
+    select(&mut app, (31, 12), (249, 12));
+    assert_eq!(copied(&mut app), "first line");
+    let blank = |picture: &Picture| picture.pixel(32, 2) == [255; 3];
+    let handle = |picture: &Picture| picture.pixel(HANDLE.0, HANDLE.1);
+    app.move_mouse(HANDLE.0, HANDLE.1);
+    app.press();
+    app.wait_for(|picture| handle(picture) == [0, 0, 255]);
+    app.move_mouse(150, 62);
+    app.release();
+    let picture = app.wait_for(|picture| handle(picture) == GREEN);
+    assert!(blank(&picture) && picture.pixel(32, 52) == [255; 3]);
+    select(&mut app, BUTTON, (55, 112));
+    let picture = app.wait_for(|picture| picture.pixel(BUTTON.0, BUTTON.1) == GREEN);
+    assert!(blank(&picture));
+}

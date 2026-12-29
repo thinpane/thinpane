@@ -520,6 +520,7 @@ mod tests {
         BorderStyle, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges, Frame, Offset, Outline,
         PointerEvents, ROOT_TAG, Scrolling, Snapping, Transform,
     };
+    use text::{Bounds, Paragraph, Run, Style, TextContext};
 
     use super::*;
 
@@ -582,6 +583,7 @@ mod tests {
             pointer_events: PointerEvents::Auto,
             cursor: Cursor::Auto,
             focusable: false,
+            selection_area: false,
             can_be_pulled: false,
             hit_slop: none,
             scrolling: Scrolling {
@@ -618,6 +620,25 @@ mod tests {
                 view,
             },
         ]);
+    }
+
+    /// Gives a view text that can be selected.
+    pub(super) fn set_text(tree: &mut ViewTree, tag: i32, text: &str) {
+        let bounds = Bounds {
+            min_width: 0.0,
+            max_width: f32::INFINITY,
+            min_height: 0.0,
+            max_height: f32::INFINITY,
+            scale: 1.0,
+        };
+        let runs = [Run::text(text, Style::default())];
+        let layout = TextContext::default().layout(&runs, Paragraph::default(), bounds);
+        tree.views.get_mut(&tag).unwrap().text = Some(Text {
+            origin: Vec2::new(5.0, 6.0),
+            layout: Arc::new(layout),
+            selectable: true,
+            selection_color: 0,
+        });
     }
 
     /// A view with two children that overlap from (30, 10) to (40, 20) in the

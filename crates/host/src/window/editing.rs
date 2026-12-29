@@ -4,7 +4,7 @@ use kurbo::Point;
 use text::Unit;
 use winit::event::Ime;
 
-use super::OpenWindow;
+use super::{OpenWindow, title_bar::TitleBarPress};
 use crate::{
     clipboard::Board,
     delegate::{Place, Wake},
@@ -45,6 +45,12 @@ impl OpenWindow {
             return;
         };
         if self.tree.is_selecting(target.tag) {
+            // Next to text, what's pressed can be something to drag.
+            let is_dragged = self.title_bar_press == TitleBarPress::Held
+                || self.runtime.scroll_blocker().is_some();
+            if is_dragged && !self.tree.is_text_pressed(target.tag) {
+                return;
+            }
             if self.pointer.select_text(&self.runtime) {
                 self.tree.drag_selection(position);
                 self.window.request_redraw();

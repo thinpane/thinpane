@@ -91,7 +91,31 @@ pub enum Unit {
     Paragraph,
 }
 
+/// Where the mouse is, for a text that can have others next to it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Spot {
+    /// Before all of the text.
+    Start,
+    At(Point),
+    /// After all of it.
+    End,
+}
+
+impl From<Point> for Spot {
+    fn from(point: Point) -> Self {
+        Self::At(point)
+    }
+}
+
 impl Caret {
+    /// At the end of all of a text.
+    fn end(text: &str) -> Self {
+        Self {
+            index: text.len(),
+            affinity: Affinity::Upstream,
+        }
+    }
+
     /// After a text that starts at an index, and next to it.
     fn after(start: usize, text: &str) -> Self {
         Self {
@@ -109,10 +133,7 @@ impl Editor {
     /// The cursor is at the end. The text's lines end with `\n` only. The layout is
     /// replaced by the first call of [`Editor::set_layout`].
     pub fn new(text: String, is_secret: bool) -> Self {
-        let end = Caret {
-            index: text.len(),
-            affinity: Affinity::Upstream,
-        };
+        let end = Caret::end(&text);
         Self {
             text,
             is_secret,
@@ -440,10 +461,7 @@ impl Editor {
                 self.caret(block, line.focus())
             }
             Motion::Start => Caret::default(),
-            Motion::End => Caret {
-                index: self.text.len(),
-                affinity: Affinity::Upstream,
-            },
+            Motion::End => Caret::end(&self.text),
         };
         self.focus = next;
         if !extend {
@@ -452,33 +470,35 @@ impl Editor {
     }
 
     /// Starts selecting with the mouse, by a unit at a time.
-    pub fn press(&mut self, point: Point, unit: Unit) {
+    pub fn press(&mut self, spot: impl Into<Spot>, unit: Unit) {
+        let spot = spot.into();
         self.history.close();
         self.unit = unit;
         if unit == Unit::Character {
-            self.put_cursor(self.caret_at(point));
+            self.put_cursor(self.caret_in(spot));
         } else {
-            self.select(self.unit_at(point));
+            self.select(self.unit_in(spot));
         }
         self.pressed = self.selection();
     }
 
-    /// Selects from where the selection started to a point.
-    pub fn press_extending(&mut self, point: Point) {
+    /// Selects from where the selection started to a spot.
+    pub fn press_extending(&mut self, spot: impl Into<Spot>) {
         self.unit = Unit::Character;
         self.pressed = self.anchor.index..self.anchor.index;
-        self.drag(point);
+        self.drag(spot);
     }
 
-    /// Selects from where the mouse was pressed to a point.
-    pub fn drag(&mut self, point: Point) {
+    /// Selects from where the mouse was pressed to a spot.
+    pub fn drag(&mut self, spot: impl Into<Spot>) {
+        let spot = spot.into();
         self.history.close();
         self.column = None;
         if self.unit == Unit::Character {
-            self.focus = self.caret_at(point);
+            self.focus = self.caret_in(spot);
             return;
         }
-        let Range { start, end } = self.unit_at(point);
+        let Range { start, end } = self.unit_in(spot);
         let pressed = self.pressed.clone();
         if start < pressed.start {
             self.select(start..pressed.end);
@@ -679,6 +699,23 @@ impl Editor {
         let (block, x, y) = self.block_at(point);
         let cursor = Cursor::from_point(&self.layout.blocks[block].layout, x, y);
         self.caret(block, cursor)
+    }
+
+    fn caret_in(&self, spot: Spot) -> Caret {
+        match spot {
+            Spot::Start => Caret::default(),
+            Spot::At(point) => self.caret_at(point),
+            Spot::End => Caret::end(&self.text),
+        }
+    }
+
+    /// The word or paragraph in a spot, which is empty outside of the text.
+    fn unit_in(&self, spot: Spot) -> Range<usize> {
+        match spot {
+            Spot::Start => 0..0,
+            Spot::At(point) => self.unit_at(point),
+            Spot::End => self.text.len()..self.text.len(),
+        }
     }
 
     /// The word or paragraph at a point.

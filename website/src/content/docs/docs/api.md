@@ -11,6 +11,11 @@ The hooks are about the window that the component is in.
 
 ## Components
 
+### SelectionArea
+
+A view in which the mouse can select across several `Text`s that are `selectable`. It takes the
+props of `View`. [How to use it](/docs/keyboard-and-mouse/#selecting-text)
+
 ### Window
 
 Another window of the app, which is open for as long as this is mounted.
