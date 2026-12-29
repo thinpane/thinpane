@@ -11,6 +11,7 @@ mod debugger;
 mod default_title_bar;
 mod development;
 mod direction;
+mod files;
 mod input;
 mod input_method;
 mod libraries;

@@ -1,0 +1,28 @@
+[package]
+name = "thinpane-file-system"
+description = "Reads and writes files in Thinpane apps"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[lib]
+name = "file_system"
+
+[dependencies]
+base64 = "0.23.1"
+dirs = "7.0.0"
+fs4 = "1.1.1"
+md-5 = "0.11.0"
+mime_guess = { version = "2.0.5", default-features = false }
+# Apps get it from their `thinpane` package. See `cargo/config.toml` there.
+native = { package = "thinpane-native", version = "0.0.0" }
+serde = { version = "1", features = ["derive"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+url = "2.5.9"
+
+[dev-dependencies]
+tempfile = "3.27.0"

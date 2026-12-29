@@ -7,7 +7,7 @@ use std::{env, fs, path::Path, process::Command};
 use test_compositor::App;
 
 const SHAPE: &str = r##"<Svg width={20} height={20}>
-        <Rect width={20} height={20} fill="#00ff00" />
+        <Rect width={20} height={20} fill={Paths.document.exists ? '#00ff00' : '#ff0000'} />
       </Svg>
       <Button"##;
 const SHAPE_COLOR: [u8; 3] = [0, 0xff, 0];
@@ -19,8 +19,8 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// As its README says.
-fn add_svg(app: &Path) {
+/// As their READMEs say.
+fn add_packages(app: &Path) {
     let replace = |file: &str, old: &str, new: &str| {
         let file = app.join(file);
         let content = fs::read_to_string(&file).unwrap();
@@ -30,13 +30,19 @@ fn add_svg(app: &Path) {
     replace(
         "Cargo.toml",
         "[dependencies]",
-        "[dependencies]\nsvg = { package = \"thinpane-svg\", path = \"node_modules/@thinpane/svg\" }",
+        r#"[dependencies]
+file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
+svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
     );
-    replace("src/main.rs", "native: &[]", "native: &[svg::native]");
+    replace(
+        "src/main.rs",
+        "native: &[]",
+        "native: &[file_system::native, svg::native]",
+    );
     replace(
         "App.tsx",
         "import",
-        "import {Rect, Svg} from 'react-native-svg';\nimport",
+        "import {Paths} from '@thinpane/file-system';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
 }
@@ -54,7 +60,7 @@ fn opens() {
     }
     fs::create_dir(&folder).unwrap();
 
-    for package in [".", "./packages/svg"] {
+    for package in [".", "./packages/file-system", "./packages/svg"] {
         run(Command::new("npm")
             .current_dir(&repository)
             .args(["pack", package, "--pack-destination"])
@@ -68,9 +74,16 @@ fn opens() {
     run(Command::new("npm")
         .current_dir(&app)
         .arg("install")
-        .args(["thinpane-0.0.0.tgz", "thinpane-svg-0.0.0.tgz"].map(|name| folder.join(name)))
+        .args(
+            [
+                "thinpane-0.0.0.tgz",
+                "thinpane-file-system-0.0.0.tgz",
+                "thinpane-svg-0.0.0.tgz",
+            ]
+            .map(|name| folder.join(name)),
+        )
         .arg("react-native-svg@15.16.2"));
-    add_svg(&app);
+    add_packages(&app);
     run(Command::new("npx").current_dir(&app).arg("tsc"));
 
     // Kept, so that the next time is faster.

@@ -1,0 +1,47 @@
+# @thinpane/file-system
+
+Reads and writes files in [Thinpane](https://github.com/thinpane/thinpane) apps, with the API of
+[`expo-file-system`](https://docs.expo.dev/versions/latest/sdk/filesystem/).
+
+```sh
+npm install @thinpane/file-system
+```
+
+Add it to `Cargo.toml`:
+
+```toml
+[dependencies]
+file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
+```
+
+And to `src/main.rs`:
+
+```rust
+native: &[file_system::native],
+```
+
+Then use it in JavaScript:
+
+```ts
+import {File, Paths} from '@thinpane/file-system';
+
+const file = new File(Paths.document, 'note.txt');
+await file.write('Hello');
+console.log(await file.text());
+```
+
+## What's different from Expo's
+
+- `File` and `Directory` also take full paths, like `/home/me/note.txt`.
+- `Paths.document` is a folder of the app's own, not the one with the user's documents.
+- `Paths.bundle` is the folder with the program.
+- `Paths.relative` and `Paths.normalize` give paths without a slash at the end.
+
+These are missing:
+
+- Dialogs that pick files: `File.pickFileAsync` and `Directory.pickDirectoryAsync`.
+- Streams, and what needs them: `readableStream`, `writableStream`, `stream`, `slice` and
+  `formData`.
+- `watch`, `preview` and `canPreview`.
+- Downloads and uploads, which `fetch` can do with `bytes` and `write`.
+- What Expo deprecated, like `md5`, and its `legacy` API.

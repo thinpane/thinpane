@@ -23,6 +23,8 @@ for:
 - `react-native-safe-area-context`, with nothing to install besides it.
 - `react-native-svg`, with [`@thinpane/svg`](/docs/svg/).
 
+Instead of `expo-file-system`, there's [`@thinpane/file-system`](/docs/files/) with the same API.
+
 A native component that isn't there is shown as a plain view, and the terminal says so. A native
 module that isn't there makes `getEnforcing` throw, often when the library is imported.
 

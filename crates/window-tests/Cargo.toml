@@ -18,6 +18,7 @@ name = "frames"
 harness = false
 
 [dependencies]
+file_system = { package = "thinpane-file-system", path = "../../packages/file-system" }
 host = { path = "../host" }
 serde = { version = "1", features = ["derive"] }
 svg = { package = "thinpane-svg", path = "../../packages/svg" }

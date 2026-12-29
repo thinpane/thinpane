@@ -1,0 +1,67 @@
+---
+title: Files
+description: Read and write files with the API of expo-file-system.
+---
+
+`@thinpane/file-system` has the API of
+[`expo-file-system`](https://docs.expo.dev/versions/latest/sdk/filesystem/), in a package of its
+own:
+
+```sh
+npm install @thinpane/file-system
+```
+
+Add its Rust part to `Cargo.toml`:
+
+```toml title="Cargo.toml"
+[dependencies]
+file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
+```
+
+And to the app in `src/main.rs`:
+
+```rust
+native: &[file_system::native],
+```
+
+## Reading and writing
+
+A `File` is only an address, so the file doesn't have to be there yet:
+
+```ts
+import {File, Paths} from '@thinpane/file-system';
+
+const file = new File(Paths.document, 'note.txt');
+await file.write('Hello');
+await file.write(', world', {append: true});
+console.log(await file.text());
+```
+
+- `text`, `json`, `base64`, `bytes` and `arrayBuffer` read all of a file.
+- `write` takes text or binary data, and replaces what's there.
+- `textSync`, `writeSync` and the others with `Sync` make the app wait, so they're only for small
+  files.
+- `open` is for reading and writing parts of a file. Call `close` on what it returns.
+
+## Folders
+
+```ts
+import {Directory, Paths} from '@thinpane/file-system';
+
+const folder = new Directory(Paths.cache, 'thumbnails');
+folder.create({idempotent: true});
+for (const entry of folder.list()) {
+  console.log(entry.name, entry instanceof Directory);
+}
+```
+
+| Folder | For |
+| --- | --- |
+| `Paths.document` | What the app keeps. It's the app's own, not the one with the user's documents. |
+| `Paths.cache` | What can be made again. The user or the system may delete it. |
+| `Paths.bundle` | The program, and the files that come with it. |
+
+`File` and `Directory` also take full paths, like `new File('/home/me/note.txt')`.
+
+There are no dialogs to pick files yet, and no streams, watching, downloads or uploads. There's a
+[full list](https://github.com/thinpane/thinpane/tree/main/packages/file-system#whats-different-from-expos).

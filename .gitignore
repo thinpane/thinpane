@@ -2,6 +2,7 @@
 node_modules
 /js/patched
 /js/types
+/packages/file-system/js/types
 /crates/window-tests/app/edited
 /website/dist
 /website/.astro

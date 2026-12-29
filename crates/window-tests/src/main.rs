@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
-        native: &[native, svg::native],
+        native: &[native, file_system::native, svg::native],
     })
 }
 

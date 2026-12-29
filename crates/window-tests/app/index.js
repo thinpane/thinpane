@@ -5,6 +5,7 @@ import './animation';
 import './clipboard';
 import './components';
 import './direction';
+import './files';
 import './input';
 import './list';
 import './libraries';

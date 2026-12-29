@@ -1,6 +1,7 @@
 //! What apps and packages for them have in Rust: functions that JavaScript can call, and
 //! components that it can show.
 
+mod app;
 mod component;
 mod context;
 mod deserialize;
@@ -15,6 +16,7 @@ pub use anyrender;
 pub use kurbo;
 pub use peniko;
 
+pub use app::{app_id, set_app_id};
 pub use bytes::Bytes;
 pub use component::{Component, Element, Nested, View};
 pub use context::{Context, Host, Image, ImageSource};

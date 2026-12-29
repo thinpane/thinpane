@@ -1,0 +1,27 @@
+{
+  "name": "@thinpane/file-system",
+  "description": "Reads and writes files in Thinpane apps",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/file-system"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "files": [
+    "Cargo.toml",
+    "js",
+    "!js/tsconfig.json",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "tsc -p js"
+  },
+  "peerDependencies": {
+    "react-native": "0.89.1",
+    "thinpane": "0.0.0"
+  }
+}
