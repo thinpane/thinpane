@@ -170,7 +170,7 @@ impl Pointer {
 
     pub fn report_position(&mut self, tree: &ViewTree, runtime: &Runtime) {
         let target = self.find_target(tree);
-        self.report_move(target, -1, tree, runtime);
+        self.report_place(PointerAction::Move, target, -1, tree, runtime);
         self.touch(TouchPhase::Move, runtime);
     }
 
@@ -178,7 +178,7 @@ impl Pointer {
     pub fn follow_views(&mut self, tree: &ViewTree, runtime: &Runtime) {
         let target = self.find_target(tree);
         if target.map(|target| target.touched()) != self.hovered {
-            self.report_move(target, -1, tree, runtime);
+            self.report_place(PointerAction::Enter, target, -1, tree, runtime);
         }
     }
 
@@ -197,7 +197,7 @@ impl Pointer {
         if is_first {
             self.report(PointerAction::Down, target, button, tree, runtime);
         } else {
-            self.report_move(target, button, tree, runtime);
+            self.report_place(PointerAction::Move, target, button, tree, runtime);
         }
         if button == MAIN {
             self.clicks.add(self.position, DOUBLE_CLICK_DISTANCE);
@@ -217,7 +217,7 @@ impl Pointer {
         if self.buttons == 0 {
             self.report(PointerAction::Up, target, button, tree, runtime);
         } else {
-            self.report_move(target, button, tree, runtime);
+            self.report_place(PointerAction::Move, target, button, tree, runtime);
         }
         if button == MAIN {
             let clicked = target.and_then(|target| target.clicked(self.pressed));
@@ -251,8 +251,10 @@ impl Pointer {
         self.target
     }
 
-    fn report_move(
+    /// Reports a move or another view under it, or else that it's over none.
+    fn report_place(
         &mut self,
+        action: PointerAction,
         target: Option<Target>,
         button: i32,
         tree: &ViewTree,
@@ -260,7 +262,7 @@ impl Pointer {
     ) {
         // While a button is held, a view can follow the mouse anywhere.
         if target.is_some() || self.buttons != 0 {
-            self.report(PointerAction::Move, target, button, tree, runtime);
+            self.report(action, target, button, tree, runtime);
         } else if self.hovered.is_some() {
             self.report(PointerAction::Leave, target, button, tree, runtime);
         }

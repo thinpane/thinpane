@@ -51,6 +51,29 @@ function HoveredButton({onPress}) {
   );
 }
 
+// Tab goes on to other rows, which get under the mouse without it moving. The bar is as long as
+// how often rows were entered, and the one under it as how often the mouse moved.
+function StillMouse() {
+  const [page, setPage] = useState(0);
+  const [entered, setEntered] = useState(0);
+  const [moved, setMoved] = useState(0);
+  useShortcut('Tab', () => setPage(page + 1));
+  return (
+    <>
+      {[0, 1].map(row => (
+        <View
+          key={`${page} ${row}`}
+          onPointerEnter={() => setEntered(old => old + 1)}
+          onPointerMove={() => setMoved(old => old + 1)}
+          style={{height: 50, backgroundColor: page % 2 ? '#ffff00' : '#0000ff'}}
+        />
+      ))}
+      <View style={{width: 20 * entered, height: 50, backgroundColor: '#ff0000'}} />
+      <View style={{width: 20 * moved, height: 50, backgroundColor: '#00ff00'}} />
+    </>
+  );
+}
+
 // Four squares in a row, in a view with a cursor. The first uses that one, and the
 // last changes its own when pressed.
 function Cursors() {
@@ -197,5 +220,6 @@ AppRegistry.registerComponent('Cursors', () => Cursors);
 AppRegistry.registerComponent('LinkInText', () => LinkInText);
 AppRegistry.registerComponent('FocusedButtons', () => FocusedButtons);
 AppRegistry.registerComponent('HoveredButtons', () => HoveredButtons);
+AppRegistry.registerComponent('StillMouse', () => StillMouse);
 AppRegistry.registerComponent('Shortcuts', () => Shortcuts);
 AppRegistry.registerComponent('TurnedButton', () => TurnedButton);

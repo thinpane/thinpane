@@ -744,6 +744,8 @@ pub mod ffi {
         Up,
         /// The main button went down and up on the same view.
         Click,
+        /// Another view is under it, but it didn't move.
+        Enter,
         /// It isn't over any view anymore.
         Leave,
         /// The buttons that are held won't be heard of again.

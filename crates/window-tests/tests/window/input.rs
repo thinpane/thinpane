@@ -101,6 +101,29 @@ fn hovers_views_that_move_under_the_mouse() {
     app.wait_for(|picture| picture.pixel(50, 180) == RED);
 }
 
+/// The bars are 20 longer for each event.
+#[test]
+fn enters_views_without_moving() {
+    let mut app = open("StillMouse", 200, 200);
+    app.wait_for(|picture| picture.pixel(100, 25) == BLUE);
+    let count = |picture: &Picture, y, color| {
+        let is_colored = |index: &u32| picture.pixel(index * 20 + 10, y) == color;
+        (0..10).filter(is_colored).count()
+    };
+    let entered = |picture: &Picture| count(picture, 125, RED);
+    let moved = |picture: &Picture| count(picture, 175, [0, 255, 0]);
+    app.move_mouse(100, 25);
+    app.wait_for(|picture| entered(picture) == 1 && moved(picture) == 1);
+    app.press_key(&[], Key::Tab);
+    app.wait_for(|picture| picture.pixel(100, 25) == YELLOW && entered(picture) == 2);
+    app.press_key(&[], Key::Tab);
+    app.wait_for(|picture| picture.pixel(100, 25) == BLUE && entered(picture) == 3);
+    // Only the real one counts.
+    app.move_mouse(100, 30);
+    let picture = app.wait_for(|picture| moved(picture) > 1);
+    assert_eq!((entered(&picture), moved(&picture)), (3, 2));
+}
+
 #[test]
 fn right_clicks_do_not_press() {
     let mut app = open("HoveredButtons", 200, 400);

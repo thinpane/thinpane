@@ -860,6 +860,9 @@ void Fabric::pointer(const PointerEvent& pointer) {
       event.detail = 1;
       emitter->onClick(std::move(event));
       break;
+    case PointerAction::Enter:
+      emitter->onPointerEnter(std::move(event));
+      break;
     case PointerAction::Leave:
       emitter->onPointerLeave(std::move(event));
       break;

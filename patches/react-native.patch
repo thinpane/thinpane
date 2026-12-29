@@ -300,6 +300,23 @@ index 9cf9543b6282134a66432757bdd40f16dfc371d8..6fdd865ecafaac642ec32ab31dcdc279
   protected:
    std::shared_ptr<const ContextContainer> contextContainer_;
    TextMeasureCache textMeasureCache_;
+diff --git a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
+index 1e0626f..c8ef0c2 100644
+--- a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
++++ b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
+@@ -257,7 +257,11 @@ void PointerEventsProcessor::interceptPointerEvent(
+   } else {
+     handleIncomingPointerEventOnNode(
+         pointerEvent, targetNode, eventDispatcher, uiManager);
+-    if (shouldEmitPointerEvent(*targetNode, type, uiManager)) {
++    // Likewise, a pointerenter event from the platform tells us that another
++    // view is under a pointer that didn't move. The hover tracking logic has
++    // emitted all enter events that are needed.
++    if (type != "topPointerEnter" &&
++        shouldEmitPointerEvent(*targetNode, type, uiManager)) {
+       eventDispatcher(*targetNode, type, priority, pointerEvent);
+     }
+ 
 diff --git a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp b/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp
 index e84624567aadff3659695a9e85deb37fb0894567..a3fcfa76cf81ee3addebbdf21bf4b34176821d2a 100644
 --- a/ReactCommon/react/renderer/uimanager/UIManagerBinding.cpp
