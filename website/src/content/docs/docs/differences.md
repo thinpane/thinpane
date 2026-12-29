@@ -8,13 +8,12 @@ what doesn't.
 
 ## Platform
 
-- `Platform.OS` is `thinpane` on every system. There's no `Platform.Version`.
+- `Platform.OS` is `thinpane` on every system. To know which one it is, use
+  [`system`](/docs/api/#system). There's no `Platform.Version`.
 - `Platform.select` takes `thinpane`, or else `native`, or else `default`.
 - React Native's types don't know `thinpane`, so TypeScript needs a cast for both.
 - Files can end in `.thinpane.tsx` or `.native.tsx`. Those for `.ios`, `.android`, `.windows` and
   `.macos` aren't used.
-- JavaScript can't see which system it's on. If you need it, a
-  [function in Rust](/docs/native-code/#functions) can say.
 
 ## Libraries
 

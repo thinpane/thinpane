@@ -35,7 +35,7 @@ use crate::{
     direction,
     image_loader::{Change, ImageLoader},
     shortcuts::Shortcuts,
-    text_size,
+    system, text_size,
     window::{self, AppParts, OpenWindow, Opening, WindowParts},
     window_buttons::{self, Buttons, Reporter},
     words,
@@ -295,7 +295,12 @@ impl Host<'_> {
         };
         let (buttons, buttons_module) = Reporter::new(self.buttons);
         let mut native = Native {
-            modules: vec![i18n_manager, words::module(), buttons_module],
+            modules: vec![
+                i18n_manager,
+                words::module(),
+                system::module(),
+                buttons_module,
+            ],
             ..Native::default()
         };
         for Native {

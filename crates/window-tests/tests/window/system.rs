@@ -403,6 +403,11 @@ fn gives_the_window_a_title() {
 }
 
 #[test]
+fn tells_apps_which_system_it_is() {
+    open("KnowsSystem", 100, 100).wait_for_title("linux");
+}
+
+#[test]
 fn asks_before_closing() {
     let mut app = open("Unsaved", 200, 100);
     app.wait_for(|picture| picture.pixel(25, 50) == RED);

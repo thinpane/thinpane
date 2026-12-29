@@ -15,7 +15,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
-import {useCloseRequest, useWindow, useWindowTitle} from 'thinpane';
+import {system, useCloseRequest, useWindow, useWindowTitle} from 'thinpane';
 
 // Blue in dark mode and red in light mode, which a click chooses.
 function ColorScheme() {
@@ -234,6 +234,13 @@ function CallsModule() {
   return <Pressable onPress={call} style={{flex: 1, backgroundColor: color}} />;
 }
 
+// Its title is the system it runs on.
+function KnowsSystem() {
+  useWindowTitle(system);
+  return null;
+}
+
+AppRegistry.registerComponent('KnowsSystem', () => KnowsSystem);
 AppRegistry.registerComponent('CallsModule', () => CallsModule);
 AppRegistry.registerComponent('AccentColors', () => AccentColors);
 AppRegistry.registerComponent('UserNeeds', () => UserNeeds);

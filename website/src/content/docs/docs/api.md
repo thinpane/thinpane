@@ -124,6 +124,21 @@ keys do what they would otherwise. Names that don't exist throw.
 
 [Which keys there are](/docs/keyboard-and-mouse/#shortcuts)
 
+## Constants
+
+### system
+
+```ts
+const system: 'linux' | 'macos' | 'windows';
+```
+
+The system that the app runs on, as [`Platform.OS`](/docs/differences/#platform) is `thinpane` on
+all of them. For example, to show the keys of a shortcut:
+
+```tsx
+<Text>{system === 'macos' ? '⌘K' : 'Ctrl+K'}</Text>
+```
+
 ## Styles
 
 ### backdropFilter
