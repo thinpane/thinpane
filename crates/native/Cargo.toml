@@ -16,5 +16,6 @@ anyrender = "0.16.0"
 bytes = { version = "1", features = ["serde"] }
 kurbo = "0.13.1"
 peniko = "0.6"
+raw-window-handle = "0.6.2"
 serde = { version = "1", features = ["derive"] }
 text = { path = "../text" }

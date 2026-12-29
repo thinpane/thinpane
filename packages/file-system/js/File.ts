@@ -24,6 +24,42 @@ export interface FileWriteOptions {
   append?: boolean;
 }
 
+export interface PickFileGeneralOptions {
+  /** The folder where the dialog starts. */
+  initialUri?: string;
+  /** What files it shows, like `application/pdf` or `image/*`. All by default. */
+  mimeTypes?: string | string[];
+}
+
+export interface PickSingleFileOptions extends PickFileGeneralOptions {
+  multipleFiles?: false;
+}
+
+export interface PickMultipleFilesOptions extends PickFileGeneralOptions {
+  /** Whether the user can pick several files. */
+  multipleFiles: true;
+}
+
+export type PickFileOptions = PickSingleFileOptions | PickMultipleFilesOptions;
+
+export interface PickSingleFileSuccessResult {
+  result: File;
+  canceled: false;
+}
+
+export interface PickMultipleFilesSuccessResult {
+  result: File[];
+  canceled: false;
+}
+
+export interface PickFileCanceledResult {
+  result: null;
+  canceled: true;
+}
+
+export type PickSingleFileResult = PickSingleFileSuccessResult | PickFileCanceledResult;
+export type PickMultipleFilesResult = PickMultipleFilesSuccessResult | PickFileCanceledResult;
+
 /**
  * A file, which doesn't have to be there yet.
  *
@@ -37,6 +73,35 @@ export class File extends Entry {
   /** Takes a `file://` address or a full path, and names to add to it. */
   constructor(...uris: (string | File | Directory)[]) {
     super(uris, false);
+  }
+
+  /**
+   * Has the user pick a file in the system's dialog, or several with `multipleFiles`.
+   *
+   * ```ts
+   * const {result} = await File.pickFileAsync({mimeTypes: 'image/*'});
+   * const image = await result?.bytes();
+   * ```
+   */
+  static pickFileAsync(options?: PickSingleFileOptions): Promise<PickSingleFileResult>;
+  static pickFileAsync(options: PickMultipleFilesOptions): Promise<PickMultipleFilesResult>;
+  static async pickFileAsync(
+    options: PickFileOptions = {},
+  ): Promise<PickSingleFileResult | PickMultipleFilesResult> {
+    const {initialUri, mimeTypes = [], multipleFiles = false} = options;
+    const uris = await FileSystem.pick({
+      initialUri,
+      mimeTypes: typeof mimeTypes === 'string' ? [mimeTypes] : mimeTypes,
+      isMultiple: multipleFiles,
+      isDirectory: false,
+    });
+    if (!uris) {
+      return {result: null, canceled: true};
+    }
+    const files = uris.map(uri => new File(uri));
+    return multipleFiles
+      ? {result: files, canceled: false}
+      : {result: files[0]!, canceled: false};
   }
 
   get parentDirectory(): Directory {

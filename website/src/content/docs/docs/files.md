@@ -63,5 +63,30 @@ for (const entry of folder.list()) {
 
 `File` and `Directory` also take full paths, like `new File('/home/me/note.txt')`.
 
-There are no dialogs to pick files yet, and no streams, watching, downloads or uploads. There's a
+## Picking files
+
+The user picks files and folders in the dialogs of their system, which on Linux come from the
+desktop portal:
+
+```ts
+import {Directory, File} from '@thinpane/file-system';
+
+const {result, canceled} = await File.pickFileAsync({
+  multipleFiles: true,
+  mimeTypes: ['image/*', 'application/pdf'],
+});
+if (!canceled) {
+  console.log(result.map(file => file.name));
+}
+
+const folder = await Directory.pickDirectoryAsync();
+```
+
+- Without `multipleFiles`, `result` is a single `File`.
+- `initialUri` is the folder where the dialog starts.
+- `pickDirectoryAsync` fails if the user cancels it, like Expo's.
+
+## What's missing
+
+There are no streams, watching, downloads or uploads. There's a
 [full list](https://github.com/thinpane/thinpane/tree/main/packages/file-system#whats-different-from-expos).

@@ -87,19 +87,43 @@ async function useFiles() {
   await new File(Paths.cache, 'done').write('done');
 }
 
+// What a test's desktop answers, one after the other.
+async function pickFiles() {
+  const one = await File.pickFileAsync();
+  assertEqual([one.canceled, one.result instanceof File], [false, true]);
+  assertEqual(one.result.name, 'a b.png');
+  const several = await File.pickFileAsync({
+    multipleFiles: true,
+    mimeTypes: ['image/*', 'application/pdf'],
+    initialUri: Paths.document.uri,
+  });
+  assertEqual(
+    several.result.map(file => file.uri),
+    ['file:///a', 'file:///b'],
+  );
+  assertEqual(await File.pickFileAsync({mimeTypes: '*/*'}), {result: null, canceled: true});
+  const folder = await Directory.pickDirectoryAsync();
+  assertEqual([folder.uri, folder instanceof Directory], ['file:///c/', true]);
+  const canceled = await Directory.pickDirectoryAsync().catch(error => error.message);
+  assertEqual(canceled, 'The user canceled the dialog');
+  const reason = await File.pickFileAsync().catch(error => error.message);
+  assertEqual(reason.includes('no dialogs today'), true);
+}
+
 // Green once all works, and red if not.
-function Files() {
+function Check({run}) {
   const [backgroundColor, setColor] = useState('#0000ff');
   useEffect(() => {
-    useFiles().then(
+    run().then(
       () => setColor('#00ff00'),
       error => {
         console.warn(error.message);
         setColor('#ff0000');
       },
     );
-  }, []);
+  }, [run]);
   return <View style={{flex: 1, backgroundColor}} />;
 }
 
-AppRegistry.registerComponent('Files', () => Files);
+AppRegistry.registerComponent('Files', () => () => <Check run={useFiles} />);
+AppRegistry.registerComponent('PickedFiles', () => () => <Check run={pickFiles} />);

@@ -2,6 +2,7 @@
 //! addresses, and leaves all that has to do with paths to this.
 
 mod content;
+mod dialogs;
 mod entries;
 mod folders;
 mod handles;
@@ -57,6 +58,7 @@ fn add_entries(module: Module) -> Module {
         .function("moveSync", entries::move_to)
         .task("copy", entries::copy)
         .task("move", entries::move_to)
+        .task("pick", dialogs::pick)
 }
 
 fn add_content(module: Module) -> Module {

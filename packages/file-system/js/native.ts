@@ -12,6 +12,13 @@ export interface CreateOptions {
   idempotent?: boolean;
 }
 
+export interface PickOptions {
+  initialUri?: string;
+  mimeTypes: string[];
+  isMultiple: boolean;
+  isDirectory: boolean;
+}
+
 export interface EntryInfo {
   exists: boolean;
   /** Its address. */
@@ -56,6 +63,9 @@ interface Spec extends TurboModule {
   moveSync(entry: EntryName, to: EntryName, overwrite: boolean): string;
   copy(entry: EntryName, to: EntryName, overwrite: boolean): Promise<string>;
   move(entry: EntryName, to: EntryName, overwrite: boolean): Promise<string>;
+
+  /** `null` if the user cancels it. */
+  pick(options: PickOptions): Promise<string[] | null>;
 
   textSync(uri: string): string;
   base64Sync(uri: string): string;

@@ -13,9 +13,11 @@ pub fn is_uri(text: &str) -> bool {
 /// The path of a `file://` address, or of a path that starts at the root.
 pub fn to_path(text: &str) -> Result<PathBuf, Error> {
     if is_uri(text) {
-        return Url::parse(text)?
+        let path = Url::parse(text)?
             .to_file_path()
-            .map_err(|()| format!("{text} isn't the address of a file on this computer").into());
+            .map_err(|()| format!("{text} isn't the address of a file on this computer"))?;
+        // Without the slash that folders end with.
+        return Ok(normalize(&path));
     }
     let path = Path::new(text);
     if !path.is_absolute() {

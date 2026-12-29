@@ -35,11 +35,11 @@ console.log(await file.text());
 - `File` and `Directory` also take full paths, like `/home/me/note.txt`.
 - `Paths.document` is a folder of the app's own, not the one with the user's documents.
 - `Paths.bundle` is the folder with the program.
+- `File.pickFileAsync` fails if there's no dialog. Expo's says that the user canceled it.
 - `Paths.relative` and `Paths.normalize` give paths without a slash at the end.
 
 These are missing:
 
-- Dialogs that pick files: `File.pickFileAsync` and `Directory.pickDirectoryAsync`.
 - Streams, and what needs them: `readableStream`, `writableStream`, `stream`, `slice` and
   `formData`.
 - `watch`, `preview` and `canPreview`.

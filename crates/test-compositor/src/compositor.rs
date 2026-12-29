@@ -21,7 +21,7 @@ use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
     delegate_fractional_scale, delegate_output, delegate_primary_selection, delegate_seat,
     delegate_shm, delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration,
-    delegate_xdg_shell,
+    delegate_xdg_foreign, delegate_xdg_shell,
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
@@ -85,6 +85,7 @@ use smithay::{
         xdg_activation::{
             XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
         },
+        xdg_foreign::{XdgForeignHandler, XdgForeignState},
     },
 };
 
@@ -106,6 +107,7 @@ pub struct Compositor {
     compositor: CompositorState,
     xdg_shell: XdgShellState,
     activation: XdgActivationState,
+    foreign: XdgForeignState,
     shm: ShmState,
     dmabuf: DmabufState,
     seats: SeatState<Self>,
@@ -243,6 +245,7 @@ impl Compositor {
             compositor: CompositorState::new::<Self>(display),
             xdg_shell: XdgShellState::new::<Self>(display),
             activation: XdgActivationState::new::<Self>(display),
+            foreign: XdgForeignState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
             dmabuf,
             seats,
@@ -861,6 +864,12 @@ impl XdgDecorationHandler for Compositor {
     fn unset_mode(&mut self, _: ToplevelSurface) {}
 }
 
+impl XdgForeignHandler for Compositor {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.foreign
+    }
+}
+
 impl XdgActivationHandler for Compositor {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.activation
@@ -1005,4 +1014,5 @@ delegate_shm!(Compositor);
 delegate_viewporter!(Compositor);
 delegate_xdg_activation!(Compositor);
 delegate_xdg_decoration!(Compositor);
+delegate_xdg_foreign!(Compositor);
 delegate_xdg_shell!(Compositor);

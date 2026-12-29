@@ -231,7 +231,9 @@ pub fn create(
     surroundings.apply(&window);
     let accessibility = Accessibility::new(event_loop, &window, opening.root, proxy);
     window.set_visible(true);
-    (Arc::new(window), accessibility)
+    let window = Arc::new(window);
+    native::set_window(&window);
+    (window, accessibility)
 }
 
 impl OpenWindow {
@@ -556,6 +558,9 @@ impl OpenWindow {
                     self.let_go_of_all();
                 }
                 self.is_focused = is_focused;
+                if is_focused {
+                    native::set_window(&self.window);
+                }
                 self.update_surroundings();
                 self.report_metrics(font_scale);
                 if self.tree.cursor().is_some() {

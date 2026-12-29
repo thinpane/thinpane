@@ -15,8 +15,10 @@ mod value;
 pub use anyrender;
 pub use kurbo;
 pub use peniko;
+// What the handles of a window are made of too.
+pub use raw_window_handle;
 
-pub use app::{app_id, set_app_id};
+pub use app::{Window, app_id, set_app_id, set_window, window};
 pub use bytes::Bytes;
 pub use component::{Component, Element, Nested, View};
 pub use context::{Context, Host, Image, ImageSource};

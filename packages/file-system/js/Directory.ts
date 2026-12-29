@@ -30,6 +30,23 @@ export class Directory extends Entry {
     super(uris, true);
   }
 
+  /**
+   * Has the user pick a folder in the system's dialog, which starts in `initialUri`. Fails if
+   * they cancel it.
+   */
+  static async pickDirectoryAsync(initialUri?: string): Promise<Directory> {
+    const uris = await FileSystem.pick({
+      initialUri,
+      mimeTypes: [],
+      isMultiple: false,
+      isDirectory: true,
+    });
+    if (!uris) {
+      throw new Error('The user canceled the dialog');
+    }
+    return new Directory(uris[0]!);
+  }
+
   get parentDirectory(): Directory {
     return new Directory(FileSystem.dirname(this.uri));
   }
