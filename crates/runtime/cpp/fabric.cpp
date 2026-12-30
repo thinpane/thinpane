@@ -181,6 +181,8 @@ react::ScrollEvent toScrollEvent(const react::ShadowView& view, const Offset& of
   event.contentOffset = {.x = offset.x, .y = offset.y};
   event.containerSize = view.layoutMetrics.frame.size;
   event.zoomScale = 1;
+  // What takes over a press cancels it by itself, as on Android.
+  event.responderIgnoreScroll = true;
   return event;
 }
 

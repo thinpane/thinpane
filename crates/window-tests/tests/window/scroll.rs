@@ -72,6 +72,20 @@ fn stays_in_place_and_scrolls_when_told() {
 }
 
 #[test]
+fn stays_pressed_when_the_app_scrolls() {
+    let mut app = open("ScrolledByPress", 300, 240);
+    app.wait_for(|picture| picture.pixel(100, 100) == RED);
+    app.move_mouse(100, 100);
+    // At once, and then over a few frames.
+    for _ in 0..2 {
+        app.press();
+        app.wait_for(|picture| picture.pixel(100, 100) == BLUE);
+        app.release();
+        app.wait_for(|picture| picture.pixel(100, 100) == GREEN);
+    }
+}
+
+#[test]
 fn scrolls_with_keys() {
     const YELLOW: [u8; 3] = [255, 255, 0];
     let mut app = open("Scrolling", 460, 240);

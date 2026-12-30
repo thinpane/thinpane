@@ -232,6 +232,34 @@ function Refreshing() {
   );
 }
 
+// Pressing the button scrolls by 20, the first time at once and then over a few frames. It's
+// blue once that's done, and green after the press.
+function ScrolledByPress() {
+  const scrollView = useRef(null);
+  const target = useRef(0);
+  const [color, setColor] = useState('#ff0000');
+  const scroll = () => {
+    const animated = target.current > 0;
+    target.current += 20;
+    scrollView.current.scrollTo({y: target.current, animated});
+  };
+  const onScroll = event => {
+    if (event.nativeEvent.contentOffset.y === target.current) {
+      setColor('#0000ff');
+    }
+  };
+  return (
+    <ScrollView ref={scrollView} onScroll={onScroll} style={styles.scrollView}>
+      <Pressable
+        onPressIn={scroll}
+        onPress={() => setColor('#00ff00')}
+        style={{height: 400, backgroundColor: color}}
+      />
+    </ScrollView>
+  );
+}
+
+AppRegistry.registerComponent('ScrolledByPress', () => ScrolledByPress);
 AppRegistry.registerComponent('Pages', () => Pages);
 AppRegistry.registerComponent('Glides', () => Glides);
 AppRegistry.registerComponent('Scrollbars', () => Scrollbars);
