@@ -69,8 +69,12 @@ impl Address {
         if !is_own(&stream) {
             return Err(io::Error::other("another user has it"));
         }
-        request.write(&mut stream)?;
-        stream.shutdown(Shutdown::Write)?;
+        let sent = request.write(&mut stream);
+        match sent.and_then(|()| stream.shutdown(Shutdown::Write)) {
+            // It ended before it took the request.
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => return Ok(None),
+            sent => sent?,
+        }
         loop {
             let (kind, data) = match read_message(&mut stream) {
                 Ok(message) => message,
@@ -78,6 +82,8 @@ impl Address {
                     let problem = "what kept the app open has ended".to_owned();
                     return Ok(Some(Err(problem)));
                 }
+                // It ended before it took the request.
+                Err(error) if error.kind() == ErrorKind::ConnectionReset => return Ok(None),
                 Err(error) => return Err(error),
             };
             match kind {
@@ -282,6 +288,8 @@ pub fn keep_open(
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -299,5 +307,18 @@ mod tests {
             assert_eq!(Request::read(&sent[..]), Some(request));
         }
         assert_eq!(Request::read(&b"jump\n"[..]), None);
+    }
+
+    #[test]
+    fn nothing_is_open_if_it_ends_when_asked() {
+        let address = Address::new(Path::new("/nothing_is_open_if_it_ends_when_asked"));
+        let listener = address.listen().unwrap().unwrap();
+        let asking =
+            thread::spawn(move || address.ask(&Request::Stop, &mut io::sink(), &mut io::sink()));
+        poll(&mut [PollFd::new(&listener, PollFlags::IN)], None).unwrap();
+        // Usually it has asked by then, and waits for the answer.
+        thread::sleep(Duration::from_millis(100));
+        drop(listener);
+        assert_eq!(asking.join().unwrap().unwrap(), None);
     }
 }
