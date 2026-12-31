@@ -111,6 +111,9 @@ programs that need the user's accounts or tools, give it the real `HOME`:
 npx thinpane drive start --env HOME="$HOME" --env LANGUAGE=it
 ```
 
+The app has an [empty keyring](/docs/secrets/) of its own, never the user's. It's forgotten when the
+app closes, even with `--files`.
+
 `thinpane start` and Cargo still use the usual folders, as only the app gets the others, and
 the variables. That's why a `runner` for Cargo isn't used here. What's after `--` gets them itself, so
 it can't be something that builds the app.
@@ -142,6 +145,27 @@ fn sends_messages() {
 ```
 
 `hover_on`, `right_click_on`, `drag_by`, `drag_to` and `scroll_on` do the same as in scripts.
+
+Each app gets an empty keyring, never the user's. To start an app again with what it saved, or to
+lock the keyring, give it one:
+
+```rust
+use test_compositor::{Answer, App, Keyring};
+
+let keyring = Keyring::default();
+let mut app = App::launch_with_keyring(command(), 800, 600, 1.0, &keyring);
+app.click_on("Sign in");
+app.wait_for_element("Signed in");
+app.close();
+
+keyring.lock();
+let mut app = App::launch_with_keyring(command(), 800, 600, 1.0, &keyring);
+app.answer_keyring(Answer::Unlock);
+app.wait_for_element("Signed in");
+```
+
+`answer_keyring` waits until the app needs the locked keyring. `Answer::Cancel` is for a user who
+doesn't unlock it, and `Keyring::missing()` for a desktop without any.
 
 When something isn't there, tests print everything that is. They also fail when the app doesn't
 catch an error, unless they call `app.allow_errors()`.

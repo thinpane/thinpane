@@ -36,19 +36,26 @@ fn add_packages(app: &Path) {
         "[dependencies]",
         r#"[dependencies]
 file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
+secure_store = { package = "thinpane-secure-store", path = "node_modules/@thinpane/secure-store" }
 svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
     );
     replace(
         "src/main.rs",
         "native: &[]",
-        "native: &[file_system::native, svg::native]",
+        "native: &[file_system::native, secure_store::native, svg::native]",
     );
     replace(
         "App.tsx",
         "import",
-        "import {Paths} from '@thinpane/file-system';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
+        "import {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
+    replace(
+        "App.tsx",
+        "<Button",
+        r#"<Button title="Save" onPress={() => SecureStore.setItemAsync('a', 'b')} />
+      <Button"#,
+    );
     replace(
         "App.tsx",
         "<Svg",
@@ -69,7 +76,12 @@ fn opens() {
     }
     fs::create_dir(&folder).unwrap();
 
-    for package in [".", "./packages/file-system", "./packages/svg"] {
+    for package in [
+        ".",
+        "./packages/file-system",
+        "./packages/secure-store",
+        "./packages/svg",
+    ] {
         run(Command::new("npm")
             .current_dir(&repository)
             .args(["pack", package, "--pack-destination"])
@@ -87,6 +99,7 @@ fn opens() {
             [
                 "thinpane-0.0.0.tgz",
                 "thinpane-file-system-0.0.0.tgz",
+                "thinpane-secure-store-0.0.0.tgz",
                 "thinpane-svg-0.0.0.tgz",
             ]
             .map(|name| folder.join(name)),

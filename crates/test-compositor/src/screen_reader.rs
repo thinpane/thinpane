@@ -28,6 +28,7 @@ use crate::{
     App,
     bus::{self, Address},
     elements::{Area, Element, Elements, Query, Role, State},
+    keyring::{self, Answer, Keyring},
 };
 
 /// The programs that say where screen readers are and that apps introduce themselves to, and
@@ -121,17 +122,18 @@ async fn wait_for_answers(app: &Connection) {
     while timeout(Duration::from_millis(100), ask()).await.is_err() {}
 }
 
-/// A desktop where a screen reader can run.
+/// A desktop where a screen reader can run, and with a keyring.
 pub(crate) struct Desktop {
     runtime: Runtime,
     status: Status,
+    keyring: Keyring,
     /// Where the app talks to screen readers.
     readers: UnboundedReceiver<ScreenReader>,
 }
 
 impl Desktop {
     /// Prepares a command to open its app there.
-    pub fn new(command: &mut Command) -> Self {
+    pub fn new(command: &mut Command, keyring: Keyring) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -144,12 +146,14 @@ impl Desktop {
         let reader_listener = accessibility.listen(&runtime);
         let status = Status::default();
         let served = status.clone();
+        let served_keyring = keyring.clone();
         runtime.spawn(async move {
             // Different parts of the app connect.
             let mut connections = Vec::new();
             loop {
-                let connection = bus::accept(&listener, LAUNCHER, |builder| {
-                    builder
+                let connection = bus::accept(&listener, &[LAUNCHER, keyring::SERVICE], |builder| {
+                    served_keyring
+                        .serve(builder)?
                         .serve_at(LAUNCHER_PATH, Launcher(accessibility.to_string()))?
                         .serve_at(LAUNCHER_PATH, served.clone())
                 })
@@ -162,7 +166,7 @@ impl Desktop {
         runtime.spawn(async move {
             loop {
                 let is_ready = Arc::new(Notify::new());
-                let connection = bus::accept(&reader_listener, REGISTRY, |builder| {
+                let connection = bus::accept(&reader_listener, &[REGISTRY], |builder| {
                     builder.serve_at(ROOT, Registry(Arc::clone(&is_ready)))
                 })
                 .await;
@@ -180,6 +184,7 @@ impl Desktop {
         Self {
             runtime,
             status,
+            keyring,
             readers,
         }
     }
@@ -198,6 +203,16 @@ impl Desktop {
             // It may have ended.
             let _ = self.runtime.block_on(app.send(&message));
         }
+    }
+
+    pub fn keyring(&self) -> &Keyring {
+        &self.keyring
+    }
+
+    /// Does what the user does when this app asks to unlock the keyring.
+    pub fn answer_keyring(&self, app: &Connection, answer: Answer) {
+        let sent = self.runtime.block_on(self.keyring.answer(app, answer));
+        sent.expect("the app no longer waits for the keyring");
     }
 
     /// The one that was started, once the app has introduced itself.

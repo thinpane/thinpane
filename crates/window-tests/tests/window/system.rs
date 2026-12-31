@@ -98,7 +98,7 @@ impl Desktop {
         let connections = Arc::clone(&desktop.connections);
         desktop.runtime.spawn(async move {
             loop {
-                let connection = bus::accept(&listener, SETTINGS, |builder| {
+                let connection = bus::accept(&listener, &[SETTINGS], |builder| {
                     builder.serve_at(SETTINGS_PATH, settings.clone())
                 })
                 .await;

@@ -20,6 +20,7 @@ mod list;
 mod modal;
 mod network;
 mod scroll;
+mod secure_store;
 mod selection;
 mod svg;
 mod system;

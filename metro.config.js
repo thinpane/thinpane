@@ -4,6 +4,7 @@ module.exports = {
     extraNodeModules: {
       thinpane: __dirname,
       '@thinpane/file-system': `${__dirname}/packages/file-system`,
+      '@thinpane/secure-store': `${__dirname}/packages/secure-store`,
     },
   },
 };

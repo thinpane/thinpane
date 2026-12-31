@@ -15,6 +15,7 @@ use std::{
 use crate::{
     App, Key,
     elements::{Query, Role, State},
+    keyring::Keyring,
     log::{Log, Shown},
 };
 
@@ -113,7 +114,9 @@ impl OpenApp {
             .stdout(log.writer().map_err(to_text)?)
             .stderr(log.writer().map_err(to_text)?);
         let size = options.size.map(Into::into);
-        let app = attempt(PROBLEM, || App::launch_with(command, size, 1.0, true))?;
+        let app = attempt(PROBLEM, || {
+            App::launch_with(command, size, 1.0, true, Keyring::default())
+        })?;
         let mut open = Self { app, log };
         let app = &mut open.app;
         let shown = attempt(PROBLEM, || {

@@ -60,8 +60,8 @@ Most of React Native works. What's missing so far:
 
 - There's nothing to package apps with.
 - Most libraries with native code of their own don't work. `react-native-svg` does, with
-  [`@thinpane/svg`](packages/svg), and [`@thinpane/file-system`](packages/file-system) is like
-  `expo-file-system`.
+  [`@thinpane/svg`](packages/svg), and [`@thinpane/file-system`](packages/file-system) and
+  [`@thinpane/secure-store`](packages/secure-store) are like Expo's.
 
 ## Try it
 

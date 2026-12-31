@@ -13,6 +13,7 @@ import './libraries';
 import './modal';
 import './network';
 import './scroll';
+import './secure_store';
 import './selection';
 import './svg';
 import './system';

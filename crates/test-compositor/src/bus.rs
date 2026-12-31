@@ -42,9 +42,12 @@ impl Display for Address {
     }
 }
 
+/// A program, and the name its messages come from.
+pub type Service = (&'static str, &'static str);
+
 struct Bus {
-    /// Another program on it, and the name its messages come from.
-    service: (&'static str, &'static str),
+    /// Other programs on it, and the names their messages come from.
+    services: &'static [Service],
 }
 
 #[interface(name = "org.freedesktop.DBus")]
@@ -58,19 +61,17 @@ impl Bus {
     fn remove_match(&self, _rule: &str) {}
 
     fn get_name_owner(&self, name: &str) -> fdo::Result<&str> {
-        let (service, owner) = self.service;
-        if name == service {
-            Ok(owner)
-        } else {
-            Err(fdo::Error::NameHasNoOwner(name.to_owned()))
-        }
+        let service = self.services.iter().find(|(service, _)| *service == name);
+        service
+            .map(|(_, owner)| *owner)
+            .ok_or_else(|| fdo::Error::NameHasNoOwner(name.to_owned()))
     }
 }
 
-/// Waits for the app to connect. `add` is for the interfaces of the service.
+/// Waits for the app to connect. `add` is for the interfaces of the services.
 pub async fn accept(
     listener: &UnixListener,
-    service: (&'static str, &'static str),
+    services: &'static [Service],
     add: impl FnOnce(Builder<'static>) -> zbus::Result<Builder<'static>>,
 ) -> Connection {
     let (stream, _) = listener.accept().await.unwrap();
@@ -78,7 +79,7 @@ pub async fn accept(
         .server(Guid::generate())
         .unwrap()
         .p2p()
-        .serve_at("/org/freedesktop/DBus", Bus { service })
+        .serve_at("/org/freedesktop/DBus", Bus { services })
         .unwrap();
     add(builder).unwrap().build().await.unwrap()
 }

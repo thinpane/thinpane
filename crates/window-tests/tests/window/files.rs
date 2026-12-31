@@ -127,7 +127,7 @@ fn picks_in_dialogs() {
     runtime.spawn(async move {
         let mut connections = Vec::new();
         loop {
-            let connection = bus::accept(&listener, PORTAL, |builder| {
+            let connection = bus::accept(&listener, &[PORTAL], |builder| {
                 builder.serve_at(PORTAL_PATH, served.clone())
             });
             connections.push(connection.await);

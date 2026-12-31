@@ -18,8 +18,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (Some(bundle), Some(app)) = (args.next(), args.next()) else {
         return Err("pass the path of the bundle and the name of the app".into());
     };
+    // For tests of what apps don't share.
+    let id = env::var("APP_ID").unwrap_or_else(|_| "org.thinpane.window-tests".to_owned());
     host::run(&App {
-        id: "org.thinpane.window-tests",
+        id: &id,
         title: &app,
         width: 800,
         height: 600,
@@ -47,7 +49,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
         ))],
-        native: &[native, file_system::native, svg::native],
+        native: &[
+            native,
+            file_system::native,
+            secure_store::native,
+            svg::native,
+        ],
     })
 }
 

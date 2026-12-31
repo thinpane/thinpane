@@ -27,6 +27,7 @@ mod files;
 mod find;
 mod input_method;
 mod key;
+mod keyring;
 mod log;
 mod measure;
 mod picture;
@@ -67,6 +68,7 @@ pub use elements::{Area, Element, Elements, Query, Role, State};
 use errors::Errors;
 pub use input_method::Typing;
 pub use key::Key;
+pub use keyring::{Answer, Keyring};
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
@@ -126,12 +128,30 @@ impl App {
     ///
     /// The app only makes progress on screen while the test waits for it.
     pub fn launch(command: Command, width: i32, height: i32, scale: f64) -> Self {
-        Self::launch_with(command, Some((width, height).into()), scale, true)
+        Self::launch_with(
+            command,
+            Some((width, height).into()),
+            scale,
+            true,
+            Keyring::default(),
+        )
+    }
+
+    /// Starts an app on a desktop with this keyring. Others get an empty one each.
+    pub fn launch_with_keyring(
+        command: Command,
+        width: i32,
+        height: i32,
+        scale: f64,
+        keyring: &Keyring,
+    ) -> Self {
+        let size = Some((width, height).into());
+        Self::launch_with(command, size, scale, true, keyring.clone())
     }
 
     /// Starts an app that chooses the size of its window.
     pub fn launch_in_its_size(command: Command) -> Self {
-        Self::launch_with(command, None, 1.0, true)
+        Self::launch_with(command, None, 1.0, true, Keyring::default())
     }
 
     /// Starts an app on a desktop that draws no title bars, like GNOME. Without a size, it
@@ -141,7 +161,13 @@ impl App {
         size: Option<(i32, i32)>,
         scale: f64,
     ) -> Self {
-        Self::launch_with(command, size.map(Size::from), scale, false)
+        Self::launch_with(
+            command,
+            size.map(Size::from),
+            scale,
+            false,
+            Keyring::default(),
+        )
     }
 
     fn launch_with(
@@ -149,6 +175,7 @@ impl App {
         size: Option<Size<i32, Logical>>,
         scale: f64,
         draws_title_bars: bool,
+        keyring: Keyring,
     ) -> Self {
         let display = Display::new().expect("failed to create a Wayland display");
         let compositor = Compositor::new(&display.handle(), size, scale, draws_title_bars);
@@ -163,7 +190,7 @@ impl App {
             .expect("failed to add the app to the display");
         // Neither can it follow the real desktop's settings, as it gets another bus.
         let has_bus = command.get_envs().any(|(name, _)| name == bus::VARIABLE);
-        let desktop = (!has_bus).then(|| Desktop::new(&mut command));
+        let desktop = (!has_bus).then(|| Desktop::new(&mut command, keyring));
         // The user's language doesn't matter either.
         const LANGUAGE: &str = "LANGUAGE";
         if !command.get_envs().any(|(name, _)| name == LANGUAGE) {
@@ -506,6 +533,27 @@ impl App {
             if let Progress::Exited = self.run(next) {
                 panic!("the app ended");
             }
+        }
+    }
+
+    /// Runs the app until it needs the locked keyring, and does what the user does then.
+    #[track_caller]
+    pub fn answer_keyring(&mut self, answer: Answer) {
+        let desktop = self.desktop.as_ref();
+        let keyring = desktop
+            .expect("the test's own bus has no keyring")
+            .keyring()
+            .clone();
+        let mut asking = None;
+        self.run_until(
+            || {
+                asking = keyring.take_question();
+                asking.is_some()
+            },
+            || "the app never asked to unlock the keyring".to_owned(),
+        );
+        if let (Some(desktop), Some(app)) = (&self.desktop, asking) {
+            desktop.answer_keyring(&app, answer);
         }
     }
 

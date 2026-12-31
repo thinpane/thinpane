@@ -24,6 +24,7 @@ export default defineConfig({
         'docs/keyboard-and-mouse',
         'docs/native-code',
         'docs/files',
+        'docs/secrets',
         'docs/svg',
         'docs/testing',
         'docs/api',
