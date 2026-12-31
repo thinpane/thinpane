@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Receiver, RecvTimeoutError, channel},
     },
     thread,
@@ -134,6 +135,57 @@ fn sends_requests() {
         .filter(|(name, _)| name == "x-twice")
         .collect();
     assert_eq!(twice.len(), 2);
+}
+
+/// Servers close connections that aren't used for some time, maybe just as the next request comes.
+#[test]
+fn asks_again_if_the_connection_closes() {
+    for (method, body, is_reset, is_repeated) in [
+        ("GET", "", false, true),
+        ("GET", "", true, true),
+        ("PUT", "a body", false, true),
+        // The server may already have done it.
+        ("POST", "a body", false, false),
+    ] {
+        let count = AtomicUsize::new(0);
+        let server = serve(move |_, mut connection| {
+            connection
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n")
+                .unwrap();
+            let index = count.fetch_add(1, Ordering::Relaxed);
+            connection.write_all(&[b'0' + index as u8]).unwrap();
+            if is_reset {
+                // Closing it with something unread resets it.
+                connection.peek(&mut [0]).unwrap();
+            } else {
+                read_request(&connection);
+            }
+        });
+        let client = Client::default();
+        assert_eq!(text(&client, Request::get(&server)), "0");
+        let request = Request {
+            method: method.to_owned(),
+            body: body.into(),
+            ..Request::get(&server)
+        };
+        let result = fetch(&client, request).map(|(_, body)| body);
+        if is_repeated {
+            assert_eq!(result, Ok(b"1".to_vec()), "{method}");
+        } else {
+            assert!(result.is_err(), "{method}");
+        }
+    }
+
+    // It isn't asked forever.
+    let count = Arc::new(AtomicUsize::new(0));
+    let server = serve({
+        let count = Arc::clone(&count);
+        move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    assert!(fetch(&Client::default(), Request::get(server)).is_err());
+    assert_eq!(count.load(Ordering::Relaxed), 2);
 }
 
 #[test]

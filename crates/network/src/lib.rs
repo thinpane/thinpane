@@ -6,7 +6,7 @@ mod socket;
 
 use std::{
     error::Error as _,
-    fmt,
+    fmt, io,
     pin::pin,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
@@ -260,13 +260,15 @@ async fn send(
     let start = Instant::now();
     let mut url = Url::parse(&request.url).map_err(|error| Error::Other(error.to_string()))?;
     let mut redirects = 0;
+    // Once, and only what does the same when it's sent twice: the server may have done it already.
+    let mut can_repeat = method.is_idempotent();
     let mut reported = 0;
     let mut response = loop {
         let body = request.body.open().await?;
         let has_body = !body.is_empty();
         let total = body.len();
         let mut progress = body.sent();
-        let mut builder = client.request(method.clone(), url);
+        let mut builder = client.request(method.clone(), url.clone());
         if has_body {
             builder = builder.body(reqwest::Body::wrap(body));
         } else if matches!(method, Method::POST | Method::PUT) {
@@ -288,8 +290,15 @@ async fn send(
                         on_event(Event::Sent { sent, total });
                     }
                 }
-                response = &mut response => break response?,
+                response = &mut response => break response,
             }
+        };
+        let response = match response {
+            Err(error) if can_repeat && is_disconnected(&error) => {
+                can_repeat = false;
+                continue;
+            }
+            response => response?,
         };
         // `reqwest` follows the others, such as those that turn `POST` into `GET`.
         let Some(next) = has_body.then(|| asks_for_body(&response)).flatten() else {
@@ -323,6 +332,31 @@ async fn send(
         on_event(Event::Data(data));
     }
     Ok(())
+}
+
+/// Whether the connection was there, but closed before a response. Servers close those that
+/// weren't used for some time, maybe just as the next request comes. `reqwest` doesn't say
+/// whether it was a new one, so that's asked again too.
+fn is_disconnected(error: &reqwest::Error) -> bool {
+    if error.is_connect() {
+        return false;
+    }
+    let mut source = error.source();
+    while let Some(error) = source {
+        if let Some(error) = error.downcast_ref::<hyper::Error>()
+            && error.is_incomplete_message()
+        {
+            return true;
+        }
+        if let Some(error) = error.downcast_ref::<io::Error>() {
+            return matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+            );
+        }
+        source = error.source();
+    }
+    false
 }
 
 /// Where a redirect wants the body sent again. `reqwest` can't do that, since it
