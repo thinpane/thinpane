@@ -91,21 +91,23 @@ impl Glide {
     fn step(&self, now: Instant, range: Vec2) -> (Vec2, bool) {
         let end = clamp(self.to, range);
         let passed = now.saturating_duration_since(self.start);
-        let at = match self.pace {
+        let (to, part_left) = match self.pace {
+            // It starts at once and slows down.
             Pace::Within(duration) => {
                 let progress = passed.div_duration_f64(duration).min(1.0);
-                // It starts at once and slows down.
-                end + (self.from - end) * (1.0 - progress).powi(3)
+                (end, (1.0 - progress).powi(3))
             }
+            // It hits the end of the content at full speed.
             Pace::Slowing(friction) | Pace::Snapping(friction) => {
-                let left = (self.from - self.to) * (-friction * passed.as_secs_f64()).exp();
-                if left.hypot() < CLOSE {
-                    end
-                } else {
-                    // It hits the end of the content at full speed.
-                    clamp(self.to + left, range)
-                }
+                (self.to, (-friction * passed.as_secs_f64()).exp())
             }
+        };
+        let left = (self.from - to) * part_left;
+        // The rest can't be seen, but the app would be told of each step.
+        let at = if left.hypot() < CLOSE {
+            end
+        } else {
+            clamp(to + left, range)
         };
         (at, at == end)
     }
@@ -395,6 +397,20 @@ mod tests {
         assert!(!tree.move_glides(start + QUICK));
         assert_eq!(scroll(&tree), halfway - 10.0);
         assert_eq!(tree.take_arrived(), [TAG]);
+    }
+
+    #[test]
+    fn arrives_once() {
+        let start = Instant::now();
+        let mut tree = scroll_view();
+        tree.scroll(POINT, Vec2::new(0.0, 20.0), Some(start));
+        let mut told = Vec::new();
+        for step in 1..=1000 {
+            tree.move_glides(start + QUICK * step / 1000);
+            told.extend(tree.take_scrolled().iter().map(|(_, to)| to.y as f32));
+        }
+        let arrived = told.iter().filter(|&&y| y == 20.0).count();
+        assert_eq!(arrived, 1, "{told:?}");
     }
 
     #[test]
