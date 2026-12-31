@@ -4,6 +4,7 @@
 mod accessibility;
 mod animation;
 mod clipboard;
+mod clipboard_package;
 mod components;
 #[cfg(debug_assertions)]
 mod debugger;

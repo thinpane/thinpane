@@ -1,0 +1,27 @@
+{
+  "name": "@thinpane/clipboard",
+  "description": "Copies and pastes in Thinpane apps",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/clipboard"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "files": [
+    "Cargo.toml",
+    "js",
+    "!js/tsconfig.json",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "tsc -p js"
+  },
+  "peerDependencies": {
+    "react-native": "0.89.1",
+    "thinpane": "0.0.0"
+  }
+}

@@ -61,6 +61,10 @@ pub fn run(
     // when one was requested.
     let mut event_loop = EventLoop::new()?;
     let (proxy, wakes) = Proxy::new(event_loop.create_proxy());
+    let clipboard_proxy = proxy.clone();
+    native::clipboard::serve(move |request| {
+        clipboard_proxy.send(Wake::Clipboard(request.into()));
+    });
     // All are asked for at the same time.
     let font_scale = text_size::follow(proxy.clone());
     let buttons = window_buttons::follow(proxy.clone());

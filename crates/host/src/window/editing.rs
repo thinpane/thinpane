@@ -111,8 +111,7 @@ impl OpenWindow {
     }
 
     fn write(&self, board: Board, text: String) {
-        self.proxy
-            .send(Wake::Clipboard(Request::Write(board, text)));
+        self.proxy.send(Wake::Clipboard(Request::copy(board, text)));
     }
 
     pub(super) fn paste(&self, place: Place) {
@@ -134,12 +133,11 @@ impl OpenWindow {
     /// Asks for the text, which comes with [`Wake::Paste`].
     fn paste_from(&self, board: Board, place: Place) -> Wake {
         let (root, proxy) = (self.root(), self.proxy.clone());
-        let done = move |text: String| {
+        Wake::Clipboard(Request::paste(board, move |text| {
             if !text.is_empty() {
                 proxy.send(Wake::Paste(root, place, text));
             }
-        };
-        Wake::Clipboard(Request::Read(board, Box::new(done)))
+        }))
     }
 
     /// Lets the middle mouse button paste what's selected.

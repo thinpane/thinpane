@@ -24,9 +24,11 @@ for:
 - `react-native-safe-area-context`, with nothing to install besides it.
 - `react-native-svg`, with [`@thinpane/svg`](/docs/svg/).
 
-Instead of `expo-file-system` and `expo-secure-store`, there are
-[`@thinpane/file-system`](/docs/files/) and [`@thinpane/secure-store`](/docs/secrets/), with the same
-API.
+Some packages have the same API as Expo's:
+
+- [`@thinpane/clipboard`](/docs/clipboard/) instead of `expo-clipboard`.
+- [`@thinpane/file-system`](/docs/files/) instead of `expo-file-system`.
+- [`@thinpane/secure-store`](/docs/secrets/) instead of `expo-secure-store`.
 
 A native component that isn't there is shown as a plain view, and the terminal says so. A native
 module that isn't there makes `getEnforcing` throw, often when the library is imported.
@@ -92,7 +94,7 @@ module that isn't there makes `getEnforcing` throw, often when the library is im
 | `BackHandler` | `exitApp()` closes the app. There's no back button, so `hardwareBackPress` never comes. |
 | `Dimensions` | `window` is the main window. `useWindowDimensions` is the one that the component is in. |
 | `Linking` | Opens links, but never files. Links can't open your app yet. `canOpenURL` only knows web links on Windows and macOS. |
-| `Clipboard` | React Native deprecated it, but it works, for text. |
+| `Clipboard` | React Native deprecated it, but it works, for text. There's more in [`@thinpane/clipboard`](/docs/clipboard/). |
 | `fetch` | Cookies are forgotten when the app ends. |
 | `Keyboard` | Its events never come. |
 | `Share` | Fails with "Unsupported platform". |

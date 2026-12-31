@@ -51,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ))],
         native: &[
             native,
+            clipboard::native,
             file_system::native,
             secure_store::native,
             svg::native,

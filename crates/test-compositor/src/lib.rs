@@ -61,7 +61,7 @@ use smithay::{
     wayland::selection::SelectionTarget,
 };
 
-use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, Window};
+use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, TEXT, Window};
 pub use drive::Options as DriveOptions;
 pub use drive_command::drive_command;
 pub use elements::{Area, Element, Elements, Query, Role, State};
@@ -403,19 +403,39 @@ impl App {
 
     /// Copies or selects a text as another app.
     pub fn offer(&mut self, board: Board, text: &str) {
-        self.compositor.offer(board.into(), Some(text));
+        self.compositor
+            .offer(board.into(), TEXT, Some(text.as_bytes()));
+    }
+
+    /// Copies something else than plain text as another app, with its MIME type.
+    pub fn offer_data(&mut self, kind: &str, data: &[u8]) {
+        self.compositor
+            .offer(SelectionTarget::Clipboard, kind, Some(data));
     }
 
     /// Copies a text as another app that hangs when it's asked for it.
     pub fn offer_nothing(&mut self, board: Board) {
-        self.compositor.offer(board.into(), None);
+        self.compositor.offer(board.into(), TEXT, None);
     }
 
     /// Runs the app until it has copied or selected something since the last call, and
     /// returns that.
     #[track_caller]
     pub fn wait_for_offer(&mut self, board: Board) -> String {
-        let target = board.into();
+        self.wait_until_offered(board.into());
+        String::from_utf8(self.request(board.into(), TEXT)).expect("it isn't a text")
+    }
+
+    /// Runs the app until it has copied something since the last call, and returns it as each
+    /// of these MIME types.
+    #[track_caller]
+    pub fn wait_for_data<const N: usize>(&mut self, kinds: [&str; N]) -> [Vec<u8>; N] {
+        self.wait_until_offered(SelectionTarget::Clipboard);
+        kinds.map(|kind| self.request(SelectionTarget::Clipboard, kind))
+    }
+
+    #[track_caller]
+    fn wait_until_offered(&mut self, target: SelectionTarget) {
         let deadline = Instant::now() + self.timeout;
         while !self.compositor.offers.contains(&target) {
             match self.run(deadline) {
@@ -425,19 +445,22 @@ impl App {
             }
         }
         self.compositor.offers.retain(|offer| *offer != target);
+    }
 
-        let (mut text, to) = io::pipe().expect("failed to create a pipe");
-        self.compositor.request(target, to.into());
+    #[track_caller]
+    fn request(&mut self, target: SelectionTarget, kind: &str) -> Vec<u8> {
+        let (mut data, to) = io::pipe().expect("failed to create a pipe");
+        self.compositor.request(target, kind, to.into());
         self.display.flush_clients().expect("the app ended");
         let (sender, receiver) = channel();
         thread::spawn(move || {
-            let mut read = String::new();
-            let _ = sender.send(text.read_to_string(&mut read).map(|_| read));
+            let mut read = Vec::new();
+            let _ = sender.send(data.read_to_end(&mut read).map(|_| read));
         });
         receiver
             .recv_timeout(self.timeout)
             .expect("the app doesn't say what it offers")
-            .expect("it isn't a text")
+            .expect("failed to read what the app offers")
     }
 
     /// Moves the mouse out of the window.

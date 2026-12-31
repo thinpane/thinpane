@@ -2,6 +2,7 @@
 //! components that it can show.
 
 mod app;
+pub mod clipboard;
 mod component;
 mod context;
 mod deserialize;

@@ -101,7 +101,7 @@ const SCREEN: (i32, i32) = (400, 300);
 const OTHER_SCREEN: (i32, i32) = (500, 200);
 
 /// The kind of text that apps copy.
-const TEXT: &str = "text/plain;charset=utf-8";
+pub const TEXT: &str = "text/plain;charset=utf-8";
 
 pub struct Compositor {
     compositor: CompositorState,
@@ -343,32 +343,32 @@ impl Compositor {
         });
     }
 
-    /// Copies or selects a text as another app, which never says what it is if there's
-    /// none.
-    pub fn offer(&mut self, target: SelectionTarget, text: Option<&str>) {
-        let kinds = vec![TEXT.to_owned()];
-        let text = text.map(Arc::from);
+    /// Copies or selects something as another app, with its MIME type. It never says what it
+    /// is if there's no data.
+    pub fn offer(&mut self, target: SelectionTarget, kind: &str, data: Option<&[u8]>) {
+        let kinds = vec![kind.to_owned()];
+        let data = data.map(Arc::from);
         match target {
             SelectionTarget::Clipboard => {
-                set_data_device_selection::<Self>(&self.display, &self.seat, kinds, text);
+                set_data_device_selection::<Self>(&self.display, &self.seat, kinds, data);
             }
             SelectionTarget::Primary => {
-                set_primary_selection::<Self>(&self.display, &self.seat, kinds, text);
+                set_primary_selection::<Self>(&self.display, &self.seat, kinds, data);
             }
         }
     }
 
-    /// Asks the app to write what it copied or selected.
-    pub fn request(&mut self, target: SelectionTarget, to: OwnedFd) {
-        let kind = TEXT.to_owned();
+    /// Asks the app to write what it copied or selected, as this MIME type.
+    pub fn request(&mut self, target: SelectionTarget, kind: &str, to: OwnedFd) {
+        let kind = kind.to_owned();
         match target {
             SelectionTarget::Clipboard => {
                 request_data_device_client_selection::<Self>(&self.seat, kind, to)
-                    .expect("the app copied no text");
+                    .expect("the app copied nothing of this type");
             }
             SelectionTarget::Primary => {
                 request_primary_client_selection::<Self>(&self.seat, kind, to)
-                    .expect("the app selected no text");
+                    .expect("the app selected nothing of this type");
             }
         }
     }
@@ -999,7 +999,7 @@ impl SeatHandler for Compositor {
 }
 
 impl SelectionHandler for Compositor {
-    type SelectionUserData = Option<Arc<str>>;
+    type SelectionUserData = Option<Arc<[u8]>>;
 
     fn new_selection(
         &mut self,
@@ -1018,12 +1018,12 @@ impl SelectionHandler for Compositor {
         _: String,
         to: OwnedFd,
         _: Seat<Self>,
-        text: &Self::SelectionUserData,
+        data: &Self::SelectionUserData,
     ) {
-        match text.clone() {
+        match data.clone() {
             // It waits until the app has read it.
-            Some(text) => drop(thread::spawn(move || {
-                let _ = File::from(to).write_all(text.as_bytes());
+            Some(data) => drop(thread::spawn(move || {
+                let _ = File::from(to).write_all(&data);
             })),
             None => self.unanswered.push(to),
         }

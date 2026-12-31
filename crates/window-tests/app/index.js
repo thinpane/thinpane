@@ -3,6 +3,7 @@
 import './accessibility';
 import './animation';
 import './clipboard';
+import './clipboard_package';
 import './components';
 import './direction';
 import './driven';

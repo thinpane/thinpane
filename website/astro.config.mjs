@@ -23,6 +23,7 @@ export default defineConfig({
         'docs/windows',
         'docs/keyboard-and-mouse',
         'docs/native-code',
+        'docs/clipboard',
         'docs/files',
         'docs/secrets',
         'docs/svg',

@@ -3,6 +3,7 @@ module.exports = {
   resolver: {
     extraNodeModules: {
       thinpane: __dirname,
+      '@thinpane/clipboard': `${__dirname}/packages/clipboard`,
       '@thinpane/file-system': `${__dirname}/packages/file-system`,
       '@thinpane/secure-store': `${__dirname}/packages/secure-store`,
     },

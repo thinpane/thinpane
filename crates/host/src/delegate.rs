@@ -211,12 +211,11 @@ impl Delegate for HostDelegate {
 
     fn clipboard_requested(&self, request: ClipboardRequest) {
         self.proxy.send(Wake::Clipboard(match request {
-            ClipboardRequest::Write(text) => clipboard::Request::Write(Board::Clipboard, text),
-            ClipboardRequest::Share(text) => clipboard::Request::Write(Board::Selection, text),
-            ClipboardRequest::Read(promise) => clipboard::Request::Read(
-                Board::Clipboard,
-                Box::new(move |text| promise.resolve(&text)),
-            ),
+            ClipboardRequest::Write(text) => clipboard::Request::copy(Board::Clipboard, text),
+            ClipboardRequest::Share(text) => clipboard::Request::copy(Board::Selection, text),
+            ClipboardRequest::Read(promise) => {
+                clipboard::Request::paste(Board::Clipboard, move |text| promise.resolve(&text))
+            }
         }));
     }
 

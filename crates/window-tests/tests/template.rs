@@ -35,6 +35,7 @@ fn add_packages(app: &Path) {
         "Cargo.toml",
         "[dependencies]",
         r#"[dependencies]
+clipboard = { package = "thinpane-clipboard", path = "node_modules/@thinpane/clipboard" }
 file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
 secure_store = { package = "thinpane-secure-store", path = "node_modules/@thinpane/secure-store" }
 svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
@@ -42,18 +43,19 @@ svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
     replace(
         "src/main.rs",
         "native: &[]",
-        "native: &[file_system::native, secure_store::native, svg::native]",
+        "native: &[clipboard::native, file_system::native, secure_store::native, svg::native]",
     );
     replace(
         "App.tsx",
         "import",
-        "import {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
+        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
     replace(
         "App.tsx",
         "<Button",
-        r#"<Button title="Save" onPress={() => SecureStore.setItemAsync('a', 'b')} />
+        r#"<Button title="Copy" onPress={() => Clipboard.setStringAsync('a')} />
+      <Button title="Save" onPress={() => SecureStore.setItemAsync('a', 'b')} />
       <Button"#,
     );
     replace(
@@ -78,6 +80,7 @@ fn opens() {
 
     for package in [
         ".",
+        "./packages/clipboard",
         "./packages/file-system",
         "./packages/secure-store",
         "./packages/svg",
@@ -98,6 +101,7 @@ fn opens() {
         .args(
             [
                 "thinpane-0.0.0.tgz",
+                "thinpane-clipboard-0.0.0.tgz",
                 "thinpane-file-system-0.0.0.tgz",
                 "thinpane-secure-store-0.0.0.tgz",
                 "thinpane-svg-0.0.0.tgz",
