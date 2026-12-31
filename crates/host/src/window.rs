@@ -25,7 +25,7 @@ use anyrender::{
     AntiAliasing, CompositeAlphaMode, PaintScene, RendererConfig, WindowRenderer, recording::Scene,
 };
 use anyrender_skia::SkiaWindowRenderer;
-use kurbo::{Affine, Point, Size, Vec2};
+use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::{Color, Fill};
 use runtime::{
     ColorScheme, LayoutDirection, Modifiers, Preferences, ROOT_TAG, Runtime, WindowMetrics,
@@ -784,9 +784,12 @@ impl OpenWindow {
 
     pub fn update_accessibility(&mut self) {
         let scale = self.window.scale_factor();
+        // The app starts below our title bar.
         let size = self.size();
+        let title_bar = self.surroundings.title_bar();
+        let area = Rect::new(0.0, -title_bar, size.width, size.height);
         self.accessibility
-            .update(&self.tree, self.menu.as_ref(), &self.title, size, scale);
+            .update(&self.tree, self.menu.as_ref(), &self.title, area, scale);
     }
 
     fn report_image(&self, tag: i32, event: &ImageEvent) {

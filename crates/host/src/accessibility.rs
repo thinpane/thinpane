@@ -11,7 +11,7 @@ use accesskit::{
     TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_winit::Adapter;
-use kurbo::Size;
+use kurbo::Rect;
 use winit::{
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoopProxy},
@@ -98,20 +98,20 @@ impl Accessibility {
         is_used
     }
 
-    /// Has to be called when the views may have changed. `size` is the window's in logical
-    /// pixels.
+    /// Has to be called when the views may have changed. `area` is the window's, from
+    /// where the app starts in it and in logical pixels.
     pub fn update(
         &mut self,
         tree: &ViewTree,
         menu: Option<&Menu>,
         title: &str,
-        size: Size,
+        area: Rect,
         scale: f64,
     ) {
         self.adapter.update_if_active(|| {
             let mut told = self.told.lock().unwrap();
             let is_first = told.is_empty();
-            let mut nodes = tree.describe(title, size, scale);
+            let mut nodes = tree.describe(title, area, scale);
             if is_first {
                 self.announcement = None;
             }

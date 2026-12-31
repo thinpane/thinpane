@@ -171,7 +171,7 @@ mod tests {
     }
 
     fn describe(tree: &ViewTree) -> Vec<(NodeId, Node)> {
-        tree.describe("Test", Size::new(200.0, 100.0), 1.0)
+        tree.describe("Test", Size::new(200.0, 100.0).to_rect(), 1.0)
     }
 
     /// The runs with their texts.

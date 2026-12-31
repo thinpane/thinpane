@@ -34,13 +34,15 @@ pub(super) struct Description {
 }
 
 impl ViewTree {
-    /// Describes the window and all its views. `size` is the window's in logical pixels.
-    pub fn describe(&self, title: &str, size: Size, scale: f64) -> Vec<(NodeId, Node)> {
+    /// Describes the window and all its views. `area` is the window's, from where the app
+    /// starts in it and in logical pixels.
+    pub fn describe(&self, title: &str, area: kurbo::Rect, scale: f64) -> Vec<(NodeId, Node)> {
         let mut description = Description::default();
         let mut window = Node::new(Role::Window);
         window.set_label(title);
-        window.set_bounds(to_rect(size));
-        window.set_transform(accesskit::Affine::scale(scale));
+        window.set_bounds(Rect::new(area.x0, area.y0, area.x1, area.y1));
+        let to_window = Affine::scale(scale) * Affine::translate(-area.origin().to_vec2());
+        window.set_transform(accesskit::Affine::new(to_window.as_coeffs()));
         let children = match self.front_modal() {
             Some(modal) => self
                 .describe_with_children(modal, Vec2::ZERO, false, &mut description)
@@ -695,7 +697,7 @@ mod tests {
     }
 
     fn describe(tree: &ViewTree, tag: i32) -> Option<Node> {
-        let nodes = tree.describe("Test", Size::new(200.0, 100.0), 2.0);
+        let nodes = tree.describe("Test", Size::new(200.0, 100.0).to_rect(), 2.0);
         let node = nodes.into_iter().find(|(id, _)| *id == to_id(tag));
         node.map(|(_, node)| node)
     }
