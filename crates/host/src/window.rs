@@ -29,7 +29,7 @@ use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::{Color, Fill};
 use runtime::{
-    ColorScheme, LayoutDirection, Modifiers, Preferences, ROOT_TAG, Runtime, WindowMetrics,
+    ColorScheme, LayoutDirection, Modifiers, Paste, Preferences, ROOT_TAG, Runtime, WindowMetrics,
     WindowRequest, WindowShape, WindowState,
 };
 #[cfg(target_os = "linux")]
@@ -69,6 +69,7 @@ use crate::{
     swipe::Swipe,
     tree::{Request, ViewTree},
     window_buttons::Buttons,
+    workers::Workers,
 };
 
 /// A window of the app, and what's in it.
@@ -115,6 +116,8 @@ pub struct OpenWindow {
     /// When something in it changes by itself.
     next_change: Option<Instant>,
     input_method: InputMethod,
+    /// Reads what's pasted, one after the other.
+    pasting: Workers,
     /// While it's open, the mouse and the keyboard are only for it.
     menu: Option<Menu>,
     proxy: Proxy,
@@ -288,6 +291,7 @@ impl OpenWindow {
             frames: Frames::default(),
             next_change: None,
             input_method: parts.input_method,
+            pasting: Workers::new("paste", 1),
             menu: None,
             proxy,
             color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),
@@ -399,12 +403,24 @@ impl OpenWindow {
         }
     }
 
-    pub fn paste_text(&mut self, place: Place, text: &str) {
-        match place {
-            Place::Field(tag) => self.tree.paste_into_field(tag, text),
-            Place::Point(position) => self.tree.paste_at(position, text),
-        }
+    pub fn paste(&mut self, place: Place, paste: &Paste) {
+        let field = match place {
+            // It may have lost the focus since it was asked for.
+            Place::Field(tag) => self.tree.focused_field().filter(|focused| *focused == tag),
+            Place::Point(position) => self.tree.focus_field_at(position),
+        };
         self.report_text();
+        if let Some(tag) = field.filter(|tag| self.tree.paste_types(*tag).is_some()) {
+            self.runtime.pasted(tag, paste);
+        } else {
+            for file in &paste.files {
+                self.runtime.blobs().remove(&file.blob_id);
+            }
+        }
+        if let Some(tag) = field.filter(|_| !paste.text.is_empty()) {
+            self.tree.paste_into_field(tag, &paste.text);
+            self.report_text();
+        }
     }
 
     pub fn set_reduced_motion(&mut self, is_reduced: bool) {

@@ -333,6 +333,14 @@ impl TextField {
         Some(text)
     }
 
+    /// The MIME types of the files that the app takes when they're pasted, if it wants to know
+    /// about pastes at all.
+    pub fn paste_types(&self) -> Option<&[String]> {
+        self.input
+            .reports_pastes
+            .then_some(&*self.input.paste_types)
+    }
+
     pub fn paste(&mut self, text: &str) {
         self.interrupt();
         self.insert(text, true);

@@ -60,6 +60,12 @@ impl From<ImageError> for Error {
     }
 }
 
+/// The MIME type and the usual extension of a file, if it looks like an image.
+pub fn kind(file: &[u8]) -> Option<(&'static str, &'static str)> {
+    let format = image::guess_format(file).ok()?;
+    Some((format.to_mime_type(), format.extensions_str().first()?))
+}
+
 /// An image whose size is known, but whose pixels aren't decoded yet.
 pub struct Image<'a> {
     decoder: Box<dyn ImageDecoder + 'a>,

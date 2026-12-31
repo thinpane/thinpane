@@ -137,6 +137,12 @@ TextInput toTextInput(const react::ShadowView& view) {
   for (const auto& fragment : state.reactTreeAttributedString.getFragments()) {
     runs.push_back(toTextRun(fragment));
   }
+  rust::Vec<rust::String> pasteTypes;
+  if (props.acceptPasteTypes) {
+    for (const auto& type : *props.acceptPasteTypes) {
+      pasteTypes.push_back(rust::String::lossy(type));
+    }
+  }
   auto toColor = [](const react::SharedColor& color) {
     return color ? static_cast<uint32_t>(*color) : 0;
   };
@@ -159,6 +165,8 @@ TextInput toTextInput(const react::ShadowView& view) {
       .hides_menu = props.contextMenuHidden,
       .selects_on_focus = props.selectTextOnFocus,
       .submit_behavior = toSubmitBehavior(props.getNonDefaultSubmitBehavior()),
+      .reports_pastes = props.acceptPasteTypes.has_value(),
+      .paste_types = std::move(pasteTypes),
   };
 }
 
@@ -216,6 +224,28 @@ void reportTextInput(const react::ShadowView& view, const TextInputEvent& event)
       emitter.onEndEditing(metrics);
       break;
   }
+}
+
+void reportPaste(const react::ShadowView& view, const Paste& paste) {
+  // The types are the web's names.
+  react::TextInputEventEmitter::PasteMetrics metrics{.target = view.tag};
+  if (!paste.text.empty()) {
+    metrics.types.emplace_back("text/plain");
+    metrics.text = std::string(paste.text);
+  }
+  if (!paste.files.empty()) {
+    metrics.types.emplace_back("Files");
+  }
+  for (const auto& file : paste.files) {
+    metrics.files.push_back({
+        .blobId = std::string(file.blob_id),
+        .size = static_cast<int64_t>(file.size),
+        .type = std::string(file.kind),
+        .name = std::string(file.name),
+        .lastModified = file.last_modified,
+    });
+  }
+  static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter).onPaste(metrics);
 }
 
 } // namespace host

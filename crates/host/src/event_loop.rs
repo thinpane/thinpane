@@ -558,9 +558,9 @@ impl Host<'_> {
                     window.assist(&request);
                 }
             }
-            (Wake::Paste(root, place, text), Some(app)) => {
+            (Wake::Paste(root, place, paste), Some(app)) => {
                 if let Some(window) = app.window(root) {
-                    window.paste_text(place, &text);
+                    window.paste(place, &paste);
                 }
             }
             (Wake::Preferences(preferences), Some(app)) => {

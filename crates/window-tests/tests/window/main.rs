@@ -20,6 +20,7 @@ mod libraries;
 mod list;
 mod modal;
 mod network;
+mod paste;
 mod scroll;
 mod secure_store;
 mod selection;

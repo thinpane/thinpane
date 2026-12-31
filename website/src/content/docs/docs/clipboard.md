@@ -93,6 +93,38 @@ await Clipboard.setFilesAsync([file.uri]);
 They're known by their `file://` addresses, like in [`@thinpane/file-system`](/docs/files/). Folders
 are among them too. `hasFilesAsync` tells whether there are any.
 
+## Pasting in a text field
+
+A `TextInput` can take pasted images and files too, like the message box of a chat. That doesn't
+need the package:
+
+```tsx
+import 'thinpane'; // for the types
+import {TextInput} from 'react-native';
+
+<TextInput
+  acceptPasteTypes={['image/*', 'application/pdf']}
+  onPaste={({nativeEvent: {clipboardData}}) => {
+    for (const file of clipboardData.files) {
+      console.log(file.name, file.type, file.size);
+      // <Image source={{uri: URL.createObjectURL(file)}} />
+    }
+  }}
+/>
+```
+
+- `acceptPasteTypes` has the MIME types that `files` can have. Without it, there's only text, which
+  `clipboardData.getData('text/plain')` returns.
+- Text is still pasted in the field, after `onPaste`. `preventDefault` can't stop that. Files are
+  never pasted: it's up to the app what it does with them.
+- If there are files that the field takes, their paths aren't pasted as text. If an app copied both
+  a text and an image of it, like spreadsheets do, only the text is pasted.
+- Each file is a `File`, which `fetch` can send and `FileReader` can read. One from a file manager
+  stays on the disk until then, so reading fails if it's gone. A folder can't be read.
+
+React Native doesn't have these yet. They're from
+[a proposal](https://github.com/react/react-native/pull/60764), so they may still change.
+
 ## When it fails
 
 | Code | Why |

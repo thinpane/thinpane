@@ -42,6 +42,7 @@ struct Offset;
 struct SelectedRows;
 struct TextContext;
 struct Touch;
+struct Paste;
 struct TextInputEvent;
 struct Transaction;
 struct WindowMetrics;
@@ -90,6 +91,7 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // For events that aren't for a view: what's around the whole app, if it's there.
   facebook::react::SharedEventTarget rootTarget() const;
   void textInput(facebook::react::Tag tag, const TextInputEvent& event);
+  void pasted(facebook::react::Tag tag, const Paste& paste);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);

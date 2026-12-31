@@ -9,6 +9,7 @@
 namespace host {
 
 struct TextInput;
+struct Paste;
 struct TextInputEvent;
 
 // React Native has a version of these for each platform, on top of what's shared. The
@@ -69,5 +70,6 @@ TextInput toTextInput(const facebook::react::ShadowView& view);
 
 // Tells React Native what the user did.
 void reportTextInput(const facebook::react::ShadowView& view, const TextInputEvent& event);
+void reportPaste(const facebook::react::ShadowView& view, const Paste& paste);
 
 } // namespace host

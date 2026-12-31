@@ -5,6 +5,7 @@ use std::thread;
 use std::time::Instant;
 
 use kurbo::Point;
+use runtime::Paste;
 use text::Unit;
 use winit::event::Ime;
 
@@ -15,6 +16,7 @@ use crate::{
     clipboard::{Board, Request},
     delegate::{Place, Wake},
     keys::Edit,
+    paste,
     tree::Target,
 };
 
@@ -91,7 +93,7 @@ impl OpenWindow {
             }
             Edit::Paste => {
                 if let Some(tag) = self.tree.focused_field() {
-                    self.paste(Place::Field(tag));
+                    self.paste_copied(tag);
                 }
                 None
             }
@@ -114,8 +116,18 @@ impl OpenWindow {
         self.proxy.send(Wake::Clipboard(Request::copy(board, text)));
     }
 
-    pub(super) fn paste(&self, place: Place) {
-        self.proxy.send(self.paste_from(Board::Clipboard, place));
+    fn paste_copied(&self, tag: i32) {
+        let place = Place::Field(tag);
+        let types = self.tree.paste_types(tag).unwrap_or_default();
+        if types.is_empty() {
+            self.proxy.send(self.paste_from(Board::Clipboard, place));
+            return;
+        }
+        let (root, types, blobs) = (self.root(), types.to_owned(), self.runtime.blobs().clone());
+        let proxy = self.proxy.clone();
+        self.pasting.run(move || {
+            proxy.send(Wake::Paste(root, place, paste::read(&types, &blobs)));
+        });
     }
 
     /// Pastes what's selected, in this app or another, if the desktop wants that.
@@ -134,8 +146,10 @@ impl OpenWindow {
     fn paste_from(&self, board: Board, place: Place) -> Wake {
         let (root, proxy) = (self.root(), self.proxy.clone());
         Wake::Clipboard(Request::paste(board, move |text| {
-            if !text.is_empty() {
-                proxy.send(Wake::Paste(root, place, text));
+            // Apps are told of a paste in a field even if there's no text.
+            if !text.is_empty() || matches!(place, Place::Field(_)) {
+                let files = Vec::new();
+                proxy.send(Wake::Paste(root, place, Paste { text, files }));
             }
         }))
     }

@@ -162,23 +162,27 @@ impl ViewTree {
     }
 
     /// Does nothing if the `TextInput` hasn't the focus any more.
+    /// The MIME types of the files that a `TextInput` takes, if its app wants to know what's
+    /// pasted.
+    pub fn paste_types(&self, tag: i32) -> Option<&[String]> {
+        self.views.get(&tag)?.input.as_ref()?.paste_types()
+    }
+
     pub fn paste_into_field(&mut self, tag: i32, text: &str) {
-        if self.focused_field() == Some(tag)
-            && let Some(field) = self.field_mut(tag)
-        {
+        if let Some(field) = self.field_mut(tag) {
             field.paste(text);
             self.show_field_cursor(tag);
         }
     }
 
-    /// Focuses the `TextInput` at a point in the window, if there's one, and pastes there.
-    pub fn paste_at(&mut self, position: Point, text: &str) {
+    /// Focuses the `TextInput` at a point in the window to paste there. Returns nothing if
+    /// there's none.
+    pub fn focus_field_at(&mut self, position: Point) -> Option<i32> {
         let target = self.hit_test(position);
-        if let Some(target) = target.filter(|target| self.fields.contains(&target.tag)) {
-            self.focus_pressed(Some(target.tag));
-            self.press_field(target, position, Unit::Character, false, true);
-            self.paste_into_field(target.tag, text);
-        }
+        let target = target.filter(|target| self.fields.contains(&target.tag))?;
+        self.focus_pressed(Some(target.tag));
+        self.press_field(target, position, Unit::Character, false, true);
+        self.focused_field().filter(|tag| *tag == target.tag)
     }
 
     /// Gets the text at a point in the window ready for its menu, if there's one that has

@@ -22,6 +22,7 @@ mod input_method;
 mod keys;
 mod links;
 mod menu;
+mod paste;
 mod paused;
 mod problem;
 mod scrollbars;

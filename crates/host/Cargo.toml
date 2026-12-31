@@ -22,6 +22,7 @@ dirs = "7.0.0"
 icu_locale = "2.4.1"
 images = { path = "../images" }
 kurbo = "0.13.1"
+mime_guess = { version = "2.0.5", default-features = false }
 mundy = { version = "0.2.3", default-features = false, features = [
     "accent-color",
     "callback",

@@ -12,7 +12,7 @@ use std::{
 use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
-    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel,
+    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Paste,
     Preferences, ShortcutOptions, StackFrame, WindowRequest,
 };
 use winit::event_loop::EventLoopProxy;
@@ -46,8 +46,8 @@ pub enum Wake {
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
     Clipboard(clipboard::Request),
-    /// The text that a window asked for to paste it.
-    Paste(i32, Place, String),
+    /// What a window asked for to paste it.
+    Paste(i32, Place, Paste),
     /// An assistive tool wants to know what's in a window, or doesn't any more.
     Accessibility(i32),
     /// It wants something done.

@@ -41,11 +41,44 @@ index a806d58ffb960f0143419576d132beabd78c2973..66524396280682dfc754d1e833be5454
          // Since the ScrollView is wrapped add the style props to the
          // AndroidSwipeRefreshLayout and use flex: 1 for the ScrollView.
          // Note: we should split props.style on the inner and outer props
+diff --git a/Libraries/Components/TextInput/AndroidTextInputNativeComponent.js b/Libraries/Components/TextInput/AndroidTextInputNativeComponent.js
+index fd8fd9919d6d2d66e31c22ca95e7b7c197763182..3c740e882b7e2a0e77f492d9cb94665f57acee96 100644
+--- a/Libraries/Components/TextInput/AndroidTextInputNativeComponent.js
++++ b/Libraries/Components/TextInput/AndroidTextInputNativeComponent.js
+@@ -653,9 +653,13 @@ export const __INTERNAL_VIEW_CONFIG: PartialViewConfig = {
+     topScroll: {
+       registrationName: 'onScroll',
+     },
++    topPaste: {
++      registrationName: 'onPaste',
++    },
+   },
+   validAttributes: {
+     acceptDragAndDropTypes: true,
++    acceptPasteTypes: true,
+     maxFontSizeMultiplier: true,
+     adjustsFontSizeToFit: true,
+     minimumFontScale: true,
 diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
-index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b69de7ce1b 100644
+index 8db8192da372b765210cc0218124f0dd58081a57..273b5090b98f6c8a4895fdddde9206bacea1f81f 100644
 --- a/Libraries/Components/TextInput/TextInput.js
 +++ b/Libraries/Components/TextInput/TextInput.js
-@@ -71,11 +71,7 @@ let RCTSinglelineTextInputNativeCommands;
+@@ -45,11 +45,14 @@ import type {
+   TextInputInstance,
+   TextInputIOSProps,
+   TextInputKeyPressEvent,
++  TextInputPasteEvent,
+   TextInputProps,
+   TextInputSelectionChangeEvent,
+   TextInputSubmitEditingEvent,
+   TextInputType,
+ } from './TextInput.flow';
++import type {BlobData} from '../../Blob/BlobTypes';
++import type File from '../../Blob/File';
+ 
+ import usePressability from '../../Pressability/usePressability';
+ import flattenStyle from '../../StyleSheet/flattenStyle';
+@@ -71,11 +74,7 @@ let RCTSinglelineTextInputNativeCommands;
  let RCTMultilineTextInputView;
  let RCTMultilineTextInputNativeCommands;
  
@@ -58,7 +91,7 @@ index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b6
    RCTSinglelineTextInputView =
      require('./RCTSingelineTextInputNativeComponent').default;
    RCTSinglelineTextInputNativeCommands =
-@@ -84,6 +80,11 @@ if (Platform.OS === 'android') {
+@@ -84,6 +83,11 @@ if (Platform.OS === 'android') {
      require('./RCTMultilineTextInputNativeComponent').default;
    RCTMultilineTextInputNativeCommands =
      require('./RCTMultilineTextInputNativeComponent').Commands;
@@ -70,7 +103,57 @@ index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b6
  }
  
  export type {
-@@ -606,7 +607,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+@@ -115,6 +119,7 @@ export type {
+   TextInputFocusEvent,
+   TextInputIOSProps,
+   TextInputKeyPressEvent,
++  TextInputPasteEvent,
+   TextInputProps,
+   TextInputSelectionChangeEvent,
+   TextInputInstance,
+@@ -442,6 +447,25 @@ function InternalTextInput(props: TextInputProps): React.Node {
+     props.onScroll && props.onScroll(event);
+   };
+ 
++  const onPaste = props.onPaste;
++  const _onPaste =
++    onPaste == null
++      ? undefined
++      : (event: TextInputPasteEvent) => {
++          const nativeClipboardData: NativeTextInputClipboardData = event
++            .nativeEvent.clipboardData as $FlowFixMe;
++          // $FlowFixMe[cannot-write] The event is created for this handler.
++          event.nativeEvent.clipboardData = new TextInputDataTransfer(
++            nativeClipboardData,
++          );
++          if (__DEV__) {
++            warnThatPreventDefaultCannotCancelPaste(event);
++          }
++          onPaste(event);
++        };
++  const acceptPasteTypes =
++    onPaste == null ? null : (props.acceptPasteTypes ?? EMPTY_PASTE_TYPES);
++
+   let textInput = null;
+ 
+   const multiline = props.multiline ?? false;
+@@ -579,6 +603,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+         {...otherProps}
+         {...eventHandlers}
+         acceptDragAndDropTypes={props.experimental_acceptDragAndDropTypes}
++        acceptPasteTypes={acceptPasteTypes}
+         accessibilityLabel={_accessibilityLabel}
+         accessibilityState={_accessibilityState}
+         accessibilityElementsHidden={_accessibilityElementsHidden}
+@@ -594,6 +619,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+         onChange={_onChange}
+         onContentSizeChange={props.onContentSizeChange}
+         onFocus={_onFocus}
++        onPaste={_onPaste}
+         onScroll={_onScroll}
+         onSelectionChange={_onSelectionChange}
+         onSelectionChangeShouldSetResponder={emptyFunctionThatReturnsTrue}
+@@ -606,7 +632,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
          text={text}
        />
      );
@@ -79,6 +162,92 @@ index 8db8192da372b765210cc0218124f0dd58081a57..8f5b01bdca22b4b6d334dd05258726b6
      const autoCapitalize = props.autoCapitalize || 'sentences';
      const _accessibilityLabelledBy =
        props?.['aria-labelledby'] ?? props?.accessibilityLabelledBy;
+@@ -654,6 +680,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+           accessibilityState={_accessibilityState}
+           accessible={accessible}
+           acceptDragAndDropTypes={props.experimental_acceptDragAndDropTypes}
++          acceptPasteTypes={acceptPasteTypes}
+           autoCapitalize={autoCapitalize}
+           submitBehavior={submitBehavior}
+           caretHidden={caretHidden}
+@@ -667,6 +694,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+           onBlur={_onBlur}
+           onChange={_onChange}
+           onFocus={_onFocus}
++          onPaste={_onPaste}
+           /* $FlowFixMe[prop-missing] the types for AndroidTextInput don't match
+            * up exactly with the props for TextInput. This will need to get fixed
+            */
+@@ -685,6 +713,69 @@ function InternalTextInput(props: TextInputProps): React.Node {
+   return <TextAncestorContext value={true}>{textInput}</TextAncestorContext>;
+ }
+ 
++const EMPTY_PASTE_TYPES: ReadonlyArray<string> = [];
++
++type NativeTextInputClipboardData = Readonly<{
++  types: ReadonlyArray<string>,
++  text?: ?string,
++  files: ReadonlyArray<BlobData>,
++  ...
++}>;
++
++class TextInputDataTransfer {
++  +types: ReadonlyArray<string>;
++
++  +files: ReadonlyArray<File>;
++
++  #text: ?string;
++
++  constructor(clipboardData: NativeTextInputClipboardData) {
++    this.types = Object.freeze([...clipboardData.types]);
++    this.#text = clipboardData.text;
++    this.files = Object.freeze(clipboardData.files.map(createFile));
++  }
++
++  getData(format: string): string {
++    const normalizedFormat = format.toLowerCase();
++    if (
++      (normalizedFormat === 'text/plain' || normalizedFormat === 'text') &&
++      this.#text != null
++    ) {
++      return this.#text;
++    }
++    return '';
++  }
++}
++
++function createFile(data: BlobData): File {
++  const BlobManager = require('../../Blob/BlobManager').default;
++  const FileClass = require('../../Blob/File').default;
++  const blob = BlobManager.createFromOptions(data);
++  const file: File = Object.create(FileClass.prototype);
++  file.data = blob.data;
++  return file;
++}
++
++let didWarnAboutPastePreventDefault = false;
++
++function warnThatPreventDefaultCannotCancelPaste(
++  event: TextInputPasteEvent,
++): void {
++  const preventDefault = event.preventDefault;
++  // $FlowFixMe[cannot-write] Wrap the method to add a warning.
++  event.preventDefault = () => {
++    if (!didWarnAboutPastePreventDefault) {
++      didWarnAboutPastePreventDefault = true;
++      console.warn(
++        'TextInput: calling preventDefault() in onPaste does not cancel the ' +
++          'paste, because the event is delivered asynchronously. The pasted ' +
++          'text is still inserted.',
++      );
++    }
++    preventDefault.call(event);
++  };
++}
++
+ const enterKeyHintToReturnTypeMap = {
+   done: 'done',
+   enter: 'default',
 diff --git a/Libraries/Components/TextInput/TextInputState.js b/Libraries/Components/TextInput/TextInputState.js
 index 7df793453ffe1b9281dca72e0ed290fbf1211780..c661e14af4a49b77d59255fa96865a16953d4839 100644
 --- a/Libraries/Components/TextInput/TextInputState.js
@@ -172,7 +341,7 @@ index e7b75d9b4f1e057f8424764712178a3d1836f943..b495e716d571161422664041e6bf3fe7
        macos: 'Menlo',
        windows: 'Consolas',
 diff --git a/Libraries/promiseRejectionTrackingOptions.js b/Libraries/promiseRejectionTrackingOptions.js
-index bfabef5..53d4cbc 100644
+index bfabef58c8fd9d1afd29d0e5a9e135e71dc9b90f..53d4cbccd3802011ab70122a07105ebb4f7f8227 100644
 --- a/Libraries/promiseRejectionTrackingOptions.js
 +++ b/Libraries/promiseRejectionTrackingOptions.js
 @@ -47,15 +47,17 @@ const rejectionTrackingOptions: NonNullable<Parameters<enable>[0]> = {
@@ -327,6 +496,144 @@ index 8bbc1e1efaadfc1a1a6efa123f4d06bc5df6cd9a..ec704594156101b28929d31cdb521cea
          attachmentFrame.size, layoutMetrics.pointScaleFactor);
      auto attachmentOrigin = roundToPixel<&round>(
          attachmentFrame.origin, layoutMetrics.pointScaleFactor);
+diff --git a/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.cpp b/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.cpp
+index c85f11971acc46522796611113e8a007ca2bb295..eae8d6ad19d5f6802134df22f938834403b821f5 100644
+--- a/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.cpp
++++ b/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.cpp
+@@ -134,6 +134,12 @@ BaseTextInputProps::BaseTextInputProps(
+           rawProps,
+           "acceptDragAndDropTypes",
+           sourceProps.acceptDragAndDropTypes,
++          {})),
++      acceptPasteTypes(convertRawProp(
++          context,
++          rawProps,
++          "acceptPasteTypes",
++          sourceProps.acceptPasteTypes,
+           {})) {}
+ 
+ void BaseTextInputProps::setProp(
+@@ -218,6 +224,7 @@ void BaseTextInputProps::setProp(
+     RAW_SET_PROP_SWITCH_CASE_BASIC(multiline);
+     RAW_SET_PROP_SWITCH_CASE_BASIC(disableKeyboardShortcuts);
+     RAW_SET_PROP_SWITCH_CASE_BASIC(acceptDragAndDropTypes);
++    RAW_SET_PROP_SWITCH_CASE_BASIC(acceptPasteTypes);
+   }
+ }
+ 
+diff --git a/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h b/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h
+index 0433d2b80b315f78c0f02a18fdc11eaccadb647f..579e9041504d87a30d4b49aec0ce7308dd78120d 100644
+--- a/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h
++++ b/ReactCommon/react/renderer/components/textinput/BaseTextInputProps.h
+@@ -82,6 +82,9 @@ class BaseTextInputProps : public ViewProps, public BaseTextProps {
+   bool disableKeyboardShortcuts{false};
+ 
+   std::optional<std::vector<std::string>> acceptDragAndDropTypes{};
++
++  // `std::nullopt` when `onPaste` is not set.
++  std::optional<std::vector<std::string>> acceptPasteTypes{};
+ };
+ 
+ } // namespace facebook::react
+diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
+index 7da2622926dcb85968d0d8f17a2ec57098117bdd..4e8ba8c11476514ceff36e4991b2f88e96edc54f 100644
+--- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
++++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
+@@ -175,6 +175,49 @@ void TextInputEventEmitter::onKeyPress(
+   });
+ }
+ 
++void TextInputEventEmitter::onPaste(const PasteMetrics& pasteMetrics) const {
++  dispatchEvent("paste", [pasteMetrics](jsi::Runtime& runtime) {
++    auto types = jsi::Array(runtime, pasteMetrics.types.size());
++    for (size_t i = 0; i < pasteMetrics.types.size(); i++) {
++      types.setValueAtIndex(
++          runtime,
++          i,
++          jsi::String::createFromUtf8(runtime, pasteMetrics.types[i]));
++    }
++
++    auto files = jsi::Array(runtime, pasteMetrics.files.size());
++    for (size_t i = 0; i < pasteMetrics.files.size(); i++) {
++      const auto& file = pasteMetrics.files[i];
++      auto fileObject = jsi::Object(runtime);
++      fileObject.setProperty(
++          runtime, "blobId", jsi::String::createFromUtf8(runtime, file.blobId));
++      fileObject.setProperty(runtime, "offset", 0);
++      fileObject.setProperty(runtime, "size", static_cast<double>(file.size));
++      fileObject.setProperty(
++          runtime, "type", jsi::String::createFromUtf8(runtime, file.type));
++      fileObject.setProperty(
++          runtime, "name", jsi::String::createFromUtf8(runtime, file.name));
++      fileObject.setProperty(runtime, "lastModified", file.lastModified);
++      files.setValueAtIndex(runtime, i, std::move(fileObject));
++    }
++
++    auto clipboardData = jsi::Object(runtime);
++    clipboardData.setProperty(runtime, "types", std::move(types));
++    if (pasteMetrics.text.has_value()) {
++      clipboardData.setProperty(
++          runtime,
++          "text",
++          jsi::String::createFromUtf8(runtime, pasteMetrics.text.value()));
++    }
++    clipboardData.setProperty(runtime, "files", std::move(files));
++
++    auto payload = jsi::Object(runtime);
++    payload.setProperty(runtime, "target", pasteMetrics.target);
++    payload.setProperty(runtime, "clipboardData", std::move(clipboardData));
++    return payload;
++  });
++}
++
+ void TextInputEventEmitter::onScroll(const Metrics& textInputMetrics) const {
+   dispatchEvent("scroll", [textInputMetrics](jsi::Runtime& runtime) {
+     return textInputMetricsScrollPayload(runtime, textInputMetrics);
+diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
+index 77e11f7934e6124418515c05305553497861b72d..5c902c907c50347de032462cec979452e1d5a232 100644
+--- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
++++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
+@@ -12,6 +12,10 @@
+ #include <React/View.h>
+ #include <react/renderer/attributedstring/AttributedString.h>
+ 
++#include <optional>
++#include <string>
++#include <vector>
++
+ namespace facebook::react {
+ 
+ class TextInputEventEmitter : public ViewEventEmitter {
+@@ -38,6 +42,21 @@ class TextInputEventEmitter : public ViewEventEmitter {
+     int eventCount;
+   };
+ 
++  struct PasteFile {
++    std::string blobId;
++    int64_t size{0};
++    std::string type;
++    std::string name;
++    double lastModified{0};
++  };
++
++  struct PasteMetrics {
++    Tag target{0};
++    std::vector<std::string> types;
++    std::optional<std::string> text;
++    std::vector<PasteFile> files;
++  };
++
+   void onFocus(const Metrics &textInputMetrics) const;
+   void onBlur(const Metrics &textInputMetrics) const;
+   void onChange(const Metrics &textInputMetrics) const;
+@@ -47,6 +66,7 @@ class TextInputEventEmitter : public ViewEventEmitter {
+   void onSubmitEditing(const Metrics &textInputMetrics) const;
+   void onKeyPress(const KeyPressMetrics &keyPressMetrics) const;
+   void onScroll(const Metrics &textInputMetrics) const;
++  void onPaste(const PasteMetrics& pasteMetrics) const;
+ 
+  private:
+   void dispatchTextInputEvent(
 diff --git a/ReactCommon/react/renderer/components/view/YogaLayoutableShadowNode.cpp b/ReactCommon/react/renderer/components/view/YogaLayoutableShadowNode.cpp
 index cca684c3382484271d16e4fb2c1c98b49ad8af59..1489a6f13688757728199d8d51c13cf794746812 100644
 --- a/ReactCommon/react/renderer/components/view/YogaLayoutableShadowNode.cpp
@@ -442,7 +749,7 @@ index 9cf9543b6282134a66432757bdd40f16dfc371d8..6fdd865ecafaac642ec32ab31dcdc279
    std::shared_ptr<const ContextContainer> contextContainer_;
    TextMeasureCache textMeasureCache_;
 diff --git a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
-index 1e0626f..c8ef0c2 100644
+index 1e0626f3080b4508c9b6ced0294c77e0aeab3761..c8ef0c2b189b3d9adb6c5ecebe559e63249e959b 100644
 --- a/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
 +++ b/ReactCommon/react/renderer/uimanager/PointerEventsProcessor.cpp
 @@ -257,7 +257,11 @@ void PointerEventsProcessor::interceptPointerEvent(

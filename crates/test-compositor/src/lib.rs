@@ -404,18 +404,23 @@ impl App {
     /// Copies or selects a text as another app.
     pub fn offer(&mut self, board: Board, text: &str) {
         self.compositor
-            .offer(board.into(), TEXT, Some(text.as_bytes()));
+            .offer(board.into(), Some(&[(TEXT, text.as_bytes())]));
     }
 
     /// Copies something else than plain text as another app, with its MIME type.
     pub fn offer_data(&mut self, kind: &str, data: &[u8]) {
+        self.offer_all(&[(kind, data)]);
+    }
+
+    /// Copies something as several MIME types, from which the app can choose.
+    pub fn offer_all(&mut self, data: &[(&str, &[u8])]) {
         self.compositor
-            .offer(SelectionTarget::Clipboard, kind, Some(data));
+            .offer(SelectionTarget::Clipboard, Some(data));
     }
 
     /// Copies a text as another app that hangs when it's asked for it.
     pub fn offer_nothing(&mut self, board: Board) {
-        self.compositor.offer(board.into(), TEXT, None);
+        self.compositor.offer(board.into(), None);
     }
 
     /// Runs the app until it has copied or selected something since the last call, and

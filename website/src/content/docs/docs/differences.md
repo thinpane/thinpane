@@ -49,6 +49,8 @@ module that isn't there makes `getEnforcing` throw, often when the library is im
   Shift+Enter makes the new line.
 - There's no spell checking or completion, and `autoCorrect`, `autoCapitalize`, `autoComplete`,
   `keyboardType`, `inputMode` and `returnKeyType` do nothing.
+- `onPaste` tells what the user pastes, also
+  [images and files](/docs/clipboard/#pasting-in-a-text-field).
 
 ### Image
 

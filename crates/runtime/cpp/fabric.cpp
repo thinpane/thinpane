@@ -992,6 +992,12 @@ void Fabric::textInput(react::Tag tag, const TextInputEvent& event) {
   }
 }
 
+void Fabric::pasted(react::Tag tag, const Paste& paste) {
+  if (auto view = views_.find(tag); view != views_.end() && isTextInput(view->second)) {
+    reportPaste(view->second, paste);
+  }
+}
+
 void Fabric::setContent(Transaction& transaction, const react::ShadowView& view) const {
   if (isText(view)) {
     setText(transaction, view);

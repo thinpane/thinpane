@@ -439,6 +439,10 @@ void Instance::text_input(int32_t tag, const TextInputEvent& event) const {
   state_->fabric->textInput(tag, event);
 }
 
+void Instance::pasted(int32_t tag, const Paste& paste) const {
+  state_->fabric->pasted(tag, paste);
+}
+
 void Instance::scrolled(int32_t tag, Offset offset) const {
   state_->fabric->scrolled(tag, offset);
 }

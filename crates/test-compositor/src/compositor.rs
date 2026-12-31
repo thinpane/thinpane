@@ -103,6 +103,9 @@ const OTHER_SCREEN: (i32, i32) = (500, 200);
 /// The kind of text that apps copy.
 pub const TEXT: &str = "text/plain;charset=utf-8";
 
+/// What another app copied, by its MIME types.
+type Offered = Arc<BTreeMap<String, Vec<u8>>>;
+
 pub struct Compositor {
     compositor: CompositorState,
     xdg_shell: XdgShellState,
@@ -343,11 +346,20 @@ impl Compositor {
         });
     }
 
-    /// Copies or selects something as another app, with its MIME type. It never says what it
-    /// is if there's no data.
-    pub fn offer(&mut self, target: SelectionTarget, kind: &str, data: Option<&[u8]>) {
-        let kinds = vec![kind.to_owned()];
-        let data = data.map(Arc::from);
+    /// Copies or selects something as another app, as each of these MIME types. Without any, it
+    /// says that it's a text, but never which.
+    pub fn offer(&mut self, target: SelectionTarget, data: Option<&[(&str, &[u8])]>) {
+        let data: Option<Offered> = data.map(|data| {
+            let data = data.iter();
+            Arc::new(
+                data.map(|(kind, data)| ((*kind).to_owned(), data.to_vec()))
+                    .collect(),
+            )
+        });
+        let kinds = match &data {
+            Some(data) => data.keys().cloned().collect(),
+            None => vec![TEXT.to_owned()],
+        };
         match target {
             SelectionTarget::Clipboard => {
                 set_data_device_selection::<Self>(&self.display, &self.seat, kinds, data);
@@ -999,7 +1011,7 @@ impl SeatHandler for Compositor {
 }
 
 impl SelectionHandler for Compositor {
-    type SelectionUserData = Option<Arc<[u8]>>;
+    type SelectionUserData = Option<Offered>;
 
     fn new_selection(
         &mut self,
@@ -1015,7 +1027,7 @@ impl SelectionHandler for Compositor {
     fn send_selection(
         &mut self,
         _: SelectionTarget,
-        _: String,
+        kind: String,
         to: OwnedFd,
         _: Seat<Self>,
         data: &Self::SelectionUserData,
@@ -1023,7 +1035,7 @@ impl SelectionHandler for Compositor {
         match data.clone() {
             // It waits until the app has read it.
             Some(data) => drop(thread::spawn(move || {
-                let _ = File::from(to).write_all(&data);
+                let _ = File::from(to).write_all(&data[&kind]);
             })),
             None => self.unanswered.push(to),
         }

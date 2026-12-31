@@ -472,6 +472,30 @@ pub mod ffi {
         hides_menu: bool,
         selects_on_focus: bool,
         submit_behavior: SubmitBehavior,
+        /// Whether the app wants to know what's pasted.
+        reports_pastes: bool,
+        /// The MIME types of the files that the app takes when they're pasted.
+        paste_types: Vec<String>,
+    }
+
+    /// What the user pasted in a `TextInput`.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    struct Paste {
+        /// Empty if there's none.
+        text: String,
+        files: Vec<PastedFile>,
+    }
+
+    /// Like JavaScript's `File`.
+    #[derive(Debug, Clone, PartialEq)]
+    struct PastedFile {
+        blob_id: String,
+        size: f64,
+        /// Its MIME type, or empty.
+        kind: String,
+        name: String,
+        /// In milliseconds since 1970.
+        last_modified: f64,
     }
 
     /// What Enter does.
@@ -1333,6 +1357,7 @@ pub mod ffi {
         fn window_focused(&self, window: i32);
         fn ask_to_close(&self, window: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
+        fn pasted(&self, tag: i32, paste: &Paste);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);
         fn scroll_let_go(&self, tag: i32, offset: Offset, velocity: Offset, target: Offset);
