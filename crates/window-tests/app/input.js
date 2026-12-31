@@ -92,6 +92,27 @@ function Cursors() {
   );
 }
 
+// A link that wraps, in text with and without `selectable`. Its last word has two parts: one
+// without a cursor, and one with another. A blue square is in it too. Pressing it changes its
+// cursor.
+function LinkCursors({selectable}) {
+  const [isPressed, setPressed] = useState(false);
+  return (
+    <View style={styles.window}>
+      <Text selectable={selectable} style={{width: 100, fontSize: 20, lineHeight: 30}}>
+        Go to{' '}
+        <Text
+          onPress={() => setPressed(true)}
+          style={{cursor: isPressed ? 'progress' : 'pointer'}}>
+          the <Text style={{color: '#ff0000'}}>web</Text>
+          <Text style={{cursor: 'help'}}>site</Text>
+          <View style={{width: 20, height: 20, backgroundColor: '#0000ff'}} />
+        </Text>
+      </Text>
+    </View>
+  );
+}
+
 // Buttons that are green while focused, and blue once pressed. The keyboard skips two
 // of them. The last is further down, and pressing it focuses the first.
 function FocusedButtons() {
@@ -217,7 +238,9 @@ function TurnedButton() {
 
 AppRegistry.registerComponent('ClippedButton', () => ClippedButton);
 AppRegistry.registerComponent('Cursors', () => Cursors);
+AppRegistry.registerComponent('LinkCursors', () => LinkCursors);
 AppRegistry.registerComponent('LinkInText', () => LinkInText);
+AppRegistry.registerComponent('SelectableLinkCursors', () => () => <LinkCursors selectable />);
 AppRegistry.registerComponent('FocusedButtons', () => FocusedButtons);
 AppRegistry.registerComponent('HoveredButtons', () => HoveredButtons);
 AppRegistry.registerComponent('StillMouse', () => StillMouse);

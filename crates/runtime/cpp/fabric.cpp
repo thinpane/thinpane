@@ -1017,7 +1017,8 @@ void Fabric::setText(Transaction& transaction, const react::ShadowView& view) co
       toFrame(view.layoutMetrics.getContentFrame()),
       **getTextLayout(view),
       static_cast<const react::ParagraphProps&>(*view.props).isSelectable,
-      color ? static_cast<uint32_t>(*color) : 0);
+      color ? static_cast<uint32_t>(*color) : 0,
+      toCursors(getParagraph(view).attributedString));
 }
 
 TextLayouts::Layout Fabric::getTextLayout(const react::ShadowView& view) const {

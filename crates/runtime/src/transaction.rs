@@ -7,7 +7,10 @@ use native::Element;
 
 use crate::{
     app_components::ElementHandle,
-    ffi::{Accessibility, Frame, Image, ModalAnimation, Offset, TextInput, TextLink, ViewData},
+    ffi::{
+        Accessibility, Frame, Image, ModalAnimation, Offset, TextCursor, TextInput, TextLink,
+        ViewData,
+    },
     text::{LayoutHandle, TextContext},
 };
 
@@ -76,6 +79,8 @@ pub enum MountOperation {
         selectable: bool,
         /// Behind what's selected. 0 if the app doesn't choose.
         selection_color: u32,
+        /// Of the parts that have one of their own.
+        cursors: Vec<TextCursor>,
     },
     /// Follows `SetText` if they may have changed. There are none after `Insert`.
     SetLinks {
@@ -219,6 +224,7 @@ impl Transaction {
         layout: &LayoutHandle,
         selectable: bool,
         selection_color: u32,
+        cursors: Vec<TextCursor>,
     ) {
         self.operations.push(MountOperation::SetText {
             tag,
@@ -226,6 +232,7 @@ impl Transaction {
             layout: layout.0.clone(),
             selectable,
             selection_color,
+            cursors,
         });
     }
 

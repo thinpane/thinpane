@@ -46,13 +46,13 @@ svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
     replace(
         "App.tsx",
         "import",
-        "import {Paths} from '@thinpane/file-system';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
+        "import {Paths} from '@thinpane/file-system';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
     replace(
         "App.tsx",
         "<Svg",
-        "<Text>{decodeURI(Paths.document.uri)}</Text>\n      <Svg",
+        "<Text style={{cursor: 'zoom-in'}}>{decodeURI(Paths.document.uri)}</Text>\n      <Svg",
     );
 }
 

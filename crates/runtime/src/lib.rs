@@ -41,7 +41,7 @@ pub use ffi::{
     JsError, KeyPress, LayoutDirection, Length, LiveRegion, ModalAnimation, Modifiers, Offset,
     OptionalNumber, Outline, PointerAction, PointerEvent, PointerEvents, Preferences, RadialSize,
     Repeat, ResizeMode, ScrollPhase, Scrolling, SelectedRows, SelectionRole, SelectionRow,
-    ShortcutOptions, Snapping, StackFrame, SubmitBehavior, TextInput, TextInputEvent,
+    ShortcutOptions, Snapping, StackFrame, SubmitBehavior, TextCursor, TextInput, TextInputEvent,
     TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform,
     ViewData, WindowMetrics, WindowShape, WindowState,
 };

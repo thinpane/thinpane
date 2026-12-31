@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "runtime/src/bridge.rs.h"
+#include "view_data.h"
 
 namespace host {
 
@@ -253,6 +254,18 @@ TextParagraph toTextParagraph(
       .min_font_size = hasMinimumSize ? paragraph.minimumFontSize : MIN_FONT_SIZE,
       .min_font_scale = hasMinimumScale ? paragraph.minimumFontScale : 0,
   };
+}
+
+rust::Vec<TextCursor> toCursors(const react::AttributedString& text) {
+  rust::Vec<TextCursor> cursors;
+  const auto& fragments = text.getFragments();
+  for (size_t run = 0; run < fragments.size(); run++) {
+    const auto cursor = fragments[run].textAttributes.cursor.value_or(react::Cursor::Auto);
+    if (cursor != react::Cursor::Auto) {
+      cursors.push_back({.run = run, .cursor = toCursor(cursor)});
+    }
+  }
+  return cursors;
 }
 
 TextLayouts::TextLayouts(rust::Box<TextContext> context)

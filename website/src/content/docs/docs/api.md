@@ -148,3 +148,10 @@ Changes what's behind the view, with the same values as React Native's `filter`,
 that view too.
 
 TypeScript knows this style once `thinpane` is imported anywhere in the app.
+
+### cursor
+
+What the mouse looks like over a view, or over a `Text` inside another. It takes the names that
+CSS has, where React Native's types only know `auto` and `pointer`.
+
+TypeScript knows the others once `thinpane` is imported anywhere in the app.

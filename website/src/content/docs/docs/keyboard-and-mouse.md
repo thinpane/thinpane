@@ -133,8 +133,8 @@ export default function App() {
 }
 ```
 
-The `cursor` style takes the names that CSS has, like `text`, `grab` or `ew-resize`. React
-Native's types only know `auto` and `pointer`, so TypeScript needs a cast for the others.
+The [`cursor`](/docs/api/#cursor) style takes the names that CSS has, like `text`, `grab` or
+`ew-resize`. A `Text` inside another can have its own, for example for a link.
 
 Text fields and `selectable` text have a menu for the right button already.
 `contextMenuHidden` turns off the one of a field.

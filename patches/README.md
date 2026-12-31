@@ -16,6 +16,7 @@ install.
 | `react-native` | JavaScript's garbage collector doesn't know how much memory native views take, so it lets too many old ones pile up | [Merged, #59702](https://github.com/react/react-native/pull/59702) |
 | `react-native` | Views inside text are a physical pixel too wide and too tall, which blurs images | Not proposed yet |
 | `react-native` | `onTextLayout` and aligning text by its baseline only work on Android and iOS | [Merged, #60336](https://github.com/react/react-native/pull/60336), without its tests |
+| `react-native` | `cursor` does nothing on a `Text` inside another | Not proposed yet. Upstream it also needs tests, and what Android serializes and debugging prints |
 | `react-native` | An uncaught error makes JavaScript forget all the work that waits, like events and answers from servers, since 0.88, which breaks apps that keep running | Not proposed yet: it [was done on purpose](https://github.com/react/react-native/pull/58129) |
 | `react-native` | When a window is resized while React's changes are being laid out, it can keep the old layout until something else changes | [Merged, #59984](https://github.com/react/react-native/pull/59984), without its tests |
 | `react-native` | When a view gets under a mouse that didn't move, the platform can't say so without reporting a move | Not proposed yet |

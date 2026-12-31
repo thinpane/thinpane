@@ -23,7 +23,9 @@ mod text_input;
 mod text_runs;
 
 use kurbo::{Affine, Rect, Size, Vec2};
-use runtime::{Accessibility, ERRORS_ROOT_TAG, MountOperation, Offset, TextLink, ViewData};
+use runtime::{
+    Accessibility, ERRORS_ROOT_TAG, MountOperation, Offset, TextCursor, TextLink, ViewData,
+};
 use text::TextLayout;
 
 use crate::{
@@ -116,6 +118,8 @@ struct Text {
     selectable: bool,
     /// 0 if the app doesn't choose.
     selection_color: u32,
+    /// Of the parts that have one of their own.
+    cursors: Vec<TextCursor>,
 }
 
 impl Text {
@@ -248,6 +252,7 @@ impl ViewTree {
                 layout,
                 selectable,
                 selection_color,
+                cursors,
             } => {
                 self.view_mut(tag).text = Some(Text {
                     origin: Vec2::new(area.x.into(), area.y.into()),
@@ -255,6 +260,7 @@ impl ViewTree {
                     layout,
                     selectable,
                     selection_color,
+                    cursors,
                 });
                 self.update_selection(tag);
                 self.forget_extent(tag);
@@ -649,6 +655,7 @@ mod tests {
             layout: Arc::new(layout),
             selectable: true,
             selection_color: 0,
+            cursors: Vec::new(),
         });
     }
 

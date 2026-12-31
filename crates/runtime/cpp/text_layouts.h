@@ -13,6 +13,7 @@
 namespace host {
 
 struct TextContext;
+struct TextCursor;
 struct TextLayout;
 struct TextParagraph;
 struct TextRun;
@@ -41,6 +42,9 @@ TextRun toTextRun(const facebook::react::AttributedString::Fragment& fragment);
 TextParagraph toTextParagraph(
     const facebook::react::AttributedString& text,
     const facebook::react::ParagraphAttributes& paragraph);
+
+// Of the runs that have one.
+rust::Vec<TextCursor> toCursors(const facebook::react::AttributedString& text);
 
 // Lays out text in Rust, both to measure it and to draw it. Each fragment of the
 // text is a run. Keeps recent layouts, so that text is drawn with the layout that

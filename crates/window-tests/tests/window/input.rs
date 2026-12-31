@@ -1,6 +1,6 @@
 //! Checks how views respond to the mouse and the keyboard.
 
-use test_compositor::{Key, Picture};
+use test_compositor::{Board, Key, Picture};
 
 use crate::{assert_picture, open, open_scaled};
 
@@ -152,6 +152,44 @@ fn shows_cursors() {
     app.move_mouse(175, 25);
     app.press();
     app.wait_for_cursor(Some("grabbing"));
+}
+
+#[test]
+fn shows_cursors_of_links_inside_text() {
+    for (name, around) in [
+        ("LinkCursors", "default"),
+        ("SelectableLinkCursors", "text"),
+    ] {
+        let mut app = open(name, 200, 100);
+        app.wait_for(|picture| picture.pixel(80, 45) == BLUE);
+        for (x, y, cursor) in [
+            (20, 15, around),
+            (75, 15, "pointer"),
+            // After the end of the line.
+            (97, 15, around),
+            (15, 45, "pointer"),
+            (55, 45, "help"),
+            (80, 45, "pointer"),
+            (20, 15, around),
+        ] {
+            app.move_mouse(x, y);
+            app.wait_for_cursor(Some(cursor));
+        }
+        if around == "text" {
+            app.press();
+            app.move_mouse(75, 15);
+            app.move_mouse(99, 45);
+            app.release();
+            app.press_key(&[Key::Ctrl], Key::C);
+            assert!(
+                app.wait_for_offer(Board::Clipboard)
+                    .ends_with("the website")
+            );
+        }
+        // It also changes without the mouse moving.
+        app.click(75, 15);
+        app.wait_for_cursor(Some("progress"));
+    }
 }
 
 /// Those that can be focused are at 25, 125 and 475.

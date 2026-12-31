@@ -9,6 +9,45 @@ declare module 'react-native' {
      * half-transparent view or one with a `filter`, that's only what's in there too.
      */
     readonly backdropFilter?: Style['filter'];
+    /** What the mouse looks like over the view. */
+    // React Native's C++ takes all of these, but its types only have two. This replaces them,
+    // which TypeScript only allows with `skipLibCheck`, until they're in React Native.
+    readonly cursor?:
+      | 'auto'
+      | 'alias'
+      | 'all-scroll'
+      | 'cell'
+      | 'col-resize'
+      | 'context-menu'
+      | 'copy'
+      | 'crosshair'
+      | 'default'
+      | 'e-resize'
+      | 'ew-resize'
+      | 'grab'
+      | 'grabbing'
+      | 'help'
+      | 'move'
+      | 'n-resize'
+      | 'ne-resize'
+      | 'nesw-resize'
+      | 'no-drop'
+      | 'none'
+      | 'not-allowed'
+      | 'ns-resize'
+      | 'nw-resize'
+      | 'nwse-resize'
+      | 'pointer'
+      | 'progress'
+      | 'row-resize'
+      | 's-resize'
+      | 'se-resize'
+      | 'sw-resize'
+      | 'text'
+      | 'w-resize'
+      | 'wait'
+      | 'zoom-in'
+      | 'zoom-out';
   }
 }
 

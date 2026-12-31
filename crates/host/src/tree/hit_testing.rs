@@ -3,7 +3,7 @@
 use kurbo::{Affine, Point, Shape};
 use runtime::{Cursor, PointerEvents};
 
-use super::{Extent, View, ViewTree, placement};
+use super::{Extent, Text, View, ViewTree, placement};
 use crate::boxes;
 
 /// A view that can be touched.
@@ -14,7 +14,8 @@ pub struct Target {
     pub part: Option<i32>,
     /// From the window's coordinates to its own.
     pub from_window: Affine,
-    /// Its own, or that of the nearest view around it that has one.
+    /// That of the part of its text at the point, its own, or that of the nearest text or view
+    /// around it that has one.
     pub cursor: Cursor,
 }
 
@@ -30,6 +31,23 @@ impl Target {
         // On two parts, it's what they're both in.
         let part = self.part.filter(|part| pressed.part == Some(*part));
         Some(Self { part, ..self })
+    }
+}
+
+impl Text {
+    /// Of the part at a point in the view, if it has one of its own.
+    fn cursor_at(&self, point: Point) -> Option<Cursor> {
+        if self.cursors.is_empty() {
+            return None;
+        }
+        let point = point - self.origin;
+        let view_at = || {
+            let mut views = self.layout.views();
+            views.find_map(|(run, frame)| frame.contains(point).then_some(run))
+        };
+        let run = self.layout.run_at(point).or_else(view_at)?;
+        let cursor = self.cursors.iter().find(|cursor| cursor.run == run)?;
+        Some(cursor.cursor)
     }
 }
 
@@ -92,6 +110,8 @@ impl ViewTree {
             Cursor::Auto => cursor,
             own => own,
         };
+        let nested = view.text.as_ref().and_then(|text| text.cursor_at(local));
+        let cursor = nested.unwrap_or(cursor);
         let (itself, children) = match data.pointer_events {
             PointerEvents::None => (false, false),
             PointerEvents::BoxNone => (false, true),

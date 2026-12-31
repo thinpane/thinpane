@@ -640,6 +640,13 @@ pub mod ffi {
         runs: Vec<usize>,
     }
 
+    /// What the mouse looks like over a part of a `Text`.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct TextCursor {
+        run: usize,
+        cursor: Cursor,
+    }
+
     /// Whether changes in a view are read aloud.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     enum LiveRegion {
@@ -1219,6 +1226,7 @@ pub mod ffi {
             layout: &LayoutHandle,
             selectable: bool,
             selection_color: u32,
+            cursors: Vec<TextCursor>,
         );
         fn set_accessibility(self: &mut Transaction, tag: i32, accessibility: Accessibility);
         fn set_links(self: &mut Transaction, tag: i32, links: Vec<TextLink>);

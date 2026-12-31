@@ -225,6 +225,82 @@ index 1211132fad7aafdc9afcde4409672b1278a863fa..56ed65b68c8cc8e7adc6a63211db540a
  #include <optional>
  #include <string>
  #include <vector>
+diff --git a/ReactCommon/react/renderer/attributedstring/TextAttributes.cpp b/ReactCommon/react/renderer/attributedstring/TextAttributes.cpp
+index 5851ec21dfffb5d0b28478c5f1051899a880c012..b80a0bf281a8241cf1e393719e524907cf9cb4ba 100644
+--- a/ReactCommon/react/renderer/attributedstring/TextAttributes.cpp
++++ b/ReactCommon/react/renderer/attributedstring/TextAttributes.cpp
+@@ -117,6 +117,7 @@ void TextAttributes::apply(TextAttributes textAttributes) {
+       ? textAttributes.accessibilityRole
+       : accessibilityRole;
+   role = textAttributes.role.has_value() ? textAttributes.role : role;
++  cursor = textAttributes.cursor.has_value() ? textAttributes.cursor : cursor;
+   textEffects = !textAttributes.textEffects.empty() ? textAttributes.textEffects
+                                                     : textEffects;
+ }
+@@ -147,6 +148,7 @@ bool TextAttributes::operator==(const TextAttributes& rhs) const {
+              layoutDirection,
+              accessibilityRole,
+              role,
++             cursor,
+              textTransform,
+              textEffects) ==
+       std::tie(
+@@ -172,6 +174,7 @@ bool TextAttributes::operator==(const TextAttributes& rhs) const {
+              rhs.layoutDirection,
+              rhs.accessibilityRole,
+              rhs.role,
++             rhs.cursor,
+              rhs.textTransform,
+              rhs.textEffects) &&
+       floatEquality(maxFontSizeMultiplier, rhs.maxFontSizeMultiplier) &&
+diff --git a/ReactCommon/react/renderer/attributedstring/TextAttributes.h b/ReactCommon/react/renderer/attributedstring/TextAttributes.h
+index 49e3d5deaa56c7f70cd8e02aed531f6e2354d9b9..818fdc6d83b8284393ee6a868bf0545d88dd222b 100644
+--- a/ReactCommon/react/renderer/attributedstring/TextAttributes.h
++++ b/ReactCommon/react/renderer/attributedstring/TextAttributes.h
+@@ -96,6 +96,7 @@ class TextAttributes : public DebugStringConvertible {
+   std::optional<LayoutDirection> layoutDirection{};
+   std::optional<AccessibilityRole> accessibilityRole{};
+   std::optional<Role> role{};
++  std::optional<Cursor> cursor{};
+ 
+   // Text Effects (ordered by nesting depth: index 0 = outermost = drawn first)
+   std::vector<TextEffectInfo> textEffects{};
+@@ -172,7 +173,8 @@ struct hash<facebook::react::TextAttributes> {
+         textAttributes.isPressable,
+         textAttributes.layoutDirection,
+         textAttributes.accessibilityRole,
+-        textAttributes.role);
++        textAttributes.role,
++        textAttributes.cursor);
+     return seed;
+   }
+ };
+diff --git a/ReactCommon/react/renderer/components/text/BaseTextProps.cpp b/ReactCommon/react/renderer/components/text/BaseTextProps.cpp
+index 407445b5a6b2b91cacb76fb0fb81da890e850d46..b21c33d5b746b0e9ed8dcf0c72a215f149e60152 100644
+--- a/ReactCommon/react/renderer/components/text/BaseTextProps.cpp
++++ b/ReactCommon/react/renderer/components/text/BaseTextProps.cpp
+@@ -229,6 +229,12 @@ static TextAttributes convertRawProp(
+       "backgroundColor",
+       sourceTextAttributes.backgroundColor,
+       defaultTextAttributes.backgroundColor);
++  textAttributes.cursor = convertRawProp(
++      context,
++      rawProps,
++      "cursor",
++      sourceTextAttributes.cursor,
++      defaultTextAttributes.cursor);
+ 
+   return textAttributes;
+ }
+@@ -346,6 +352,8 @@ void BaseTextProps::setProp(
+         defaults, value, textAttributes, opacity, "opacity");
+     REBUILD_FIELD_SWITCH_CASE(
+         defaults, value, textAttributes, backgroundColor, "backgroundColor");
++    REBUILD_FIELD_SWITCH_CASE(
++        defaults, value, textAttributes, cursor, "cursor");
+   }
+ }
+ 
 diff --git a/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp b/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp
 index 8bbc1e1efaadfc1a1a6efa123f4d06bc5df6cd9a..ec704594156101b28929d31cdb521ceaae1b6095 100644
 --- a/ReactCommon/react/renderer/components/text/ParagraphShadowNode.cpp
