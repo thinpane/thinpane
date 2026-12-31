@@ -207,21 +207,26 @@ fn leaves_the_mouse_between_scripts() {
 }
 
 #[test]
-fn says_when_nothing_scrolls() {
-    let scrolled = |script: &str| {
+fn goes_on_in_a_pause() {
+    let error = drive("FailingLater", "click \"Throw later\"\npause 1").0;
+    assert!(error.unwrap_err().contains("Something is wrong"));
+}
+
+#[test]
+fn says_when_the_mouse_changes_nothing() {
+    let used = |script: &str| {
         let (result, printed) = drive("Mouse", script);
         assert_eq!(result, Ok(()));
         printed
     };
-    assert_eq!(
-        scrolled("scroll list \"Rows\" 1\nscroll list \"Rows\" -1"),
-        ""
-    );
-    let nothing = "no element moved\n";
-    assert_eq!(scrolled("scroll field \"Message\" 3"), nothing);
+    assert_eq!(used("scroll list \"Rows\" 1\nscroll list \"Rows\" -1"), "");
+    let nothing = "no element changed\n";
+    // It gets the keyboard, which isn't what it's about.
+    assert_eq!(used("drag field \"Message\" by 5 0"), nothing);
+    assert_eq!(used("scroll field \"Message\" 3"), nothing);
     // At the end.
     assert_eq!(
-        scrolled("scroll list \"Rows\" 9\nscroll list \"Rows\" 1"),
+        used("scroll list \"Rows\" 9\nscroll list \"Rows\" 1"),
         nothing
     );
 }

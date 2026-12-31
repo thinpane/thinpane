@@ -34,6 +34,7 @@ const USAGE = `Usage:
       scroll list "Chats" 3             by clicks of the wheel, or -3 for up
       wait text containing "Sent"       waits until there is any
       gone button "Send" #2             waits until there is none
+      pause 1                           for what only a screenshot shows, like late tooltips
       screenshot out.png                of the window that has the keyboard
   thinpane drive stop
     Closes the app. It also closes after 30 minutes without use.

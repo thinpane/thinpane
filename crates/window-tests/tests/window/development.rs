@@ -438,16 +438,24 @@ fn scripts_say_why_an_app_does_not_start() {
 
 #[test]
 #[cfg(debug_assertions)]
-fn scripts_fail_with_errors_of_promises() {
+fn scripts_fail_with_errors_but_not_with_messages() {
     let log = output("rejected.log");
-    let command = command("crates/window-tests/app/driven.js", "FailingLater", &log);
+    let mut command = command("crates/window-tests/app/driven.js", "FailingLater", &log);
+    // Messages would be over the app without it, in a group.
+    command.env("THINPANE_TESTING", "1");
     let options = DriveOptions {
         size: None,
         timeout: Duration::from_secs(10),
-        log,
+        log: log.clone(),
     };
-    // React Native tells a moment later.
-    let script = "click \"Reject\"\ngone \"Reject\"";
+    // React Native shows and tells them a moment later.
+    let script = r#"
+click "Complain"
+pause 2
+gone containing "Not so bad"
+click "Reject"
+gone "Reject"
+"#;
     let error = drive_command(command, options, script).0.unwrap_err();
     assert!(error.contains("the app doesn't catch an error"), "{error}");
     assert!(error.contains("Something is wrong"), "{error}");
@@ -456,6 +464,7 @@ fn scripts_fail_with_errors_of_promises() {
     let line = source.lines().position(is_place).unwrap() + 1;
     let place = format!("at fail (crates/window-tests/app/driven.js:{line}:18)");
     assert!(error.contains(&place), "{error}");
+    assert!(fs::read_to_string(log).unwrap().contains("Not so bad"));
 }
 
 #[test]

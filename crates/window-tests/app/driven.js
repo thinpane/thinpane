@@ -20,6 +20,8 @@ function Broken() {
   return missing;
 }
 
+const complain = () => console.error('Not so bad');
+
 const fail = () => {
   throw new Error('Something is wrong');
 };
@@ -29,7 +31,7 @@ function Failing() {
   const [isBroken, setIsBroken] = useState(false);
   return (
     <View style={styles.window}>
-      <Button title="Complain" onPress={() => console.error('Not so bad')} />
+      <Button title="Complain" onPress={complain} />
       <Button title="Throw" onPress={fail} />
       <Button title="Break" onPress={() => setIsBroken(true)} />
       {isBroken && <Broken />}
@@ -40,6 +42,7 @@ function Failing() {
 function FailingLater() {
   return (
     <View style={styles.window}>
+      <Button title="Complain" onPress={complain} />
       <Button title="Throw later" onPress={() => setTimeout(fail, 500)} />
       <Button title="Reject" onPress={async () => fail()} />
     </View>

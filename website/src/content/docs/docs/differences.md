@@ -10,6 +10,7 @@ what doesn't.
 
 - `Platform.OS` is `thinpane` on every system. To know which one it is, use
   [`system`](/docs/api/#system). There's no `Platform.Version`.
+- `Platform.isTesting` is `true` in development while [`thinpane drive`](/docs/testing/) uses the app.
 - `Platform.select` takes `thinpane`, or else `native`, or else `default`.
 - React Native's types don't know `thinpane`, so TypeScript needs a cast for both.
 - Files can end in `.thinpane.tsx` or `.native.tsx`. Those for `.ios`, `.android`, `.windows` and

@@ -1,12 +1,18 @@
 //! Tells apps which system they run on.
 
-use std::env::consts::OS;
+use std::env::{self, consts::OS};
 
 use native::Module;
 
-/// What `system` of the `thinpane` package gets it from. Rust has the same names for them.
+/// Set by what uses the app instead of a person.
+const TESTING: &str = "THINPANE_TESTING";
+
+/// What `system` of the `thinpane` package and `Platform.isTesting` get it from. Rust has the
+/// same names for systems.
 pub fn module() -> Module {
-    Module::new("System").function("get", || Ok(OS))
+    Module::new("System")
+        .function("get", || Ok(OS))
+        .function("isTesting", || Ok(env::var_os(TESTING).is_some()))
 }
 
 #[cfg(test)]

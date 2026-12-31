@@ -206,6 +206,8 @@ fn app_command(arguments: &Arguments, files: &Files, thinpane: &[String], target
     }
     // React Native's C++ warns each time an app starts and ends.
     command.env("GLOG_minloglevel", "2");
+    // Its warnings are in the log, and would cover the app.
+    command.env("THINPANE_TESTING", "1");
     command
 }
 

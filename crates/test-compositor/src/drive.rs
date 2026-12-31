@@ -52,6 +52,8 @@ enum Step {
     Key(Vec<Key>, Key),
     /// By this many clicks of the wheel.
     Scroll(Query, i32),
+    /// For what can't be waited for.
+    Pause(Duration),
     Wait(Query),
     Gone(Query),
     Screenshot(PathBuf),
@@ -197,6 +199,14 @@ fn attempt<T>(what: &str, act: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(act)).map_err(|panic| format!("{what}\n{}", to_text(panic)))
 }
 
+/// Says so if something had no effect, which the script goes on after.
+fn tell_unless(has_changed: bool, output: &mut impl Write) -> Result<(), String> {
+    if !has_changed {
+        writeln!(output, "no element changed").map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String> {
     match step {
         Step::Elements(query) => {
@@ -215,16 +225,15 @@ fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String>
         Step::Click(query) => app.click_on(query),
         Step::RightClick(query) => app.right_click_on(query),
         Step::Hover(query) => app.hover_on(query),
-        Step::DragBy(query, x, y) => app.drag_by(query, x, y),
-        Step::DragTo(query, to) => app.drag_to(query, to),
+        Step::DragBy(query, x, y) => tell_unless(app.drag_by_changes(&query, x, y), output)?,
+        Step::DragTo(query, to) => tell_unless(app.drag_to_changes(&query, &to), output)?,
         Step::Type(Some(query), text) => app.type_into(query, &text),
         Step::Type(None, text) => app.type_text(&text),
         Step::Key(held, key) => app.press_key(&held, key),
         Step::Scroll(query, clicks) => {
-            if !app.scroll_moves(&query, clicks) {
-                writeln!(output, "no element moved").map_err(|error| error.to_string())?;
-            }
+            tell_unless(app.scroll_changes(&query, clicks), output)?;
         }
+        Step::Pause(time) => app.run_for(time),
         Step::Wait(query) => app.wait_until_there(query),
         Step::Gone(query) => app.wait_until_gone(query),
         Step::Screenshot(path) => {
@@ -291,7 +300,7 @@ fn unicode(rest: &mut Peekable<Chars>) -> Option<char> {
 
 fn parse(line: &str) -> Result<Step, String> {
     const COMMANDS: &str = "the commands are elements, click, right-click, hover, drag, type, \
-                            key, scroll, wait, gone and screenshot";
+                            key, scroll, wait, gone, pause and screenshot";
     let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
     match command {
@@ -303,6 +312,13 @@ fn parse(line: &str) -> Result<Step, String> {
         "drag" => parse_drag(&split(rest)?),
         "wait" => Ok(Step::Wait(parse_query(&split(rest)?)?)),
         "gone" => Ok(Step::Gone(parse_query(&split(rest)?)?)),
+        "pause" => {
+            let time = rest.parse().ok().map(Duration::try_from_secs_f64);
+            let time = time.and_then(Result::ok);
+            Ok(Step::Pause(
+                time.ok_or("say for how many seconds, like 0.5")?,
+            ))
+        }
         "type" => {
             let tokens = split(rest)?;
             let Some((Token::Text(text), into)) = tokens.split_last() else {
@@ -518,6 +534,8 @@ mod tests {
             parse("key Ctrl+Shift+a"),
             Ok(Step::Key(vec![Key::Ctrl, Key::Shift], Key::A))
         );
+        let half = Duration::from_millis(500);
+        assert_eq!(parse("pause 0.5"), Ok(Step::Pause(half)));
         assert_eq!(
             parse("scroll list -2"),
             Ok(Step::Scroll(Role::List.into(), -2))
@@ -530,6 +548,8 @@ mod tests {
     #[test]
     fn says_what_is_wrong() {
         for (line, problem) in [
+            ("pause", "how many seconds"),
+            ("pause -1", "how many seconds"),
             ("press \"Send\"", "the commands are"),
             ("click Send", "write names in quotes"),
             ("click", "say which element"),

@@ -58,9 +58,10 @@ a script. Each folder can have one app open.
 | `drag "a.txt" to list "Files"` | Drags something to the middle of something else, which has to be in view. |
 | `type field "Message" "Hello"` | Clicks on a field, and types at the end of what's in it. Without a field, it types into what has the keyboard. |
 | `key ctrl+enter` | Presses a key, while others are held. |
-| `scroll list "Chats" 3` | Turns the wheel over something, by this many clicks. `-3` scrolls up. It says if no element moved. |
+| `scroll list "Chats" 3` | Turns the wheel over something, by this many clicks. `-3` scrolls up. |
 | `wait text containing "Sent"` | Waits until there is any. |
 | `gone button "Stop"` | Waits until there's none. |
+| `pause 1` | Lets the app go on for this many seconds. It's for what only a screenshot shows, like a tooltip that opens late. For anything else, `wait` is faster and says what's missing. |
 | `screenshot out.png` | Saves what the window with the keyboard shows. That's the last one that opened or was clicked. |
 
 Elements are written as `elements` prints them, or with only a part of that: `"Send"`,
@@ -79,6 +80,11 @@ was one since the last script, the next one tells about it first.
 What the app prints goes to `target/thinpane-drive.log`, which each app starts anew. Scripts only
 say how much there is, like `Logged 1 error and 3 other lines: target/thinpane-drive.log`. Warnings
 are among the other lines. If the app doesn't start, or ends, they print how the log ends.
+
+Scripts go on if `drag` or `scroll` change nothing, but say `no element changed`.
+
+In development, React Native shows warnings over the app. It doesn't while scripts use it, as they
+are in the log. `Platform.isTesting` is `true` then.
 
 Nothing is drawn between scripts, so animations go on with the next one.
 
