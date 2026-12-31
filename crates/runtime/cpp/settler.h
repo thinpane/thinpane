@@ -22,7 +22,10 @@ class Settler {
       : jsInvoker_(std::move(jsInvoker)), promise_(std::move(promise)) {}
 
   void resolve(Value value) {
-    settle([value = std::move(value)](Promise& promise) { promise.resolve(value); });
+    // Some values can't be copied, which functions have to be.
+    settle([value = std::make_shared<Value>(std::move(value))](Promise& promise) {
+      promise.resolve(std::move(*value));
+    });
   }
 
   void reject(rust::Str reason) {

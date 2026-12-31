@@ -59,6 +59,22 @@ impl TextPromise {
     }
 }
 
+/// JavaScript waits for an `ArrayBuffer`.
+pub(crate) struct BytesPromise(pub(crate) UniquePtr<ffi::BytesPromise>);
+
+// SAFETY: it passes the bytes on to JavaScript's thread.
+unsafe impl Send for BytesPromise {}
+
+impl BytesPromise {
+    /// Tells JavaScript the bytes, or why there are none. It can be called on any thread.
+    pub fn settle(mut self, bytes: Result<Vec<u8>, String>) {
+        match bytes {
+            Ok(bytes) => self.0.pin_mut().resolve(bytes),
+            Err(reason) => self.0.pin_mut().reject(&reason),
+        }
+    }
+}
+
 /// JavaScript waits to know where images are.
 pub struct ImageQueryPromise(pub(crate) UniquePtr<ffi::ImageQueryPromise>);
 

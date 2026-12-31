@@ -18,6 +18,81 @@ index 1607ebf96b34a2ced9038e958a152f392e9baebd..e330f81826d52fcd0136f57f5b58bc91
      props.refreshControl != null &&
      props.style != null
    ) {
+diff --git a/Libraries/Blob/Blob.js b/Libraries/Blob/Blob.js
+index 81430b28876a27ff459fe256162cac94c6d85b8d..ebb09f5fdeb6d01f66817789269a005291a9aed8 100644
+--- a/Libraries/Blob/Blob.js
++++ b/Libraries/Blob/Blob.js
+@@ -125,6 +125,18 @@ class Blob {
+     });
+   }
+ 
++  async arrayBuffer(): Promise<ArrayBuffer> {
++    return readWith('readAsArrayBuffer', this);
++  }
++
++  async bytes(): Promise<Uint8Array> {
++    return new Uint8Array(await this.arrayBuffer());
++  }
++
++  async text(): Promise<string> {
++    return readWith('readAsText', this);
++  }
++
+   /**
+    * This method is in the standard, but not actually implemented by
+    * any browsers at this point. It's important for how Blobs work in
+@@ -161,4 +173,17 @@ class Blob {
+   }
+ }
+ 
++function readWith(
++  method: 'readAsArrayBuffer' | 'readAsText',
++  blob: Blob,
++): Promise<$FlowFixMe> {
++  const FileReader = require('./FileReader').default;
++  return new Promise((resolve, reject) => {
++    const reader = new FileReader();
++    reader.onload = () => resolve(reader.result);
++    reader.onerror = () => reject(reader.error);
++    reader[method](blob);
++  });
++}
++
+ export default Blob;
+diff --git a/Libraries/Blob/FileReader.js b/Libraries/Blob/FileReader.js
+index 39e1fb212a4696c298ff6f31c056baf487118628..768cdf53f132abef0543a9c5640ffb355ff6b629 100644
+--- a/Libraries/Blob/FileReader.js
++++ b/Libraries/Blob/FileReader.js
+@@ -21,7 +21,6 @@ import {
+ import EventTarget from '../../src/private/webapis/dom/events/EventTarget';
+ import DOMException from '../../src/private/webapis/errors/DOMException';
+ import NativeFileReaderModule from './NativeFileReaderModule';
+-import {toByteArray} from 'base64-js';
+ 
+ type ReadyState =
+   | 0 // EMPTY
+@@ -125,18 +124,14 @@ class FileReader extends EventTarget {
+       this._blob = blob;
+     }
+ 
+-    NativeFileReaderModule.readAsDataURL(blob.data).then(
+-      (text: string) => {
++    NativeFileReaderModule.readAsArrayBuffer(blob.data).then(
++      (buffer: ArrayBuffer) => {
+         if (readId !== this._readId) {
+           return;
+         }
+         this._blob = null;
+ 
+-        const base64 = text.split(',')[1];
+-        const typedArray = toByteArray(base64);
+-
+-        // $FlowFixMe[incompatible-type]
+-        this._result = typedArray.buffer;
++        this._result = buffer;
+         this._setReadyState(DONE);
+       },
+       error => {
 diff --git a/Libraries/Components/ScrollView/ScrollView.js b/Libraries/Components/ScrollView/ScrollView.js
 index a806d58ffb960f0143419576d132beabd78c2973..66524396280682dfc754d1e833be5454334df304 100644
 --- a/Libraries/Components/ScrollView/ScrollView.js

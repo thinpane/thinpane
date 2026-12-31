@@ -17,7 +17,7 @@ use url::form_urlencoded;
 
 use crate::{
     ffi::{self, BlobPart, BlobSlice},
-    promises::TextPromise,
+    promises::{BytesPromise, TextPromise},
 };
 
 /// The blobs of a runtime. Clones share them.
@@ -64,22 +64,6 @@ impl Blob {
             Self::File(path, range) => read_part(&path, range)
                 .map(Bytes::from)
                 .map_err(|error| format!("Failed to read {}: {error}", path.display())),
-        }
-    }
-
-    /// Reads it without keeping this thread waiting for the disk.
-    fn read_for(
-        self,
-        promise: UniquePtr<ffi::TextPromise>,
-        convert: impl FnOnce(&[u8]) -> String + Send + 'static,
-    ) {
-        let promise = TextPromise(promise);
-        let is_in_file = matches!(self, Self::File(..));
-        let read = move || promise.settle(self.read().map(|data| convert(&data)));
-        if is_in_file {
-            blocking::unblock(read).detach();
-        } else {
-            read();
         }
     }
 }
@@ -176,6 +160,12 @@ impl Blobs {
         self.0.lock().unwrap().by_id.remove(id);
     }
 
+    /// JavaScript gets a copy, as it can change that.
+    pub fn read_bytes(&self, blob: &BlobSlice, promise: UniquePtr<ffi::BytesPromise>) {
+        let promise = BytesPromise(promise);
+        self.read(blob, move |data| promise.settle(data.map(Vec::from)));
+    }
+
     /// Text that isn't in a known encoding is read as UTF-8.
     pub fn read_text(
         &self,
@@ -183,10 +173,12 @@ impl Blobs {
         encoding: String,
         promise: UniquePtr<ffi::TextPromise>,
     ) {
-        self.read_for(blob, promise, move |data| {
+        let promise = TextPromise(promise);
+        let decode = move |data: Bytes| {
             let encoding = Encoding::for_label(encoding.as_bytes()).unwrap_or(UTF_8);
-            encoding.decode(data).0.into_owned()
-        });
+            encoding.decode(&data).0.into_owned()
+        };
+        self.read(blob, move |data| promise.settle(data.map(decode)));
     }
 
     /// `kind` is the blob's MIME type, or empty.
@@ -196,7 +188,8 @@ impl Blobs {
         kind: String,
         promise: UniquePtr<ffi::TextPromise>,
     ) {
-        self.read_for(blob, promise, move |data| {
+        let promise = TextPromise(promise);
+        let encode = move |data: Bytes| {
             let kind = if kind.is_empty() {
                 "application/octet-stream"
             } else {
@@ -206,18 +199,15 @@ impl Blobs {
             let mut url = format!("data:{};base64,", kind.replace(',', "%2C"));
             BASE64_STANDARD.encode_string(data, &mut url);
             url
-        });
+        };
+        self.read(blob, move |data| promise.settle(data.map(encode)));
     }
 
-    fn read_for(
-        &self,
-        blob: &BlobSlice,
-        promise: UniquePtr<ffi::TextPromise>,
-        convert: impl FnOnce(&[u8]) -> String + Send + 'static,
-    ) {
+    /// Reads a blob without keeping this thread waiting for the disk.
+    fn read(&self, blob: &BlobSlice, done: impl FnOnce(Result<Bytes, String>) + Send + 'static) {
         match self.get(blob) {
-            Ok(blob) => blob.read_for(promise, convert),
-            Err(reason) => TextPromise(promise).settle(Err(reason)),
+            Ok(blob @ Blob::File(..)) => blocking::unblock(|| done(blob.read())).detach(),
+            blob => done(blob.and_then(Blob::read)),
         }
     }
 }

@@ -2,6 +2,15 @@
 
 import {type NativeSyntheticEvent, type ViewStyle as Style} from 'react-native';
 
+declare global {
+  // These are like in https://github.com/react/react-native/pull/60980.
+  interface Blob {
+    arrayBuffer(): Promise<ArrayBuffer>;
+    bytes(): Promise<Uint8Array>;
+    text(): Promise<string>;
+  }
+}
+
 declare module 'react-native' {
   interface ViewStyle {
     /**

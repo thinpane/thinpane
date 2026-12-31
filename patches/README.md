@@ -22,6 +22,8 @@ install.
 | `react-native` | When a view gets under a mouse that didn't move, the platform can't say so without reporting a move | Not proposed yet |
 | `react-native` | Outside of Android and iOS, `TextInput` shows nothing and can't be focused, instead of using the same native component as Android | Not proposed yet |
 | `react-native` | `TextInput` has no `onPaste` and `acceptPasteTypes`, so apps can't take pasted images and files | [Open, #60764](https://github.com/react/react-native/pull/60764), without its tests, types and what's for Android and iOS. Its two new JavaScript files are in `TextInput.js` here |
+| `react-native` | `FileReader` takes half a second to read 8 MB as an `ArrayBuffer`, and so does `arrayBuffer` of `fetch`'s responses | [Open, #58031](https://github.com/react/react-native/pull/58031), only the JavaScript. The native part is in `crates/runtime/cpp/blobs.cpp` |
+| `react-native` | `Blob` has no `arrayBuffer`, `bytes` and `text` | [Open, #60980](https://github.com/react/react-native/pull/60980), where they read in another way. Without making blobs of bytes, which is also in there |
 | `react-native` | Outside of Android and iOS, `ScrollView` ignores `pagingEnabled` | Not proposed yet |
 | `react-native` | Outside of Android and iOS, `ScrollView` ignores `refreshControl` | Not proposed yet |
 | `react-native` | Outside of Android and iOS, `LogBox` has a header that's too low, and no fixed-width font for code | Not proposed yet |

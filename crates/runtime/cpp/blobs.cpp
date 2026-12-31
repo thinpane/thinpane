@@ -1,6 +1,7 @@
 #include "blobs.h"
 
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
+#include <react/bridging/ArrayBuffer.h>
 #include <react/bridging/Bridging.h>
 
 #include "js_strings.h"
@@ -108,12 +109,74 @@ class BlobModule final : public react::NativeBlobModuleCxxSpec<BlobModule> {
   std::shared_ptr<const WebSockets> webSockets_;
 };
 
+// What JavaScript has as an `ArrayBuffer`.
+class Bytes final : public jsi::MutableBuffer {
+ public:
+  explicit Bytes(rust::Vec<uint8_t> bytes) : bytes_(std::move(bytes)) {}
+
+  size_t size() const override {
+    return bytes_.size();
+  }
+
+  uint8_t* data() override {
+    return bytes_.data();
+  }
+
+ private:
+  rust::Vec<uint8_t> bytes_;
+};
+
+class BytesSettler final : public BytesPromise {
+ public:
+  explicit BytesSettler(Settler<react::AsyncArrayBuffer> settler)
+      : settler_(std::move(settler)) {}
+
+  void resolve(rust::Vec<uint8_t> bytes) override {
+    settler_.resolve(react::AsyncArrayBuffer::wrap(std::make_shared<Bytes>(std::move(bytes))));
+  }
+
+  void reject(rust::Str reason) override {
+    settler_.reject(reason);
+  }
+
+ private:
+  Settler<react::AsyncArrayBuffer> settler_;
+};
+
 class FileReader final : public react::NativeFileReaderModuleCxxSpec<FileReader> {
  public:
   using Promise = react::AsyncPromise<std::string>;
 
   FileReader(std::shared_ptr<react::CallInvoker> jsInvoker, SharedBlobs blobs)
-      : NativeFileReaderModuleCxxSpec(std::move(jsInvoker)), blobs_(std::move(blobs)) {}
+      : NativeFileReaderModuleCxxSpec(std::move(jsInvoker)), blobs_(std::move(blobs)) {
+    // It's not in React Native's spec yet.
+    methodMap_["readAsArrayBuffer"] = MethodMetadata{
+        .argCount = 1,
+        .invoker = [](jsi::Runtime& runtime,
+                      TurboModule& module,
+                      const jsi::Value* args,
+                      size_t count) -> jsi::Value {
+          if (count == 0) {
+            throw jsi::JSError(runtime, "A blob is missing.");
+          }
+          auto& reader = static_cast<FileReader&>(module);
+          return react::bridging::callFromJs<jsi::Value>(
+              runtime,
+              &FileReader::readAsArrayBuffer,
+              reader.jsInvoker_,
+              &reader,
+              args[0].asObject(runtime));
+        }};
+  }
+
+  react::AsyncPromise<react::AsyncArrayBuffer> readAsArrayBuffer(
+      jsi::Runtime& runtime, jsi::Object blob) {
+    react::AsyncPromise<react::AsyncArrayBuffer> promise(runtime, jsInvoker_);
+    (*blobs_)->read_bytes(
+        toSlice(runtime, blob),
+        std::make_unique<BytesSettler>(Settler<react::AsyncArrayBuffer>(jsInvoker_, promise)));
+    return promise;
+  }
 
   Promise readAsText(jsi::Runtime& runtime, jsi::Object blob, const std::string& encoding) {
     Promise promise(runtime, jsInvoker_);

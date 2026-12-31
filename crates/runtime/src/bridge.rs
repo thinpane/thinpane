@@ -1195,6 +1195,7 @@ pub mod ffi {
         fn join(self: &Blobs, id: String, parts: Vec<BlobPart>) -> Result<()>;
         fn memory(self: &Blobs, id: &str) -> usize;
         fn remove(self: &Blobs, id: &str);
+        fn read_bytes(self: &Blobs, blob: &BlobSlice, promise: UniquePtr<BytesPromise>);
         fn read_text(
             self: &Blobs,
             blob: &BlobSlice,
@@ -1383,6 +1384,10 @@ pub mod ffi {
         type TextPromise;
         fn resolve(self: Pin<&mut TextPromise>, text: &str);
         fn reject(self: Pin<&mut TextPromise>, reason: &str);
+
+        type BytesPromise;
+        fn resolve(self: Pin<&mut BytesPromise>, bytes: Vec<u8>);
+        fn reject(self: Pin<&mut BytesPromise>, reason: &str);
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);

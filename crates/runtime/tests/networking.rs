@@ -888,7 +888,10 @@ fn aborts_fetches() {
 const READ: &str = "
     function read(blob, method = 'readAsText', ...options) {
         const reader = new FileReader();
-        reader.onload = () => console.log(reader.result);
+        reader.onload = () => {
+            const {result} = reader;
+            console.log(result instanceof ArrayBuffer ? `bytes ${new Uint8Array(result)}` : result);
+        };
         reader.onerror = () => console.log(`error: ${reader.error.message}`);
         reader[method](blob, ...options);
     }
@@ -906,6 +909,7 @@ fn makes_and_reads_blobs() {
             read(blob, 'readAsText', 'latin1');
             read(blob, 'readAsText', 'nonsense');
             read(blob, 'readAsDataURL');
+            read(blob.slice(0, 2), 'readAsArrayBuffer');
             // From one slice of another.
             read(new Blob(['<', blob.slice(1).slice(0, 3), blob.slice(-4), '>']));
             read(new Blob());"
@@ -917,6 +921,7 @@ fn makes_and_reads_blobs() {
         "ciÃ\u{a0}o ðŸ‘‹",
         "ciào 👋",
         "data:text/a%2Cb;base64,Y2nDoG8g8J+Riw==",
+        "bytes 99,105",
         "<ià👋>",
         "",
     ] {
@@ -931,6 +936,22 @@ fn makes_and_reads_blobs() {
         read({data: {blobId, offset, size}});",
     );
     assert_eq!(app.next(), "error: The blob is closed or invalid.");
+
+    app.then(
+        "(async () => {
+            const blob = new Blob(['<é>']);
+            const bytes = await blob.bytes();
+            console.log(`${bytes} ${bytes.buffer.byteLength}`);
+            // It's a copy.
+            new Uint8Array(await blob.arrayBuffer()).fill(65);
+            console.log(await blob.text());
+            blob.close();
+            await blob.arrayBuffer().catch(error => console.log(error.message));
+        })();",
+    );
+    assert_eq!(app.next(), "60,195,169,62 4");
+    assert_eq!(app.next(), "<é>");
+    assert!(app.next().contains("closed"));
 }
 
 #[test]
@@ -969,6 +990,8 @@ fn reads_and_sends_blobs_in_files() {
     assert_eq!(app.next(), "<ciào>");
     app.then("read(file.slice(1, 3, 'text/a'), 'readAsDataURL');");
     assert_eq!(app.next(), "data:text/a;base64,Y2k=");
+    app.then("read(file.slice(1, 3), 'readAsArrayBuffer');");
+    assert_eq!(app.next(), "bytes 99,105");
     // Together with something else it's a copy.
     app.then("read(new Blob([file.slice(1), '!']));");
     assert_eq!(app.next(), "ciào>!");
@@ -981,6 +1004,9 @@ fn reads_and_sends_blobs_in_files() {
     assert!(sent.ends_with("\r\n\r\nci"), "{sent}");
 
     fs::write(&path, "<").unwrap();
+    app.then("file.arrayBuffer().catch(({name, message}) => console.log(`${name}: ${message}`));");
+    let error = app.next();
+    assert!(error.starts_with("NotReadableError: "), "{error}");
     app.then("read(file);");
     let error = app.next();
     assert!(error.ends_with("blob.txt: it became shorter"), "{error}");

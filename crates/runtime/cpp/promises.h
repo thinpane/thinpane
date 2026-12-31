@@ -36,6 +36,14 @@ class TextPromise {
   virtual void reject(rust::Str reason) = 0;
 };
 
+class BytesPromise {
+ public:
+  virtual ~BytesPromise() = default;
+
+  virtual void resolve(rust::Vec<uint8_t> bytes) = 0;
+  virtual void reject(rust::Str reason) = 0;
+};
+
 class ImageQueryPromise {
  public:
   virtual ~ImageQueryPromise() = default;

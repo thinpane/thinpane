@@ -119,8 +119,9 @@ import {TextInput} from 'react-native';
   never pasted: it's up to the app what it does with them.
 - If there are files that the field takes, their paths aren't pasted as text. If an app copied both
   a text and an image of it, like spreadsheets do, only the text is pasted.
-- Each file is a `File`, which `fetch` can send and `FileReader` can read. One from a file manager
-  stays on the disk until then, so reading fails if it's gone. A folder can't be read.
+- Each file is a `File`, which `fetch` can send, and which `arrayBuffer`, `bytes` and `text` read.
+  One from a file manager stays on the disk until then, so reading fails if it's gone. A folder
+  can't be read.
 
 React Native doesn't have these yet. They're from
 [a proposal](https://github.com/react/react-native/pull/60764), so they may still change.
