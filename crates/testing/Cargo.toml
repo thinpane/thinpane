@@ -1,5 +1,5 @@
 [package]
-name = "test-compositor"
+name = "thinpane-testing"
 description = "Runs an app in an invisible window, for tests"
 version = "0.0.0"
 edition.workspace = true

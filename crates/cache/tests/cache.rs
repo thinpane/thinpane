@@ -6,7 +6,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use cache::{Cache, Key};
+use thinpane_cache::{Cache, Key};
 
 const URL: &str = "https://example.com/a.png?token=secret";
 const MINUTE: Duration = Duration::from_secs(60);

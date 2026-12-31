@@ -30,13 +30,13 @@ pub use value::Value;
 
 /// Lines of text, whose letters a component places itself.
 pub mod text {
-    pub use text::{Bar, Cluster, Line, Metrics, Picture, Style};
+    pub use thinpane_text::{Bar, Cluster, Line, Metrics, Picture, Style};
 }
 
 /// All that an app has in Rust, or a package adds to it. It's in JavaScript under its names.
 ///
 /// ```
-/// use native::{Module, Native};
+/// use thinpane_native::{Module, Native};
 ///
 /// fn native() -> Native {
 ///     Native {

@@ -15,7 +15,7 @@
 #include "js_strings.h"
 #include "networking.h"
 #include "promises.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "settler.h"
 #include "selection.h"
 #include "shortcuts.h"

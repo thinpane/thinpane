@@ -8,7 +8,7 @@
 #include <react/bridging/Bridging.h>
 
 #include "js_strings.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "settler.h"
 #include "web_sockets.h"
 

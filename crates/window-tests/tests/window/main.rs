@@ -42,7 +42,7 @@ use std::{
     time::Duration,
 };
 
-use test_compositor::{
+use thinpane_testing::{
     App, Picture,
     bus::{self, Address},
 };

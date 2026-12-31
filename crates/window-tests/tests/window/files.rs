@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use test_compositor::{
+use thinpane_testing::{
     App,
     bus::{self, Address},
 };

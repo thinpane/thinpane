@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use kurbo::{Point, Vec2};
-use runtime::{Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
+use thinpane_runtime::{Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
 use winit::event::FingerId;
 
 use crate::{

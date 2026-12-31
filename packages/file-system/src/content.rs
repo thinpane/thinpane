@@ -8,10 +8,10 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use md5::{Digest, Md5};
-use native::{Bytes, Error};
 use serde::Deserialize;
 use sha1::Sha1;
 use sha2::{Sha256, Sha384, Sha512};
+use thinpane_native::{Bytes, Error};
 
 use crate::{entries::explain, location::to_path};
 

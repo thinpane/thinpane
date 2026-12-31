@@ -1,6 +1,6 @@
 //! Checks that apps can be used by what's in their windows, on any screen.
 
-use test_compositor::{
+use thinpane_testing::{
     App, Key,
     Role::{self, Button, Field, PasswordField, Text},
     State::{Disabled, Focused},

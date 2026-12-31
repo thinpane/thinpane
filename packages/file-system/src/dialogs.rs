@@ -7,8 +7,8 @@ mod others;
 
 use std::path::PathBuf;
 
-use native::Error;
 use serde::Deserialize;
+use thinpane_native::Error;
 
 use crate::location::{to_path, to_uri};
 

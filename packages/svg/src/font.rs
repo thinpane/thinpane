@@ -1,7 +1,7 @@
 //! What letters look like.
 
-use native::text;
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
+use thinpane_native::text;
 
 use crate::length::{Length, read_if_known};
 

@@ -5,8 +5,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use native::{Emitter, Module};
 use serde::{Serialize, Serializer};
+use thinpane_native::{Emitter, Module};
 
 use crate::delegate::{Proxy, Wake};
 

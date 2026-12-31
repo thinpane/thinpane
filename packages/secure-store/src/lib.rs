@@ -3,8 +3,8 @@
 
 mod store;
 
-use native::{Module, Native, app_id};
 use serde::Serialize;
+use thinpane_native::{Module, Native, app_id};
 
 use store::{Error, Problem};
 

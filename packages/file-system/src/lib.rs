@@ -9,7 +9,7 @@ mod handles;
 mod location;
 mod paths;
 
-use native::{Module, Native};
+use thinpane_native::{Module, Native};
 
 use handles::Handles;
 

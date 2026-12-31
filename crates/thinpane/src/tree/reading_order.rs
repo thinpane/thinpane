@@ -90,7 +90,7 @@ fn after_covered(items: Vec<Item>) -> Vec<i32> {
 
 #[cfg(test)]
 mod tests {
-    use runtime::ROOT_TAG;
+    use thinpane_runtime::ROOT_TAG;
 
     use super::super::tests::{insert, view};
     use super::ViewTree;

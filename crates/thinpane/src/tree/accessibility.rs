@@ -6,7 +6,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, CustomAction, Live, Node, NodeId, Rect, Role, Toggled,
 };
 use kurbo::{Affine, Size, Vec2};
-use runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
+use thinpane_runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
 
 use super::{View, ViewTree, placement, size, text_runs::from_id};
 
@@ -688,7 +688,7 @@ fn to_number(number: OptionalNumber) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use accesskit::TreeId;
-    use runtime::{AccessibilityAction, MountOperation};
+    use thinpane_runtime::{AccessibilityAction, MountOperation};
 
     use super::super::tests::{family, insert, view};
     use super::*;

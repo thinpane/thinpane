@@ -1,12 +1,12 @@
 //! Gradients and patterns.
 
-use native::{
+use serde::Deserialize;
+use thinpane_native::{
     Nested,
     anyrender::{Paint, PaintScene, Pattern as Tiles, Scene},
     kurbo::{Affine, Point, Rect, Size, Vec2},
     peniko::{Color, Fill, Gradient as Blend, InterpolationAlphaSpace, Mix},
 };
-use serde::Deserialize;
 
 use crate::{
     Kind, Node,

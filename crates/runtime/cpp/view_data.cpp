@@ -12,7 +12,7 @@
 
 #include "image_view.h"
 #include "modal.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "scroll_view.h"
 #include "text_input.h"
 

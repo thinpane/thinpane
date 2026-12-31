@@ -5,10 +5,12 @@ use std::{mem, ops::Range, sync::Arc};
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::Fill;
-use runtime::{
+use thinpane_runtime::{
     Offset, SubmitBehavior, TextContext, TextInput, TextInputEvent, TextInputEventKind, TextRun,
 };
-use text::{Bounds, Deletion, Editor, Highlight, Motion, TextLayout, Unit, to_whole_pixels};
+use thinpane_text::{
+    Bounds, Deletion, Editor, Highlight, Motion, TextLayout, Unit, to_whole_pixels,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{

@@ -1,5 +1,5 @@
 [package]
-name = "runtime"
+name = "thinpane-runtime"
 description = "React Native's C++ runtime, driven from Rust"
 version = "0.0.0"
 edition.workspace = true
@@ -15,10 +15,10 @@ bytes = "1"
 cxx = "1.0.206"
 data-url = "0.3.2"
 encoding_rs = "0.8.44"
-native = { package = "thinpane-native", path = "../native" }
-network = { path = "../network" }
 peniko = "0.6"
-text = { path = "../text" }
+thinpane-native = { path = "../native" }
+thinpane-network = { path = "../network" }
+thinpane-text = { path = "../text" }
 url = "2.5.9"
 
 [dev-dependencies]

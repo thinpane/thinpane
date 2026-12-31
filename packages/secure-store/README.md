@@ -15,13 +15,13 @@ Add it to `Cargo.toml`:
 
 ```toml
 [dependencies]
-secure_store = { package = "thinpane-secure-store", path = "node_modules/@thinpane/secure-store" }
+thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
 ```
 
 And to `src/main.rs`:
 
 ```rust
-native: &[secure_store::native],
+native: &[thinpane_secure_store::native],
 ```
 
 Then use it in JavaScript:

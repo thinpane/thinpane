@@ -29,7 +29,7 @@ use anyrender::{
 use anyrender_skia::SkiaWindowRenderer;
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::{Color, Fill};
-use runtime::{
+use thinpane_runtime::{
     ColorScheme, LayoutDirection, Modifiers, Paste, Preferences, ROOT_TAG, Runtime, WindowMetrics,
     WindowRequest, WindowShape, WindowState,
 };
@@ -245,7 +245,7 @@ pub fn create(
     surroundings.apply(&*window);
     let accessibility = Accessibility::new(&*window, opening.root, proxy);
     window.set_visible(true);
-    native::set_window(&window, window.clone());
+    thinpane_native::set_window(&window, window.clone());
     (window, accessibility)
 }
 
@@ -618,7 +618,7 @@ impl OpenWindow {
                 }
                 self.is_focused = is_focused;
                 if is_focused {
-                    native::set_window(&self.window, self.window.clone());
+                    thinpane_native::set_window(&self.window, self.window.clone());
                 }
                 self.update_surroundings();
                 self.report_metrics(font_scale);

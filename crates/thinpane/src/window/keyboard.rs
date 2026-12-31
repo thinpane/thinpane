@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use kurbo::Vec2;
-use runtime::{KeyPress, Modifiers};
+use thinpane_runtime::{KeyPress, Modifiers};
 use winit::{
     event::{ElementState, KeyEvent},
     keyboard::{Key, NamedKey},

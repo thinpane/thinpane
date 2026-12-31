@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use cxx::SharedPtr;
-use network::Client;
+use thinpane_network::Client;
 use url::Url;
 
 use crate::{ffi, sockets::Sockets};

@@ -239,7 +239,7 @@ fn nearest(scroll: f64, space: f64, start: f64, end: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use runtime::MountOperation;
+    use thinpane_runtime::MountOperation;
 
     use super::super::tests::{data, family, view};
     use super::*;

@@ -13,13 +13,13 @@ Add it to `Cargo.toml`:
 
 ```toml
 [dependencies]
-svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }
+thinpane-svg = { path = "node_modules/@thinpane/svg" }
 ```
 
 And to `src/main.rs`:
 
 ```rust
-native: &[svg::native],
+native: &[thinpane_svg::native],
 ```
 
 Then use `react-native-svg` as anywhere else.

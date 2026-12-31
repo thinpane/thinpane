@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use native::Error;
+use thinpane_native::Error;
 
 use crate::{entries::explain, location::to_uri};
 
@@ -13,7 +13,7 @@ use crate::{entries::explain, location::to_uri};
 fn own(shared: Option<PathBuf>) -> Result<PathBuf, Error> {
     let folder = shared
         .ok_or("the system has no folder for it")?
-        .join(native::app_id());
+        .join(thinpane_native::app_id());
     fs::create_dir_all(&folder).map_err(|error| explain("create", &folder, &error))?;
     Ok(folder)
 }

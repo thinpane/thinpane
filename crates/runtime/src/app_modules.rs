@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, rc::Rc, sync::Arc, vec};
 
 use cxx::UniquePtr;
-use native::{Event, Module, Value, set_rendered};
+use thinpane_native::{Event, Module, Value, set_rendered};
 
 use crate::{
     app_components::RenderedElements,

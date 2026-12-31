@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use native::{
+use thinpane_native::{
     Error,
     clipboard::{Answer, Content, Format},
 };
@@ -70,9 +70,9 @@ impl Request {
     }
 }
 
-impl From<native::clipboard::Request> for Request {
-    fn from(request: native::clipboard::Request) -> Self {
-        use native::clipboard::Request;
+impl From<thinpane_native::clipboard::Request> for Request {
+    fn from(request: thinpane_native::clipboard::Request) -> Self {
+        use thinpane_native::clipboard::Request;
 
         match request {
             Request::Write(content, answer) => Self::Write(Board::Clipboard, content, answer),

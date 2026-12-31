@@ -6,7 +6,7 @@ use std::{
     slice,
 };
 
-use native::{
+use thinpane_native::{
     Context, Nested,
     kurbo::{Affine, Point, Rect, Shape as _, Size, Vec2},
 };

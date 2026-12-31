@@ -7,8 +7,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use native::Error;
 use serde::{Deserialize, Serialize};
+use thinpane_native::Error;
 
 use crate::location::{in_folder, to_path, to_uri};
 

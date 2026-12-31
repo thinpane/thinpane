@@ -2,7 +2,7 @@
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TextDirection, TextPosition, TextSelection};
 use kurbo::Vec2;
-use text::{Editor, Span, SpanPosition};
+use thinpane_text::{Editor, Span, SpanPosition};
 
 use super::{
     View, ViewTree,
@@ -156,7 +156,7 @@ fn describe_span(span: &Span, text: &str, offset: Vec2) -> Node {
 mod tests {
     use accesskit::{ActionData, ActionRequest, TreeId};
     use kurbo::Size;
-    use runtime::{Accessibility, MountOperation, ROOT_TAG};
+    use thinpane_runtime::{Accessibility, MountOperation, ROOT_TAG};
 
     use super::super::tests::{insert, set_text, view};
     use super::*;

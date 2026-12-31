@@ -3,7 +3,7 @@
 use std::{num::NonZeroUsize, sync::Arc};
 
 use kurbo::{Point, Rect};
-use text::{
+use thinpane_text::{
     Bounds, Deletion, Editor, Motion, Paragraph, Run, SpanPosition, Style, TextContext, Unit,
 };
 

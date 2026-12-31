@@ -23,7 +23,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 ///
 /// ```
 /// use std::fs;
-/// use native::Module;
+/// use thinpane_native::Module;
 ///
 /// fn files() -> Module {
 ///     Module::new("Files")

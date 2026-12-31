@@ -9,7 +9,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use native::Error;
+use thinpane_native::Error;
 use zbus::{
     blocking::{Connection, Proxy},
     zvariant::{OwnedValue, Value},
@@ -61,7 +61,7 @@ pub fn show(options: &Options) -> Result<Option<Vec<PathBuf>>, Error> {
     }
 
     // Has to be kept for as long as the dialog is there.
-    let parent = native::window().and_then(|window| Parent::of(&window));
+    let parent = thinpane_native::window().and_then(|window| Parent::of(&window));
     let parent_name = parent.as_ref().map_or("", Parent::name);
     let chooser = "org.freedesktop.portal.FileChooser";
     let title = "";

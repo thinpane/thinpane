@@ -7,13 +7,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ::text::{
-    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, Line, LineBreak, LineStyle,
-    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment, follow_change,
-};
 use peniko::{
     Color,
     kurbo::{Point, Size, Vec2},
+};
+use thinpane_text::{
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, Line, LineBreak, LineStyle,
+    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment, follow_change,
 };
 
 use crate::ffi::{
@@ -23,7 +23,7 @@ use crate::ffi::{
 
 /// The fonts that text is laid out with. React Native does that on any thread.
 #[derive(Clone)]
-pub struct TextContext(Arc<Mutex<::text::TextContext>>);
+pub struct TextContext(Arc<Mutex<thinpane_text::TextContext>>);
 
 impl fmt::Debug for TextContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -35,7 +35,7 @@ pub struct LayoutHandle(pub Arc<TextLayout>);
 
 impl TextContext {
     pub(crate) fn new(fonts: &[FontFile]) -> Self {
-        Self(Arc::new(Mutex::new(::text::TextContext::new(fonts))))
+        Self(Arc::new(Mutex::new(thinpane_text::TextContext::new(fonts))))
     }
 
     /// Lays out what's in a `TextInput`. All of it is there to be edited, in lines that

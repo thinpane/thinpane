@@ -1,12 +1,12 @@
 //! Clip paths and masks.
 
-use native::{
+use serde::Deserialize;
+use thinpane_native::{
     Nested,
     anyrender::{MaskMode, PaintScene, Scene},
     kurbo::{Affine, BezPath, Rect},
     peniko::Fill,
 };
-use serde::Deserialize;
 
 use crate::{
     Kind, Node,

@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use runtime::{Blobs, Directory, FileBlob};
+use thinpane_runtime::{Blobs, Directory, FileBlob};
 use url::Url;
 
 /// Where the files are that another app gave the addresses of. Others are left out.

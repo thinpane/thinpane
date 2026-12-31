@@ -11,7 +11,7 @@ use crate::{Error, Value, serialize};
 ///
 /// ```
 /// use std::{thread, time::Duration};
-/// use native::{Emitter, Module};
+/// use thinpane_native::{Emitter, Module};
 ///
 /// fn clock() -> Module {
 ///     let ticks = Emitter::new();

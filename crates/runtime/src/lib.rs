@@ -15,10 +15,10 @@ mod transaction;
 
 use std::sync::Arc;
 
-use ::text::FontFile;
 use cxx::{SharedPtr, UniquePtr};
-use native::{Event, Native};
-use network::Client;
+use thinpane_native::{Event, Native};
+use thinpane_network::Client;
+use thinpane_text::FontFile;
 use url::Url;
 
 use app_components::AppComponents;

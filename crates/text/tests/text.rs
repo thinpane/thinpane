@@ -3,7 +3,7 @@ use std::{io::ErrorKind, num::NonZeroUsize, path::Path};
 use anyrender::{Paint, Scene, recording::GlyphRunCommand, recording::RenderCommand};
 use kurbo::{Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::Color;
-use text::{
+use thinpane_text::{
     Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, LineBreak, LineStyle,
     Paragraph, Run, Shadow, Style, TextContext, TextLayout, Transform, VerticalAlignment,
 };

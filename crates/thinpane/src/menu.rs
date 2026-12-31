@@ -7,8 +7,8 @@ use anyrender::{
 };
 use kurbo::{Affine, Point, Rect, RoundedRect, Size, Stroke, Vec2};
 use peniko::{Color, Fill};
-use runtime::TextContext;
-use text::{Style, TextLayout};
+use thinpane_runtime::TextContext;
+use thinpane_text::{Style, TextLayout};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::{keys::Edit, words::WORDS};

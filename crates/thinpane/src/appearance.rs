@@ -4,7 +4,7 @@ use std::{sync::mpsc::channel, time::Duration};
 
 use mundy::{AccentColor, Contrast, Interest, ReducedMotion, Subscription};
 use peniko::Color;
-use runtime::{ColorScheme, Preferences};
+use thinpane_runtime::{ColorScheme, Preferences};
 use winit::window::Theme;
 
 use crate::{

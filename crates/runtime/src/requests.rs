@@ -11,7 +11,7 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use cxx::UniquePtr;
 use data_url::DataUrl;
 use encoding_rs::{Decoder, Encoding, UTF_8};
-use network::{Body, Client, Error, Event, Request, Response, Sending};
+use thinpane_network::{Body, Client, Error, Event, Request, Response, Sending};
 use url::Url;
 
 use crate::{

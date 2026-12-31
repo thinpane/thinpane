@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use test_compositor::{Address, DriveOptions, Picture, Request, keep_open};
+use thinpane_testing::{Address, DriveOptions, Picture, Request, keep_open};
 
 use crate::{command, output};
 

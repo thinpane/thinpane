@@ -4,8 +4,8 @@
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, Size};
 use peniko::{Color, Fill};
-use runtime::TextContext;
-use text::Style;
+use thinpane_runtime::TextContext;
+use thinpane_text::Style;
 
 const MARGIN: f64 = 24.0;
 const TITLE_SIZE: f32 = 20.0;

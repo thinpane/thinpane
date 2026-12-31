@@ -4,7 +4,7 @@ mod files;
 mod html;
 mod image;
 
-use native::{
+use thinpane_native::{
     Error, Module, Native,
     clipboard::{self, Content, Format},
 };

@@ -10,13 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cache::Cache;
-use native::Native;
-use network::Client;
-use runtime::{
+use thinpane_cache::Cache;
+use thinpane_native::Native;
+use thinpane_network::Client;
+use thinpane_runtime::{
     ColorScheme, Debugger, ImageRequest, Preferences, ROOT_TAG, Runtime, WindowRequest, WindowShape,
 };
-use text::FontFile;
+use thinpane_text::FontFile;
 use url::Url;
 use winit::{
     application::ApplicationHandler,
@@ -62,7 +62,7 @@ pub fn run(
     let mut event_loop = EventLoop::new()?;
     let (proxy, wakes) = Proxy::new(event_loop.create_proxy());
     let clipboard_proxy = proxy.clone();
-    native::clipboard::serve(move |request| {
+    thinpane_native::clipboard::serve(move |request| {
         clipboard_proxy.send(Wake::Clipboard(request.into()));
     });
     // All are asked for at the same time.

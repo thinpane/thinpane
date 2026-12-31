@@ -7,7 +7,7 @@
 #include <react/renderer/graphics/PlatformColorParser.h>
 
 #include "js_strings.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 
 namespace thinpane {
 

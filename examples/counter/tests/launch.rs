@@ -3,7 +3,7 @@
 
 use std::{path::Path, process::Command};
 
-use test_compositor::{App, Role::Button};
+use thinpane_testing::{App, Role::Button};
 
 const BUTTON: [u8; 3] = [0x1f, 0x6f, 0xeb];
 const PRESSED_BUTTON: [u8; 3] = [0x0b, 0x3d, 0x91];

@@ -16,9 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use test_compositor::App;
+use thinpane_testing::App;
 #[cfg(debug_assertions)]
-use test_compositor::{DriveOptions, Key, Picture};
+use thinpane_testing::{DriveOptions, Key, Picture};
 
 #[cfg(debug_assertions)]
 use crate::assert_picture;

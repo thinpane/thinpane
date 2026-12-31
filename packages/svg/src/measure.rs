@@ -1,12 +1,12 @@
 //! What JavaScript can ask about elements, like `getBBox`.
 
-use native::{
+use serde::{Deserialize, Serialize};
+use thinpane_native::{
     Module, Nested,
     kurbo::{Affine, BezPath, ParamCurve, ParamCurveArclen, PathSeg, Point, Rect},
     peniko::Fill,
     with_rendered,
 };
-use serde::{Deserialize, Serialize};
 
 use crate::{
     Kind, Node, Svg,
@@ -243,7 +243,7 @@ impl<'a> Document<'a> {
         let clip = match self.clip(node, place, style) {
             Clip::Nothing => return bounds,
             Clip::Everything => None,
-            Clip::Path(_, path) => Some(native::kurbo::Shape::bounding_box(&path)),
+            Clip::Path(_, path) => Some(thinpane_native::kurbo::Shape::bounding_box(&path)),
             Clip::Shapes(clip, shapes, _following) => {
                 let bounds = self.bounds(clip, shapes, place, &style.silhouette(), false);
                 bounds.map(|bounds| clip.attributes.transform.transform_rect_bbox(bounds))
@@ -286,7 +286,7 @@ impl<'a> Document<'a> {
                 return;
             }
             Kind::Image(image) => {
-                let area = native::kurbo::Shape::to_path(&image.area(place), ACCURACY);
+                let area = thinpane_native::kurbo::Shape::to_path(&image.area(place), ACCURACY);
                 outline.extend(place.transform * area);
                 return;
             }

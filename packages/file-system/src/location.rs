@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use native::Error;
+use thinpane_native::Error;
 use url::Url;
 
 pub fn is_uri(text: &str) -> bool {

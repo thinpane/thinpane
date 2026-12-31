@@ -8,7 +8,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use test_compositor::App;
+use thinpane_testing::App;
 
 const SHAPE: &str = r##"<Svg width={20} height={20}>
         <Rect width={20} height={20} fill={Paths.document.exists ? '#00ff00' : '#ff0000'} />
@@ -35,15 +35,15 @@ fn add_packages(app: &Path) {
         "Cargo.toml",
         "[dependencies]",
         r#"[dependencies]
-clipboard = { package = "thinpane-clipboard", path = "node_modules/@thinpane/clipboard" }
-file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
-secure_store = { package = "thinpane-secure-store", path = "node_modules/@thinpane/secure-store" }
-svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
+thinpane-clipboard = { path = "node_modules/@thinpane/clipboard" }
+thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
+thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
+thinpane-svg = { path = "node_modules/@thinpane/svg" }"#,
     );
     replace(
         "src/main.rs",
         "..App::default()",
-        "native: &[clipboard::native, file_system::native, secure_store::native, svg::native],
+        "native: &[thinpane_clipboard::native, thinpane_file_system::native, thinpane_secure_store::native, thinpane_svg::native],
         ..App::default()",
     );
     replace(

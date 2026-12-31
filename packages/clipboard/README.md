@@ -12,13 +12,13 @@ Add it to `Cargo.toml`:
 
 ```toml
 [dependencies]
-clipboard = { package = "thinpane-clipboard", path = "node_modules/@thinpane/clipboard" }
+thinpane-clipboard = { path = "node_modules/@thinpane/clipboard" }
 ```
 
 And to `src/main.rs`:
 
 ```rust
-native: &[clipboard::native],
+native: &[thinpane_clipboard::native],
 ```
 
 Then use it in JavaScript:

@@ -10,7 +10,7 @@
 #include "feature_flags.h"
 #include "js_strings.h"
 #include "js_thread.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "socket_listener.h"
 
 namespace thinpane {

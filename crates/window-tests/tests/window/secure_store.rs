@@ -1,6 +1,6 @@
 //! Checks what `@thinpane/secure-store` does, with a keyring that isn't the user's.
 
-use test_compositor::{Answer, App, Keyring, Role::Button};
+use thinpane_testing::{Answer, App, Keyring, Role::Button};
 
 use crate::command;
 

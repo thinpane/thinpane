@@ -9,7 +9,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use network::{Client, Error, Message, Request, Socket, SocketEvent, SocketRequest};
+use thinpane_network::{Client, Error, Message, Request, Socket, SocketEvent, SocketRequest};
 use tungstenite::{
     WebSocket, accept_hdr,
     handshake::server,
@@ -208,7 +208,7 @@ fn shares_cookies_and_picks_protocols() {
     let _sending = client.send(Request::get(format!("http://{address}/")), move |event| {
         let _ = sender.send(event);
     });
-    while events.recv_timeout(LONG).unwrap() != network::Event::Done {}
+    while events.recv_timeout(LONG).unwrap() != thinpane_network::Event::Done {}
 
     let request = SocketRequest {
         url: format!("ws://{address}/socket"),

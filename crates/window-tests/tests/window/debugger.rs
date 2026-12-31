@@ -9,9 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use network::{Client, Message, Socket, SocketEvent, SocketRequest};
 use serde_json::{Value, json};
-use test_compositor::{App, Picture};
+use thinpane_network::{Client, Message, Socket, SocketEvent, SocketRequest};
+use thinpane_testing::{App, Picture};
 
 use crate::{
     assert_picture,

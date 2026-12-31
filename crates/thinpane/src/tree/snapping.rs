@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use kurbo::Vec2;
-use runtime::Snapping;
+use thinpane_runtime::Snapping;
 
 use super::{
     ViewTree,
@@ -256,7 +256,7 @@ impl ViewTree {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{Offset, ROOT_TAG};
+    use thinpane_runtime::{Offset, ROOT_TAG};
 
     use super::super::tests::{insert, view};
     use super::*;

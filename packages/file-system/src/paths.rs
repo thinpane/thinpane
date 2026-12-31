@@ -3,8 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use native::Error;
 use serde::Serialize;
+use thinpane_native::Error;
 
 use crate::location::{self, is_uri};
 

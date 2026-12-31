@@ -1,12 +1,12 @@
 //! Images in a drawing.
 
-use native::{
+use serde::Deserialize;
+use thinpane_native::{
     ImageSource, Nested,
     anyrender::{AntiAliasing, Paint, PaintScene, Scene},
     kurbo::{Affine, Rect, Size, Vec2},
     peniko::{Fill, ImageBrushRef, ImageSampler},
 };
-use serde::Deserialize;
 
 use crate::{
     document::{Document, Place},

@@ -3,8 +3,8 @@
 use std::time::Instant;
 
 use kurbo::{Point, Vec2};
-use runtime::ScrollPhase;
-use text::Unit;
+use thinpane_runtime::ScrollPhase;
+use thinpane_text::Unit;
 use winit::event::{FingerId, TouchPhase};
 
 use super::{OpenWindow, title_bar::TitleBarPress};

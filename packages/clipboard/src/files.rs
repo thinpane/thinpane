@@ -1,6 +1,6 @@
 //! The addresses of files.
 
-use native::Error;
+use thinpane_native::Error;
 use url::Url;
 
 /// Leaves out what's somewhere else, like on the web.

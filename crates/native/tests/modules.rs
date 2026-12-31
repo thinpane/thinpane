@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, slice, sync::mpsc::channel};
 
-use native::{Bytes, Emitter, Module, Value};
 use serde::{Deserialize, Serialize};
+use thinpane_native::{Bytes, Emitter, Module, Value};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

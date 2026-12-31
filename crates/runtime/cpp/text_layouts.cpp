@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "view_data.h"
 
 namespace thinpane {

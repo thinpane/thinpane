@@ -1,6 +1,6 @@
 //! Checks what screen readers are told, by standing in for one.
 
-use test_compositor::{
+use thinpane_testing::{
     Act, App, By, Key,
     Role::{
         Button, Field, Group, Heading, MenuItem, PasswordField, Progress, Slider, Switch, Text,

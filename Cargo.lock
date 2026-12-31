@@ -730,17 +730,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cache"
-version = "0.0.0"
-dependencies = [
- "bytes",
- "http",
- "http-cache-semantics",
- "sha2 0.11.3",
- "url",
-]
-
-[[package]]
 name = "calloop"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1074,8 +1063,8 @@ name = "counter"
 version = "0.0.0"
 dependencies = [
  "test-bundle",
- "test-compositor",
  "thinpane",
+ "thinpane-testing",
 ]
 
 [[package]]
@@ -2219,16 +2208,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "images"
-version = "0.0.0"
-dependencies = [
- "fast_image_resize",
- "image",
- "moxcms",
- "peniko",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2642,23 +2621,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
-]
-
-[[package]]
-name = "network"
-version = "0.0.0"
-dependencies = [
- "bytes",
- "flate2",
- "futures-util",
- "http-body",
- "hyper",
- "rcgen",
- "reqwest",
- "rustls",
- "tokio",
- "tokio-tungstenite",
- "tungstenite",
 ]
 
 [[package]]
@@ -3892,31 +3854,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "runtime"
-version = "0.0.0"
-dependencies = [
- "anyrender",
- "base64",
- "blocking",
- "bytes",
- "cc",
- "cmake",
- "cxx",
- "cxx-build",
- "data-url",
- "dunce",
- "encoding_rs",
- "network",
- "peniko",
- "serde",
- "test-bundle",
- "text",
- "thinpane-native",
- "tungstenite",
- "url",
-]
-
-[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4523,34 +4460,6 @@ name = "test-bundle"
 version = "0.0.0"
 
 [[package]]
-name = "test-compositor"
-version = "0.0.0"
-dependencies = [
- "futures-util",
- "png",
- "rustix",
- "smithay",
- "strsim",
- "tempfile",
- "tokio",
- "zbus",
-]
-
-[[package]]
-name = "text"
-version = "0.0.0"
-dependencies = [
- "anyrender",
- "bytemuck",
- "icu_properties",
- "kurbo",
- "parley",
- "peniko",
- "skrifa",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "thinpane"
 version = "0.0.0"
 dependencies = [
@@ -4559,28 +4468,39 @@ dependencies = [
  "anyrender",
  "anyrender_skia",
  "bytes",
- "cache",
  "data-url",
  "dirs",
  "icu_locale",
- "images",
  "kurbo",
  "mime_guess",
  "mundy",
- "network",
  "open",
  "peniko",
- "runtime",
  "serde",
  "serde_json",
  "sys-locale",
- "text",
+ "thinpane-cache",
+ "thinpane-images",
  "thinpane-native",
+ "thinpane-network",
+ "thinpane-runtime",
+ "thinpane-text",
  "unicode-segmentation",
  "url",
  "windows",
  "winit",
  "zbus",
+]
+
+[[package]]
+name = "thinpane-cache"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-cache-semantics",
+ "sha2 0.11.3",
+ "url",
 ]
 
 [[package]]
@@ -4618,6 +4538,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "thinpane-images"
+version = "0.0.0"
+dependencies = [
+ "fast_image_resize",
+ "image",
+ "moxcms",
+ "peniko",
+]
+
+[[package]]
 name = "thinpane-native"
 version = "0.0.0"
 dependencies = [
@@ -4627,7 +4557,49 @@ dependencies = [
  "peniko",
  "raw-window-handle",
  "serde",
- "text",
+ "thinpane-text",
+]
+
+[[package]]
+name = "thinpane-network"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "futures-util",
+ "http-body",
+ "hyper",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+]
+
+[[package]]
+name = "thinpane-runtime"
+version = "0.0.0"
+dependencies = [
+ "anyrender",
+ "base64",
+ "blocking",
+ "bytes",
+ "cc",
+ "cmake",
+ "cxx",
+ "cxx-build",
+ "data-url",
+ "dunce",
+ "encoding_rs",
+ "peniko",
+ "serde",
+ "test-bundle",
+ "thinpane-native",
+ "thinpane-network",
+ "thinpane-text",
+ "tungstenite",
+ "url",
 ]
 
 [[package]]
@@ -4650,6 +4622,34 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "thinpane-native",
+]
+
+[[package]]
+name = "thinpane-testing"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "png",
+ "rustix",
+ "smithay",
+ "strsim",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "thinpane-text"
+version = "0.0.0"
+dependencies = [
+ "anyrender",
+ "bytemuck",
+ "icu_properties",
+ "kurbo",
+ "parley",
+ "peniko",
+ "skrifa",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -5337,18 +5337,18 @@ name = "window-tests"
 version = "0.0.0"
 dependencies = [
  "image",
- "network",
  "rcgen",
  "rustls",
  "serde",
  "serde_json",
  "test-bundle",
- "test-compositor",
  "thinpane",
  "thinpane-clipboard",
  "thinpane-file-system",
+ "thinpane-network",
  "thinpane-secure-store",
  "thinpane-svg",
+ "thinpane-testing",
  "tokio",
  "zbus",
 ]

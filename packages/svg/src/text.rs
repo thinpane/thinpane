@@ -7,12 +7,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use native::{
+use serde::{Deserialize, Deserializer};
+use thinpane_native::{
     Nested,
     kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2},
     text::{Bar, Line, Picture},
 };
-use serde::{Deserialize, Deserializer};
 
 use crate::{
     Kind, Node,
@@ -476,7 +476,7 @@ impl PlacedText {
 
 #[cfg(test)]
 mod tests {
-    use native::{Context, Host, Image, ImageSource, kurbo::Size, text};
+    use thinpane_native::{Context, Host, Image, ImageSource, kurbo::Size, text};
 
     use super::*;
     use crate::attributes::Attributes;
@@ -518,7 +518,7 @@ mod tests {
             kind: Kind::Text(text),
         };
         let part = |text| {
-            let element = native::Element::Nested(Arc::new(node(text)));
+            let element = thinpane_native::Element::Nested(Arc::new(node(text)));
             Nested::new(0, element, Vec::new())
         };
         let nested: Vec<_> = parts.into_iter().map(part).collect();

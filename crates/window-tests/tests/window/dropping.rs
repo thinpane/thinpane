@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use test_compositor::App;
+use thinpane_testing::App;
 
 use crate::{open, output};
 

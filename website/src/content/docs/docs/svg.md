@@ -14,13 +14,13 @@ Add its Rust part to `Cargo.toml`:
 
 ```toml title="Cargo.toml"
 [dependencies]
-svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }
+thinpane-svg = { path = "node_modules/@thinpane/svg" }
 ```
 
 And to the app in `src/main.rs`:
 
 ```rust
-native: &[svg::native],
+native: &[thinpane_svg::native],
 ```
 
 Then use it as on phones:

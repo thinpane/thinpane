@@ -1,6 +1,6 @@
 //! Lets the portal put a dialog on top of a window.
 
-use native::{
+use thinpane_native::{
     Window,
     raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle},
 };

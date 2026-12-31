@@ -5,10 +5,10 @@ use std::{any::Any, cell::RefCell, sync::Arc};
 
 use anyrender::{PaintScene, Scene};
 use kurbo::{Affine, Point, Size};
-use native::{Context, Element, Host, ImageSource, Nested, View as Component};
 use peniko::Fill;
-use runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
-use text::{Line, Style};
+use thinpane_native::{Context, Element, Host, ImageSource, Nested, View as Component};
+use thinpane_runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
+use thinpane_text::{Line, Style};
 
 use super::ViewTree;
 use crate::{
@@ -52,7 +52,7 @@ impl Host for Tools<'_> {
         self.text.line(text, style)
     }
 
-    fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<native::Image> {
+    fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<thinpane_native::Image> {
         let mut images = self.images?.borrow_mut();
         let index = images.iter().position(|image| image.tag == tag);
         let index = index.unwrap_or_else(|| {
@@ -75,7 +75,7 @@ impl Host for Tools<'_> {
         image.is_used = true;
         image.view.set(to_image(source, image.size));
         let picture = image.view.picture()?;
-        Some(native::Image {
+        Some(thinpane_native::Image {
             size: Size::new(picture.size.0.into(), picture.size.1.into()),
             pixels: picture.pixels.clone(),
         })
@@ -88,10 +88,10 @@ fn to_image(source: &ImageSource, size: Size) -> Image {
         value: value.clone(),
     });
     Image {
-        source: runtime::ImageSource {
+        source: thinpane_runtime::ImageSource {
             uri: source.uri.clone(),
             headers: headers.collect(),
-            ..runtime::ImageSource::default()
+            ..thinpane_runtime::ImageSource::default()
         },
         scale: 1.0,
         resize_mode: if size.is_zero_area() {
@@ -108,7 +108,7 @@ fn to_image(source: &ImageSource, size: Size) -> Image {
         blur: 0.0,
         is_tinted: false,
         tint: 0,
-        default_source: runtime::ImageSource::default(),
+        default_source: thinpane_runtime::ImageSource::default(),
         default_scale: 1.0,
     }
 }

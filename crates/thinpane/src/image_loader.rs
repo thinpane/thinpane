@@ -6,11 +6,11 @@ use std::{
 };
 
 use bytes::Bytes;
-use cache::Cache;
 use data_url::DataUrl;
-use network::Client;
 use peniko::ImageData;
-use runtime::{Blobs, CachedImage, ImageSource};
+use thinpane_cache::Cache;
+use thinpane_network::Client;
+use thinpane_runtime::{Blobs, CachedImage, ImageSource};
 use url::Url;
 
 use crate::{
@@ -207,7 +207,8 @@ impl ImageLoader {
         self.run_with_file(download.as_ref(), visibility, move |file| {
             drop(kept);
             let size = with_file(&source.uri, file, |file| {
-                let image = images::Image::open(file).map_err(|error| error.to_string())?;
+                let image =
+                    thinpane_images::Image::open(file).map_err(|error| error.to_string())?;
                 Ok((image.width(), image.height()))
             });
             on_size(size.map_err(|failure| failure.reason));
@@ -325,7 +326,7 @@ fn describe(uri: &str, reason: &str) -> String {
 }
 
 fn decode(file: &[u8], request: &Request) -> Result<Picture, String> {
-    let image = images::Image::open(file).map_err(|error| error.to_string())?;
+    let image = thinpane_images::Image::open(file).map_err(|error| error.to_string())?;
     let size = (image.width(), image.height());
     let shown = request.placing.place(size);
     let pixels = image
@@ -338,7 +339,7 @@ fn decode(file: &[u8], request: &Request) -> Result<Picture, String> {
     // It's decoded smaller than it's shown when the file has fewer pixels.
     let grown_x = shown.width as f32 / pixels.width as f32;
     let grown_y = shown.height as f32 / pixels.height as f32;
-    let pixels = images::blur(&pixels, blur / (grown_x * grown_y).sqrt());
+    let pixels = thinpane_images::blur(&pixels, blur / (grown_x * grown_y).sqrt());
     Ok(Picture { size, pixels })
 }
 
@@ -386,7 +387,7 @@ mod tests {
         thread,
     };
 
-    use runtime::ResizeMode;
+    use thinpane_runtime::ResizeMode;
 
     use super::*;
 

@@ -1,7 +1,7 @@
 //! Opening and using the menu of a text.
 
 use kurbo::Point;
-use runtime::{ColorScheme, LayoutDirection};
+use thinpane_runtime::{ColorScheme, LayoutDirection};
 use winit::event::MouseButton;
 
 use super::OpenWindow;

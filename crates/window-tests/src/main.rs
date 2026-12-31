@@ -44,10 +44,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         ))],
         native: &[
             native,
-            clipboard::native,
-            file_system::native,
-            secure_store::native,
-            svg::native,
+            thinpane_clipboard::native,
+            thinpane_file_system::native,
+            thinpane_secure_store::native,
+            thinpane_svg::native,
         ],
         ..App::default()
     })

@@ -49,11 +49,11 @@ use std::{
     path::{self, Path},
 };
 
-use native::Native;
-use text::FontFile;
+use thinpane_native::Native;
+use thinpane_text::FontFile;
 use url::Url;
 
-pub use native;
+pub use thinpane_native as native;
 
 /// An app from a bundle made by Metro. It needs an `id`, a `component` and a `bundle`, and
 /// `..App::default()` can fill in the rest.
@@ -140,7 +140,7 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     if !is_valid_id(app.id) {
         return Err(format!("`{}` isn't an identifier like `org.example.app`", app.id).into());
     }
-    native::set_app_id(app.id);
+    thinpane_native::set_app_id(app.id);
     let load = |path: &&Path| {
         FontFile::load(path)
             .map_err(|error| format!("failed to load the font {}: {error}", path.display()))

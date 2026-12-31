@@ -7,9 +7,9 @@ use image::{
     ColorType, DynamicImage, GrayImage, ImageBuffer, ImageEncoder, Luma, Rgb,
     codecs::png::PngEncoder,
 };
-use images::{Error, Image, blur, tint};
 use moxcms::ColorProfile;
 use peniko::{ImageAlphaType, ImageData, ImageFormat};
+use thinpane_images::{Error, Image, blur, tint};
 
 const QUARTERS: [[u8; 4]; 4] = [
     [255, 0, 0, 255],

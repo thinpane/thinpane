@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use test_compositor::{App, Key, Picture};
+use thinpane_testing::{App, Key, Picture};
 
 use crate::{command, title_bar::assert_surroundings};
 

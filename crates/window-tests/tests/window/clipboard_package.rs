@@ -1,6 +1,6 @@
 //! Checks what `@thinpane/clipboard` does.
 
-use test_compositor::{App, Board, Role::Button};
+use thinpane_testing::{App, Board, Role::Button};
 
 use crate::open;
 

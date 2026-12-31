@@ -10,7 +10,7 @@
 #include "js_strings.h"
 #include "js_thread.h"
 #include "promises.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "settler.h"
 
 namespace thinpane {

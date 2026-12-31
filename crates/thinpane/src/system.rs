@@ -2,7 +2,7 @@
 
 use std::env::{self, consts::OS};
 
-use native::Module;
+use thinpane_native::Module;
 
 /// Set by what uses the app instead of a person.
 const TESTING: &str = "THINPANE_TESTING";

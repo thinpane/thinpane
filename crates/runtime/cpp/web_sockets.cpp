@@ -9,7 +9,7 @@
 
 #include "device_events.h"
 #include "js_strings.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "socket_listener.h"
 
 namespace thinpane {

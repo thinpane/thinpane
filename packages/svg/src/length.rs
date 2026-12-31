@@ -2,11 +2,11 @@
 
 use std::fmt;
 
-use native::kurbo::Size;
 use serde::{
     Deserialize, Deserializer,
     de::{Error, IgnoredAny, Visitor},
 };
+use thinpane_native::kurbo::Size;
 
 use crate::font::DEFAULT_FONT_SIZE;
 

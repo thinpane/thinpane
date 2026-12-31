@@ -7,7 +7,7 @@ use std::{
 };
 
 use kurbo::{Affine, Point, Vec2};
-use runtime::Scrolling;
+use thinpane_runtime::Scrolling;
 
 use super::{
     ViewTree,
@@ -252,7 +252,7 @@ impl ViewTree {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{MountOperation, Offset};
+    use thinpane_runtime::{MountOperation, Offset};
 
     use super::super::tests::{data, hit, nested_scroll_views};
     use super::*;

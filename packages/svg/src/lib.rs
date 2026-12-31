@@ -17,8 +17,8 @@ mod style;
 mod text;
 mod view_box;
 
-use native::{Component, Context, Native};
 use serde::{Deserialize, de::DeserializeOwned};
+use thinpane_native::{Component, Context, Native};
 
 use attributes::{Attributes, Rgba};
 use clip::Mask;

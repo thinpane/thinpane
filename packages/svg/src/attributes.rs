@@ -1,10 +1,10 @@
 //! What every element can have.
 
-use native::{
+use serde::{Deserialize, Deserializer};
+use thinpane_native::{
     kurbo::{Affine, Cap, Join},
     peniko::{Color, Fill},
 };
-use serde::{Deserialize, Deserializer};
 
 use crate::{
     find::Touchable,

@@ -19,7 +19,7 @@ mod linux {
     };
 
     use image::{Rgb, RgbImage};
-    use test_compositor::{App, Picture};
+    use thinpane_testing::{App, Picture};
 
     pub fn main() {
         let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join("frames.bundle");

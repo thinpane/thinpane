@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use test_compositor::{
+use thinpane_testing::{
     App, Board, Key,
     Role::{Field, MenuItem},
 };

@@ -1,7 +1,7 @@
 //! Finds the views at a point.
 
 use kurbo::{Affine, Point, Shape};
-use runtime::{Cursor, PointerEvents};
+use thinpane_runtime::{Cursor, PointerEvents};
 
 use super::{Extent, Text, View, ViewTree, placement};
 use crate::boxes;
@@ -149,7 +149,7 @@ impl ViewTree {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{CornerRadius, Transform};
+    use thinpane_runtime::{CornerRadius, Transform};
 
     use super::super::tests::{data, family, hit};
     use super::*;

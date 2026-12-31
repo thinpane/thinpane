@@ -3,8 +3,8 @@
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, Point, Rect, RoundedRect, Size, Vec2};
 use peniko::{Color, Fill};
-use runtime::TextContext;
-use text::{Style, TextLayout};
+use thinpane_runtime::TextContext;
+use thinpane_text::{Style, TextLayout};
 
 const FONT_SIZE: f32 = 14.0;
 /// Between the sign's edge and its text.

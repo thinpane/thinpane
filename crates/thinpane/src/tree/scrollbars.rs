@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Vec2};
-use runtime::ViewData;
+use thinpane_runtime::ViewData;
 
 use super::{Target, View, ViewTree};
 use crate::{

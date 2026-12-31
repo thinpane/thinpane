@@ -1,5 +1,5 @@
 [package]
-name = "text"
+name = "thinpane-text"
 description = "Text layout and drawing"
 version = "0.0.0"
 edition.workspace = true

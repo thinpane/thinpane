@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use test_compositor::{Board, Key, Picture};
+use thinpane_testing::{Board, Key, Picture};
 
 use crate::{assert_picture, clipboard, open, wait};
 

@@ -348,7 +348,7 @@ impl ViewTree {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{MountOperation, Offset, ROOT_TAG};
+    use thinpane_runtime::{MountOperation, Offset, ROOT_TAG};
 
     use super::super::tests::{insert, view};
     use super::*;

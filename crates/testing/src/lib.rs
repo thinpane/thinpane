@@ -4,7 +4,7 @@
 //!
 //! ```no_run
 //! # use std::process::Command;
-//! use test_compositor::{App, Role::{Button, Field}};
+//! use thinpane_testing::{App, Role::{Button, Field}};
 //!
 //! let mut app = App::launch(Command::new("target/debug/app"), 1100, 720, 1.0);
 //! app.type_into(Field.named("Message"), "Hello");

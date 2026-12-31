@@ -1,6 +1,6 @@
 //! Checks how input methods and keys for accents type.
 
-use test_compositor::{App, Board, Key};
+use thinpane_testing::{App, Board, Key};
 
 use crate::{assert_picture, clipboard::has_length, open};
 

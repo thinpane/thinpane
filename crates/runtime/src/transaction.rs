@@ -2,8 +2,8 @@
 
 use std::{ops::Range, sync::Arc};
 
-use ::text::TextLayout;
-use native::Element;
+use thinpane_native::Element;
+use thinpane_text::TextLayout;
 
 use crate::{
     app_components::ElementHandle,

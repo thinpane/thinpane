@@ -1,5 +1,5 @@
 [package]
-name = "network"
+name = "thinpane-network"
 description = "Sends HTTP requests, and opens WebSockets"
 version = "0.0.0"
 edition.workspace = true

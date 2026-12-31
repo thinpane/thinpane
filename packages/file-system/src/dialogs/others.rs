@@ -2,14 +2,14 @@
 
 use std::path::PathBuf;
 
-use native::Error;
 use rfd::FileDialog;
+use thinpane_native::Error;
 
 use super::Options;
 
 pub fn show(options: &Options) -> Result<Option<Vec<PathBuf>>, Error> {
     let mut dialog = FileDialog::new();
-    if let Some(window) = native::window() {
+    if let Some(window) = thinpane_native::window() {
         dialog = dialog.set_parent(&window);
     }
     if let Some(folder) = options.folder()? {

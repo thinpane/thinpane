@@ -415,7 +415,7 @@ enum Name {
 /// Which element is meant. A name alone is enough if only one element has it:
 ///
 /// ```
-/// # use test_compositor::{Query, Role::{Button, Dialog}, State::Focused};
+/// # use thinpane_testing::{Query, Role::{Button, Dialog}, State::Focused};
 /// # let queries: [Query; 5] = [
 /// "Create link".into(),
 /// Button.named("Create link"),

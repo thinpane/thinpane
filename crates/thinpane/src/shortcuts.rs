@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use runtime::{Modifiers, ShortcutOptions};
+use thinpane_runtime::{Modifiers, ShortcutOptions};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 /// By the root views of their windows, and their numbers, which are greater for newer ones.

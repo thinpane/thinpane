@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use kurbo::Vec2;
-use runtime::{Offset, ScrollPhase};
+use thinpane_runtime::{Offset, ScrollPhase};
 use winit::event::{MouseScrollDelta, TouchPhase};
 
 use super::OpenWindow;

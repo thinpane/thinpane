@@ -3,7 +3,7 @@
 use anyrender::Paint;
 use kurbo::{Affine, Point, Size, Vec2};
 use peniko::{Color, ColorStop};
-use runtime::{Gradient, GradientDirection, Length, RadialSize};
+use thinpane_runtime::{Gradient, GradientDirection, Length, RadialSize};
 
 use crate::boxes::visible;
 

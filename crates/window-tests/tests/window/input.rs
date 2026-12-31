@@ -1,6 +1,6 @@
 //! Checks how views respond to the mouse and the keyboard.
 
-use test_compositor::{Board, Key, Picture};
+use thinpane_testing::{Board, Key, Picture};
 
 use crate::{assert_picture, open, open_scaled};
 

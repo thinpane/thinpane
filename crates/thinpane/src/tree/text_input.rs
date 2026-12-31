@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use kurbo::{Point, Rect};
-use runtime::{MountOperation, TextInputEvent};
-use text::Unit;
+use thinpane_runtime::{MountOperation, TextInputEvent};
+use thinpane_text::Unit;
 
 use super::{Target, Text, ViewTree};
 use crate::{

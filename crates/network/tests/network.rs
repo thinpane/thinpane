@@ -14,12 +14,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use network::{Body, Client, Error, Event, Request, Response, Sending};
 use rustls::{
     ServerConfig, ServerConnection, StreamOwned,
     crypto::aws_lc_rs::default_provider,
     pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
 };
+use thinpane_network::{Body, Client, Error, Event, Request, Response, Sending};
 
 /// Longer than anything here takes.
 const LONG: Duration = Duration::from_secs(20);

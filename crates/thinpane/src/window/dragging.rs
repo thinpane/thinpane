@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use kurbo::Point;
-use native::clipboard::Format;
-use runtime::{DragAction, DragEvent};
+use thinpane_native::clipboard::Format;
+use thinpane_runtime::{DragAction, DragEvent};
 use winit::{
     data_transfer::{DataTransferId, TypedData},
     dpi::PhysicalPosition,

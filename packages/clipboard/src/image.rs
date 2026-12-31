@@ -8,8 +8,8 @@ use image::{
     codecs::{jpeg::JpegEncoder, png::PngEncoder},
     metadata::Orientation,
 };
-use native::Error;
 use serde::{Deserialize, Serialize};
+use thinpane_native::Error;
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]

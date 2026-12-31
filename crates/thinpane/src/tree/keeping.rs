@@ -1,6 +1,6 @@
 //! Keeps what's visible in place while the content of a view changes.
 
-use runtime::{Scrolling, ViewData};
+use thinpane_runtime::{Scrolling, ViewData};
 
 use super::{View, ViewTree, scrolling::Along};
 
@@ -123,7 +123,7 @@ impl ViewTree {
 #[cfg(test)]
 mod tests {
     use kurbo::{Point, Vec2};
-    use runtime::{MountOperation, ROOT_TAG};
+    use thinpane_runtime::{MountOperation, ROOT_TAG};
 
     use super::super::tests::{insert, view};
     use super::*;

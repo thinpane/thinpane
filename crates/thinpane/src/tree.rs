@@ -23,10 +23,10 @@ mod text_input;
 mod text_runs;
 
 use kurbo::{Affine, Rect, Size, Vec2};
-use runtime::{
+use thinpane_runtime::{
     Accessibility, ERRORS_ROOT_TAG, MountOperation, Offset, TextCursor, TextLink, ViewData,
 };
-use text::TextLayout;
+use thinpane_text::TextLayout;
 
 use crate::{
     boxes, filter,
@@ -531,11 +531,11 @@ pub fn size(data: &ViewData) -> Size {
 mod tests {
     use anyrender::{Scene, recording::RenderCommand};
     use kurbo::Point;
-    use runtime::{
+    use thinpane_runtime::{
         BorderStyle, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges, Frame, Offset, Outline,
         PointerEvents, ROOT_TAG, Scrolling, SelectionRole, Snapping, Transform,
     };
-    use text::{Bounds, Paragraph, Run, Style, TextContext};
+    use thinpane_text::{Bounds, Paragraph, Run, Style, TextContext};
 
     use super::*;
 
@@ -572,7 +572,7 @@ mod tests {
             filters: Vec::new(),
             backdrop_filters: Vec::new(),
             opacity: 1.0,
-            blend_mode: runtime::BlendMode::Normal,
+            blend_mode: thinpane_runtime::BlendMode::Normal,
             isolated: false,
             corner_radii: CornerRadii {
                 top_left: sharp,

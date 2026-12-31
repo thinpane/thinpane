@@ -13,8 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use native::Native;
-use runtime::{
+use thinpane_native::Native;
+use thinpane_runtime::{
     ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LayoutDirection, LinkRequest,
     LogLevel, Preferences, Runtime, ShortcutOptions, WindowMetrics, WindowRequest,
 };

@@ -1,6 +1,6 @@
 //! Checks libraries that apps use a lot, and that have native code on phones.
 
-use test_compositor::App;
+use thinpane_testing::App;
 
 use crate::open;
 

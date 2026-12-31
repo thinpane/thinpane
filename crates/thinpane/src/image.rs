@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyrender::{AntiAliasing, Paint, PaintScene};
 use kurbo::{Affine, Rect};
 use peniko::{Extend, Fill, ImageBrushRef, ImageData, ImageSampler};
-use runtime::{Frame, Image, ImageSource, ResizeMode};
+use thinpane_runtime::{Frame, Image, ImageSource, ResizeMode};
 
 use crate::downloads::Progress;
 use crate::{
@@ -166,7 +166,7 @@ impl ImageView {
             self.tinted = Some(Tinted {
                 of: shown.clone(),
                 color,
-                pixels: images::tint(&picture.pixels, color),
+                pixels: thinpane_images::tint(&picture.pixels, color),
             });
         }
     }
@@ -372,7 +372,7 @@ impl Placing {
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
 
-    use runtime::Blobs;
+    use thinpane_runtime::Blobs;
 
     use super::*;
 

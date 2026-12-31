@@ -21,7 +21,7 @@ use crate::{
 /// `codegenNativeComponent('Name')`:
 ///
 /// ```
-/// use native::{
+/// use thinpane_native::{
 ///     Component, Context, View,
 ///     anyrender::{AntiAliasing, PaintScene, Scene},
 ///     kurbo::Affine,

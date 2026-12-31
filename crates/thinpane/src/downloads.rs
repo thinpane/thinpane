@@ -8,9 +8,9 @@ use std::{
 };
 
 use bytes::Bytes;
-use cache::{Cache, Found, Key};
-use network::{Client, Event, Request, Sending};
-use runtime::{Blob, Blobs, CacheMode, ImageSource};
+use thinpane_cache::{Cache, Found, Key};
+use thinpane_network::{Client, Event, Request, Sending};
+use thinpane_runtime::{Blob, Blobs, CacheMode, ImageSource};
 use url::Url;
 
 use crate::{
@@ -599,7 +599,7 @@ mod tests {
         time::Duration,
     };
 
-    use runtime::HttpHeader;
+    use thinpane_runtime::HttpHeader;
 
     use super::*;
     use crate::visibility::FrameCount;

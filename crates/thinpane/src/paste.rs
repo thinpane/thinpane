@@ -2,11 +2,11 @@
 
 use std::time::SystemTime;
 
-use native::{
+use thinpane_native::{
     Error,
     clipboard::{self, Format},
 };
-use runtime::{Blobs, FileBlob, Paste};
+use thinpane_runtime::{Blobs, FileBlob, Paste};
 
 use crate::files;
 
@@ -56,7 +56,7 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
     let mut paste = Paste::default();
     if formats.contains(&Format::Image)
         && let Some(image) = clipboard::read(Format::Image)?.image
-        && let Some((kind, extension)) = images::kind(&image)
+        && let Some((kind, extension)) = thinpane_images::kind(&image)
         && accepts(accepted, kind)
     {
         paste.files.push(FileBlob {

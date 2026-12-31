@@ -124,14 +124,14 @@ The same is there for `cargo test`:
 
 ```toml title="Cargo.toml"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-test-compositor = { path = "node_modules/thinpane/crates/test-compositor" }
+thinpane-testing = { path = "node_modules/thinpane/crates/testing" }
 ```
 
 ```rust title="tests/window.rs"
 #![cfg(target_os = "linux")]
 
 use std::process::Command;
-use test_compositor::{App, Role::{Button, Field}};
+use thinpane_testing::{App, Role::{Button, Field}};
 
 #[test]
 fn sends_messages() {
@@ -150,7 +150,7 @@ Each app gets an empty keyring, never the user's. To start an app again with wha
 lock the keyring, give it one:
 
 ```rust
-use test_compositor::{Answer, App, Keyring};
+use thinpane_testing::{Answer, App, Keyring};
 
 let keyring = Keyring::default();
 let mut app = App::launch_with_keyring(command(), 800, 600, 1.0, &keyring);

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use kurbo::Size;
 use peniko::ImageData;
 use serde::Deserialize;
-use text::{Line, Style};
+use thinpane_text::{Line, Style};
 
 use crate::Nested;
 

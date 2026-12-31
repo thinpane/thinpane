@@ -7,9 +7,9 @@ use std::{
     time::Duration,
 };
 
-use network::{Client, Event, Request, Sending};
-use runtime::{Debugger, DebuggerEvent, StackFrame};
 use serde::{Deserialize, Serialize};
+use thinpane_network::{Client, Event, Request, Sending};
+use thinpane_runtime::{Debugger, DebuggerEvent, StackFrame};
 use url::Url;
 
 use crate::{
@@ -151,7 +151,7 @@ struct Problem {
 fn send(
     client: &Client,
     request: Request,
-    on_response: impl FnOnce(Result<Response, network::Error>) + Send + 'static,
+    on_response: impl FnOnce(Result<Response, thinpane_network::Error>) + Send + 'static,
 ) -> Sending {
     let mut on_response = Some(on_response);
     let mut response = Response {

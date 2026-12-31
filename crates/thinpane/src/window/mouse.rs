@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use kurbo::Point;
-use text::Unit;
+use thinpane_text::Unit;
 use winit::event::MouseButton;
 
 use super::{OpenWindow, title_bar::TitleBarPress};

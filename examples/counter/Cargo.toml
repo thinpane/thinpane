@@ -18,4 +18,4 @@ thinpane = { path = "../../crates/thinpane" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 test-bundle = { path = "../../crates/test-bundle" }
-test-compositor = { path = "../../crates/test-compositor" }
+thinpane-testing = { path = "../../crates/testing" }

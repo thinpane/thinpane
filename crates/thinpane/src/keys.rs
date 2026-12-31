@@ -1,7 +1,7 @@
 //! What keys are called, and what they do in text.
 
-use runtime::Modifiers;
-use text::{Deletion, Motion};
+use thinpane_runtime::Modifiers;
+use thinpane_text::{Deletion, Motion};
 use winit::keyboard::{Key, NamedKey, PhysicalKey};
 
 use crate::shortcuts::Press;

@@ -5,8 +5,8 @@ use std::thread;
 use std::time::Instant;
 
 use kurbo::Point;
-use runtime::Paste;
-use text::Unit;
+use thinpane_runtime::Paste;
+use thinpane_text::Unit;
 use winit::event::Ime;
 
 use super::{OpenWindow, title_bar::TitleBarPress};

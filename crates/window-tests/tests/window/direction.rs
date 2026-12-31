@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path, process::Command, thread, time::Duration};
 
-use test_compositor::{App, Key, Picture};
+use thinpane_testing::{App, Key, Picture};
 
 use crate::{BUNDLE, TOLERANCE, assert_picture, output};
 

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use test_compositor::{
+use thinpane_testing::{
     App, Board, Key, Picture,
     bus::{self, Address},
 };

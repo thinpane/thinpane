@@ -2,8 +2,8 @@
 
 use std::{borrow::Cow, f64::consts::FRAC_PI_2};
 
-use native::kurbo::{self, Affine, Arc, BezPath, PathEl, Point, Shape as _, Size, Vec2};
 use serde::{Deserialize, Deserializer, de::Error};
+use thinpane_native::kurbo::{self, Affine, Arc, BezPath, PathEl, Point, Shape as _, Size, Vec2};
 
 use crate::length::{Length, Reference};
 

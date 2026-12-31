@@ -4,8 +4,8 @@
 use anyrender::{AntiAliasing, PaintScene};
 use kurbo::{Affine, BezPath, Cap, Circle, Point, Rect, Shape, Size, Stroke, Vec2};
 use peniko::{Color, Fill};
-use runtime::{ColorScheme, TextContext};
-use text::{Style, TextLayout};
+use thinpane_runtime::{ColorScheme, TextContext};
+use thinpane_text::{Style, TextLayout};
 use winit::{
     dpi::LogicalSize,
     event::{FingerId, MouseButton, TouchPhase},

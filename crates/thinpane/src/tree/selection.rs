@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Point, Rect, Size, Vec2};
 use peniko::Color;
-use runtime::{SelectedRows, SelectionRole};
-use text::{Editor, Highlight, Motion, Spot, Unit};
+use thinpane_runtime::{SelectedRows, SelectionRole};
+use thinpane_text::{Editor, Highlight, Motion, Spot, Unit};
 
 use super::{Target, Text, ViewTree, placement, size};
 use crate::{colors, keys::Edit, menu::Offer};
@@ -1090,7 +1090,7 @@ fn in_rows<T>(items: Vec<(Rect, T)>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
-    use runtime::{MountOperation, ROOT_TAG, SelectionRow};
+    use thinpane_runtime::{MountOperation, ROOT_TAG, SelectionRow};
 
     use super::super::tests::{data, insert, set_text, view};
     use super::*;

@@ -2,7 +2,7 @@
 
 use std::{thread, time::Duration};
 
-use runtime::LinkRequest;
+use thinpane_runtime::LinkRequest;
 use url::Url;
 
 /// How long to wait for the system to say that it can't open a link. Some

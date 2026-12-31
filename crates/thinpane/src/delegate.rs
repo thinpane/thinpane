@@ -11,7 +11,7 @@ use std::{
 
 use accesskit::ActionRequest;
 use kurbo::Point;
-use runtime::{
+use thinpane_runtime::{
     ClipboardRequest, ColorScheme, Delegate, DragEvent, ImageRequest, JsError, LinkRequest,
     LogLevel, Paste, Preferences, ShortcutOptions, StackFrame, WindowRequest,
 };

@@ -6,7 +6,7 @@
 #include <react/renderer/components/text/BaseParagraphComponentDescriptor.h>
 #include <react/renderer/core/propsConversions.h>
 
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "text_layouts.h"
 #include "view_data.h"
 

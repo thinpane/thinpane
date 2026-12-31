@@ -7,7 +7,7 @@ use std::{
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use cxx::UniquePtr;
-use network::{Client, Message, Socket, SocketEvent, SocketRequest};
+use thinpane_network::{Client, Message, Socket, SocketEvent, SocketRequest};
 
 use crate::{
     blobs::Blobs,

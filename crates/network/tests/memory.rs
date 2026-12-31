@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use network::{Body, Client, Event, Request};
+use thinpane_network::{Body, Client, Event, Request};
 
 /// How much this process has had at most.
 fn peak_memory() -> u64 {

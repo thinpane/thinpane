@@ -231,8 +231,8 @@ fn scrolled(transform: Affine, scroll: Vec2) -> Affine {
     Affine::translate(-offset.round().to_vec2()) * transform
 }
 
-fn blend(mode: runtime::BlendMode) -> BlendMode {
-    use runtime::BlendMode as Mode;
+fn blend(mode: thinpane_runtime::BlendMode) -> BlendMode {
+    use thinpane_runtime::BlendMode as Mode;
     let mix = match mode {
         Mode::PlusLighter => return Compose::PlusLighter.into(),
         Mode::Multiply => Mix::Multiply,
@@ -258,7 +258,7 @@ fn blend(mode: runtime::BlendMode) -> BlendMode {
 #[cfg(test)]
 mod tests {
     use anyrender::recording::RenderCommand;
-    use runtime::{BoxShadow, Filter, FilterKind, Offset, ROOT_TAG};
+    use thinpane_runtime::{BoxShadow, Filter, FilterKind, Offset, ROOT_TAG};
 
     use super::{
         super::tests::{self, data, drawn, family, insert, nested_scroll_views, view},

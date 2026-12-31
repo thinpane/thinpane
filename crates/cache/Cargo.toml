@@ -1,5 +1,5 @@
 [package]
-name = "cache"
+name = "thinpane-cache"
 description = "Keeps files from the web on disk"
 version = "0.0.0"
 edition.workspace = true

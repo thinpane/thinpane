@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use cxx::UniquePtr;
-use native::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
 use peniko::kurbo::Size;
-use text::{Line, Style};
+use thinpane_native::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
+use thinpane_text::{Line, Style};
 
 use crate::{
     app_modules::to_values,

@@ -7,8 +7,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use native::{Bytes, Error};
 use serde::Deserialize;
+use thinpane_native::{Bytes, Error};
 
 use crate::{entries::explain, location::to_path};
 

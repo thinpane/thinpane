@@ -2,7 +2,7 @@
 
 use anyrender::filters::{Filter, FilterEffect};
 use kurbo::Rect;
-use runtime::{FilterKind, ViewData};
+use thinpane_runtime::{FilterKind, ViewData};
 
 use crate::{boxes, tree::size};
 
@@ -33,7 +33,7 @@ pub fn reach(data: &ViewData) -> Rect {
     Filter::region_for_bounds(Rect::ZERO, &effects)
 }
 
-fn effects(filters: &[runtime::Filter]) -> impl Iterator<Item = FilterEffect> {
+fn effects(filters: &[thinpane_runtime::Filter]) -> impl Iterator<Item = FilterEffect> {
     filters.iter().filter_map(|filter| {
         let amount = filter.amount;
         // More than all of it is the same as all of it.

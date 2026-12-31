@@ -1,7 +1,7 @@
 //! How a drawing's own coordinates fit into the space it has.
 
-use native::kurbo::{Affine, Rect, Size, Vec2};
 use serde::Deserialize;
+use thinpane_native::kurbo::{Affine, Rect, Size, Vec2};
 
 #[derive(Deserialize)]
 #[serde(from = "Properties")]
@@ -100,7 +100,7 @@ impl ViewBox {
 
 #[cfg(test)]
 mod tests {
-    use native::kurbo::Point;
+    use thinpane_native::kurbo::Point;
 
     use super::*;
 

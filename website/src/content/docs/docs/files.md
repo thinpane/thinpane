@@ -15,13 +15,13 @@ Add its Rust part to `Cargo.toml`:
 
 ```toml title="Cargo.toml"
 [dependencies]
-file_system = { package = "thinpane-file-system", path = "node_modules/@thinpane/file-system" }
+thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
 ```
 
 And to the app in `src/main.rs`:
 
 ```rust
-native: &[file_system::native],
+native: &[thinpane_file_system::native],
 ```
 
 ## Reading and writing

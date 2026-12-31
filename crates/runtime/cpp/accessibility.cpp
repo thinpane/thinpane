@@ -7,7 +7,7 @@
 #include <react/renderer/components/view/accessibilityPropsConversions.h>
 
 #include "modal.h"
-#include "runtime/src/bridge.rs.h"
+#include "thinpane-runtime/src/bridge.rs.h"
 #include "text_input.h"
 
 namespace thinpane {

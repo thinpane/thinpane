@@ -8,7 +8,7 @@ use std::{
 };
 
 use kurbo::{Affine, Size};
-use runtime::{ERRORS_ROOT_TAG, Frame, ModalAnimation, MountOperation, ViewData};
+use thinpane_runtime::{ERRORS_ROOT_TAG, Frame, ModalAnimation, MountOperation, ViewData};
 
 use super::{View, ViewTree};
 
@@ -240,7 +240,7 @@ mod tests {
     use kurbo::Point;
 
     use super::super::tests::{data, family, insert, view};
-    use runtime::ROOT_TAG;
+    use thinpane_runtime::ROOT_TAG;
 
     use super::*;
 

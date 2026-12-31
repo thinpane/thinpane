@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use test_compositor::{App, Picture};
+use thinpane_testing::{App, Picture};
 
 use crate::{assert_picture, open, open_scaled};
 

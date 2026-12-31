@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use test_compositor::{App, Board, Key, Picture};
+use thinpane_testing::{App, Board, Key, Picture};
 
 use crate::{assert_picture, open};
 

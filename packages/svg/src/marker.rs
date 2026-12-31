@@ -1,11 +1,11 @@
 //! What's at the corners of lines, like the heads of arrows.
 
-use native::{
+use serde::{Deserialize, Deserializer, de::Error};
+use thinpane_native::{
     anyrender::{PaintScene, Scene},
     kurbo::{Affine, BezPath, PathEl, Point, Size, Vec2},
     peniko::Fill,
 };
-use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::{
     Kind,

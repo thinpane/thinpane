@@ -1,7 +1,7 @@
 //! Which parts of a `TextInput`'s text have which style.
 
-use runtime::{TextInput, TextRun};
-use text::follow_change;
+use thinpane_runtime::{TextInput, TextRun};
+use thinpane_text::follow_change;
 
 #[derive(PartialEq)]
 pub struct TextStyles {

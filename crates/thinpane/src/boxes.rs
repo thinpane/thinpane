@@ -5,7 +5,7 @@ use anyrender::{
 };
 use kurbo::{Affine, BezPath, Cap, Point, Rect, Shape, Size, Stroke, StrokeOpts, Vec2};
 use peniko::{Color, Fill};
-use runtime::{
+use thinpane_runtime::{
     Background, BorderStyle, BoxShadow, CornerRadii, CornerRadius, EdgeColors, Edges, Length,
     Outline, Repeat, ViewData,
 };
@@ -206,7 +206,7 @@ fn draw_background(
                 transform,
                 &brush,
                 Some(Affine::translate(origin) * brush_transform),
-                &text::to_whole_pixels(size.to_rect() + origin, transform),
+                &thinpane_text::to_whole_pixels(size.to_rect() + origin, transform),
                 // Smooth edges would show between them.
                 AntiAliasing::Disabled,
             );

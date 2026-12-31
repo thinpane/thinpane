@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 use kurbo::Point;
-use runtime::{Cursor, Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
+use thinpane_runtime::{
+    Cursor, Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase,
+};
 use winit::{
     cursor::CursorIcon,
     event::MouseButton,

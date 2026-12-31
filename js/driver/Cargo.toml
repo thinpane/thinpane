@@ -8,6 +8,6 @@ license = "MIT"
 publish = false
 
 [dependencies]
-test-compositor = { path = "../../crates/test-compositor" }
+thinpane-testing = { path = "../../crates/testing" }
 
 [workspace]

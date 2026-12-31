@@ -16,7 +16,7 @@ use rustls::{
     crypto::aws_lc_rs::default_provider,
     pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
 };
-use test_compositor::{App, Picture};
+use thinpane_testing::{App, Picture};
 
 use crate::{BUNDLE, output};
 
@@ -74,7 +74,7 @@ fn shows_what_it_fetches() {
     open("Fetching", 100, 100, &server).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
 }
 
-/// The app links C++ that the tests of `network` don't have, and which can clash with
+/// The app links C++ that the tests of `thinpane-network` don't have, and which can clash with
 /// the C code of the encryption.
 #[test]
 fn shows_what_it_fetches_encrypted() {
