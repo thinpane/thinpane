@@ -140,7 +140,7 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     if !is_valid_id(app.id) {
         return Err(format!("`{}` isn't an identifier like `org.example.app`", app.id).into());
     }
-    thinpane_native::set_app_id(app.id);
+    thinpane_native::internal::set_app_id(app.id);
     let load = |path: &&Path| {
         FontFile::load(path)
             .map_err(|error| format!("failed to load the font {}: {error}", path.display()))

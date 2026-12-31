@@ -5,7 +5,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{Error, Value, serialize};
+use crate::{Error, serialize, value::Value};
 
 /// Sends an event of a module to JavaScript, from any thread. Clones send the same one.
 ///

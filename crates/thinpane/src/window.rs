@@ -245,7 +245,7 @@ pub fn create(
     surroundings.apply(&*window);
     let accessibility = Accessibility::new(&*window, opening.root, proxy);
     window.set_visible(true);
-    thinpane_native::set_window(&window, window.clone());
+    thinpane_native::internal::set_window(&window, window.clone());
     (window, accessibility)
 }
 
@@ -618,7 +618,7 @@ impl OpenWindow {
                 }
                 self.is_focused = is_focused;
                 if is_focused {
-                    thinpane_native::set_window(&self.window, self.window.clone());
+                    thinpane_native::internal::set_window(&self.window, self.window.clone());
                 }
                 self.update_surroundings();
                 self.report_metrics(font_scale);

@@ -25,6 +25,7 @@ pub trait Host {
 }
 
 impl<'a> Context<'a> {
+    #[doc(hidden)]
     pub fn new(size: Size, nested: &'a [Nested], host: &'a dyn Host) -> Self {
         Self { size, nested, host }
     }

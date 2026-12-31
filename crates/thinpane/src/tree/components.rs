@@ -6,7 +6,10 @@ use std::{any::Any, cell::RefCell, sync::Arc};
 use anyrender::{PaintScene, Scene};
 use kurbo::{Affine, Point, Size};
 use peniko::Fill;
-use thinpane_native::{Context, Element, Host, ImageSource, Nested, View as Component};
+use thinpane_native::{
+    Context, ImageSource, Nested, View as Component,
+    internal::{Element, Host},
+};
 use thinpane_runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
 use thinpane_text::{Line, Style};
 

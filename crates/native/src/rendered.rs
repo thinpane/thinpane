@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use kurbo::Size;
 
-use crate::{Context, Host, Nested};
+use crate::{Context, Nested, context::Host};
 
 /// The components that JavaScript has rendered, even if they weren't drawn yet.
 pub trait Rendered: Host {

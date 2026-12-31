@@ -62,7 +62,7 @@ pub fn run(
     let mut event_loop = EventLoop::new()?;
     let (proxy, wakes) = Proxy::new(event_loop.create_proxy());
     let clipboard_proxy = proxy.clone();
-    thinpane_native::clipboard::serve(move |request| {
+    thinpane_native::internal::clipboard::serve(move |request| {
         clipboard_proxy.send(Wake::Clipboard(request.into()));
     });
     // All are asked for at the same time.

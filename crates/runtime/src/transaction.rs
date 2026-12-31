@@ -2,7 +2,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use thinpane_native::Element;
+use thinpane_native::internal::Element;
 use thinpane_text::TextLayout;
 
 use crate::{

@@ -476,7 +476,12 @@ impl PlacedText {
 
 #[cfg(test)]
 mod tests {
-    use thinpane_native::{Context, Host, Image, ImageSource, kurbo::Size, text};
+    use thinpane_native::{
+        Context, Image, ImageSource,
+        internal::{Element, Host},
+        kurbo::Size,
+        text,
+    };
 
     use super::*;
     use crate::attributes::Attributes;
@@ -518,7 +523,7 @@ mod tests {
             kind: Kind::Text(text),
         };
         let part = |text| {
-            let element = thinpane_native::Element::Nested(Arc::new(node(text)));
+            let element = Element::Nested(Arc::new(node(text)));
             Nested::new(0, element, Vec::new())
         };
         let nested: Vec<_> = parts.into_iter().map(part).collect();

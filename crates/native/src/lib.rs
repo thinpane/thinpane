@@ -19,18 +19,36 @@ pub use peniko;
 // What the handles of a window are made of too.
 pub use raw_window_handle;
 
-pub use app::{Window, app_id, set_app_id, set_window, window};
+pub use app::{Window, app_id, window};
 pub use bytes::Bytes;
-pub use component::{Component, Element, Nested, View};
-pub use context::{Context, Host, Image, ImageSource};
-pub use emitter::{Emitter, Event};
-pub use module::{Error, Function, Module};
-pub use rendered::{Rendered, set_rendered, with_rendered};
-pub use value::Value;
+pub use component::{Component, Nested, View};
+pub use context::{Context, Image, ImageSource};
+pub use emitter::Emitter;
+pub use module::{Error, Module};
+pub use rendered::with_rendered;
 
 /// Lines of text, whose letters a component places itself.
 pub mod text {
     pub use thinpane_text::{Bar, Cluster, Line, Metrics, Picture, Style};
+}
+
+/// What only Thinpane needs, to run apps. It can change in any version, and so can the methods
+/// that the docs leave out.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::{
+        app::{set_app_id, set_window},
+        component::Element,
+        context::Host,
+        emitter::Event,
+        module::Function,
+        rendered::{Rendered, set_rendered},
+        value::Value,
+    };
+
+    pub mod clipboard {
+        pub use crate::clipboard::server::{Answer, Request, serve};
+    }
 }
 
 /// All that an app has in Rust, or a package adds to it. It's in JavaScript under its names.

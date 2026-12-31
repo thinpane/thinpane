@@ -105,16 +105,19 @@ impl Module {
         );
     }
 
+    #[doc(hidden)]
     pub fn name(&self) -> &'static str {
         self.name
     }
 
     /// By name.
+    #[doc(hidden)]
     pub fn functions(&self) -> &BTreeMap<&'static str, Function> {
         &self.functions
     }
 
     /// By name.
+    #[doc(hidden)]
     pub fn events(&self) -> &BTreeMap<&'static str, Arc<Event>> {
         &self.events
     }

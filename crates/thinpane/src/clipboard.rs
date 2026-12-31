@@ -8,7 +8,8 @@ use std::{
 
 use thinpane_native::{
     Error,
-    clipboard::{Answer, Content, Format},
+    clipboard::{Content, Format},
+    internal::clipboard::Answer,
 };
 use winit::{
     data_transfer::{DataTransferId, DataTransferSendBuilder, SendData, TypeHint, TypedData},
@@ -70,9 +71,9 @@ impl Request {
     }
 }
 
-impl From<thinpane_native::clipboard::Request> for Request {
-    fn from(request: thinpane_native::clipboard::Request) -> Self {
-        use thinpane_native::clipboard::Request;
+impl From<thinpane_native::internal::clipboard::Request> for Request {
+    fn from(request: thinpane_native::internal::clipboard::Request) -> Self {
+        use thinpane_native::internal::clipboard::Request;
 
         match request {
             Request::Write(content, answer) => Self::Write(Board::Clipboard, content, answer),

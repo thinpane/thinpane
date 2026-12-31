@@ -98,15 +98,18 @@ impl Component {
         }
     }
 
+    #[doc(hidden)]
     pub fn name(&self) -> &'static str {
         self.name
     }
 
+    #[doc(hidden)]
     pub fn is_nested(&self) -> bool {
         self.is_nested
     }
 
     /// One that shows nothing, for when it can't be made.
+    #[doc(hidden)]
     pub fn nothing(&self) -> Element {
         if self.is_nested {
             Element::Nested(Arc::new(()))
@@ -116,6 +119,7 @@ impl Component {
     }
 
     /// Makes one with these properties, or says why it can't.
+    #[doc(hidden)]
     pub fn make(&self, properties: Value) -> Result<Element, String> {
         let name = self.name;
         // Nothing of it is used after it panicked.
@@ -158,6 +162,7 @@ pub struct Nested {
 }
 
 impl Nested {
+    #[doc(hidden)]
     pub fn new(tag: i32, element: Element, nested: Vec<Self>) -> Self {
         Self {
             tag,

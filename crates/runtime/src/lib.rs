@@ -16,7 +16,7 @@ mod transaction;
 use std::sync::Arc;
 
 use cxx::{SharedPtr, UniquePtr};
-use thinpane_native::{Event, Native};
+use thinpane_native::{Native, internal::Event};
 use thinpane_network::Client;
 use thinpane_text::FontFile;
 use url::Url;

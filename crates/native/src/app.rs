@@ -22,7 +22,7 @@ pub fn app_id() -> &'static str {
     ID.get().expect("no app runs")
 }
 
-/// Only for who runs the app, before it makes modules.
+/// To be called before the app makes modules.
 pub fn set_app_id(id: &str) {
     ID.get_or_init(|| id.to_owned());
 }
@@ -71,7 +71,7 @@ pub fn window() -> Option<Window> {
     })
 }
 
-/// Only for who runs the app, on the thread with its windows.
+/// To be called on the thread with the windows.
 ///
 /// The window is open for as long as `alive` is.
 pub fn set_window(

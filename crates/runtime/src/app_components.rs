@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 use cxx::UniquePtr;
 use peniko::kurbo::Size;
-use thinpane_native::{Component, Element, Host, Image, ImageSource, Nested, Rendered};
+use thinpane_native::{
+    Component, Image, ImageSource, Nested,
+    internal::{Element, Host, Rendered},
+};
 use thinpane_text::{Line, Style};
 
 use crate::{
