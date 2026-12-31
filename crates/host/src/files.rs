@@ -40,7 +40,14 @@ pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
     })
 }
 
-pub fn directory(path: &Path) -> Option<Directory> {
+/// Takes the folders out, which can't be read like files.
+pub fn without_directories(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<Directory>) {
+    let (directories, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.is_dir());
+    let directories = directories.iter().filter_map(|path| directory(path));
+    (files, directories.collect())
+}
+
+fn directory(path: &Path) -> Option<Directory> {
     let name = path.file_name().unwrap_or(path.as_os_str());
     Some(Directory {
         name: name.to_string_lossy().into_owned(),

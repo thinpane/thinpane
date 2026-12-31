@@ -24,14 +24,22 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
     // File managers copy the paths as text too.
     if formats.contains(&Format::Files) {
         let addresses = clipboard::read(Format::Files)?.files;
-        let files: Vec<_> = files::paths(&addresses)
+        let (paths, mut directories) =
+            files::without_directories(files::paths(&addresses).collect());
+        let files: Vec<_> = paths
+            .into_iter()
             .filter(|path| accepts(accepted, files::kind(path)))
             .filter_map(|path| files::add(path, blobs))
             .collect();
-        if !files.is_empty() {
+        // They have no type, so only fields that take everything get them.
+        if !accepts(accepted, "") {
+            directories.clear();
+        }
+        if !files.is_empty() || !directories.is_empty() {
             return Ok(Paste {
-                text: String::new(),
                 files,
+                directories,
+                ..Paste::default()
             });
         }
     }
@@ -42,7 +50,7 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
     {
         return Ok(Paste {
             text,
-            files: Vec::new(),
+            ..Paste::default()
         });
     }
     let mut paste = Paste::default();

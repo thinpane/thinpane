@@ -148,8 +148,11 @@ impl OpenWindow {
         Wake::Clipboard(Request::paste(board, move |text| {
             // Apps are told of a paste in a field even if there's no text.
             if !text.is_empty() || matches!(place, Place::Field(_)) {
-                let files = Vec::new();
-                proxy.send(Wake::Paste(root, place, Paste { text, files }));
+                let paste = Paste {
+                    text,
+                    ..Paste::default()
+                };
+                proxy.send(Wake::Paste(root, place, paste));
             }
         }))
     }

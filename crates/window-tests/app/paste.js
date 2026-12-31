@@ -15,8 +15,11 @@ function Pasting() {
   const [image, setImage] = useState();
   const hear = what => setHeard(old => [...old, `${old.length + 1}. ${what}`]);
   const onPaste = async ({nativeEvent: {clipboardData}}) => {
-    const {files, types} = clipboardData;
+    const {directories, files, types} = clipboardData;
     hear(`pasted ${JSON.stringify(clipboardData.getData('text/plain'))} [${types}]`);
+    for (const {name, uri} of directories) {
+      hear(`folder ${name} ${uri}`);
+    }
     for (const file of files) {
       const isFile = file instanceof File && file.lastModified > 0;
       const content = file.type === 'text/plain' ? await read(file) : `${file.size} bytes`;
@@ -40,6 +43,13 @@ function Pasting() {
         onPaste={onPaste}
       />
       <TextInput {...field} aria-label="Text" onPaste={onPaste} />
+      <TextInput
+        {...field}
+        aria-label="All"
+        acceptPasteTypes={['*/*']}
+        onPaste={onPaste}
+        style={{position: 'absolute', left: 200, top: 120, width: 100, height: 40, padding: 0}}
+      />
       <TextInput {...field} aria-label="Plain" acceptPasteTypes={['image/*']} />
       <Image
         source={image && {uri: image}}

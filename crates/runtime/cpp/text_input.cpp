@@ -233,7 +233,7 @@ void reportPaste(const react::ShadowView& view, const Paste& paste) {
     metrics.types.emplace_back("text/plain");
     metrics.text = std::string(paste.text);
   }
-  if (!paste.files.empty()) {
+  if (!paste.files.empty() || !paste.directories.empty()) {
     metrics.types.emplace_back("Files");
   }
   for (const auto& file : paste.files) {
@@ -244,6 +244,12 @@ void reportPaste(const react::ShadowView& view, const Paste& paste) {
         .name = std::string(file.name),
         .lastModified = file.last_modified,
         .uri = std::string(file.uri),
+    });
+  }
+  for (const auto& directory : paste.directories) {
+    metrics.directories.push_back({
+        .name = std::string(directory.name),
+        .uri = std::string(directory.uri),
     });
   }
   static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter).onPaste(metrics);

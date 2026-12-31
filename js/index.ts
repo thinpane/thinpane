@@ -105,10 +105,12 @@ declare module 'react-native' {
 
   /** What was pasted, like the web's `DataTransfer`. */
   interface TextInputDataTransfer {
-    /** Has `text/plain` if there's text, and `Files` if there are files. */
+    /** Has `text/plain` if there's text, and `Files` if there are files or folders. */
     readonly types: readonly string[];
     /** Those on the disk have a `uri`, which only we have. An image that was copied hasn't. */
     readonly files: readonly (File & {readonly uri?: string})[];
+    /** Folders, which only we have. They need `acceptPasteTypes` to have the type for all files. */
+    readonly directories: readonly {readonly name: string; readonly uri: string}[];
     /** Only for `text/plain`. It's empty for the others, and if there's no text. */
     getData(format: string): string;
   }

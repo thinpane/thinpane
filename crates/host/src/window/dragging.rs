@@ -113,15 +113,11 @@ impl OpenWindow {
         let (blobs, proxy) = (self.runtime.blobs().clone(), self.proxy.clone());
         // The disk may be slow.
         self.reading.run(move || {
-            let (directories, paths): (Vec<_>, Vec<_>) =
-                paths.into_iter().partition(|path| path.is_dir());
+            let (paths, directories) = files::without_directories(paths);
             let files = paths.into_iter();
-            let directories = directories.iter();
             proxy.send(Wake::Dropped(DragEvent {
                 files: files.filter_map(|path| files::add(path, &blobs)).collect(),
-                directories: directories
-                    .filter_map(|path| files::directory(path))
-                    .collect(),
+                directories,
                 ..drag_event(DragAction::Drop, target, drag.position)
             }));
         });

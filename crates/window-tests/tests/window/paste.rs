@@ -129,4 +129,24 @@ fn gives_apps_pasted_files() {
         .offer_all(&[(TEXT, b"/c.pdf"), (FILES, other.as_bytes())]);
     checker.paste_in("Files");
     checker.hears(&[r#"pasted "/c.pdf" [text/plain]"#, r#"changed "/c.pdf""#]);
+
+    // Only fields that take everything get folders.
+    let folder = other.rsplit_once('/').unwrap().0;
+    let addresses = format!("{folder}\r\n{note}\r\n");
+    checker
+        .app
+        .offer_all(&[(TEXT, b"/paths"), (FILES, addresses.as_bytes())]);
+    checker.paste_in("All");
+    checker.hears(&[
+        r#"pasted "" [Files]"#,
+        &format!("folder pasted {folder}/"),
+        "true a note.txt text/plain a note.txt: é",
+    ]);
+    checker
+        .app
+        .offer_all(&[(TEXT, b"/pasted"), (FILES, folder.as_bytes())]);
+    checker.paste_in("All");
+    checker.hears(&[r#"pasted "" [Files]"#, &format!("folder pasted {folder}/")]);
+    checker.paste_in("Text");
+    checker.hears(&[r#"pasted "/pasted" [text/plain]"#, r#"changed "/pasted""#]);
 }

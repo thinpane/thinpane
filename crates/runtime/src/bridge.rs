@@ -486,6 +486,7 @@ pub mod ffi {
         /// Empty if there's none.
         text: String,
         files: Vec<FileBlob>,
+        directories: Vec<Directory>,
     }
 
     /// Like JavaScript's `File`.
