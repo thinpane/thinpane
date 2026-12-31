@@ -143,7 +143,7 @@ impl App {
     /// The same, and says whether an element changed.
     pub(crate) fn drag_by_changes(&mut self, query: &Query, x: i32, y: i32) -> bool {
         let from = self.settle(query, Purpose::Press);
-        self.changes(from, |app| app.drag(from, (x, y)))
+        self.changes(from, (x, y), |app| app.drag(from, (x, y)))
     }
 
     /// Drags an element to another in the same window, by their middles. That one has to be in
@@ -157,7 +157,7 @@ impl App {
     /// The same, and says whether an element changed.
     pub(crate) fn drag_to_changes(&mut self, query: &Query, to: &Query) -> bool {
         let (from, by) = self.settle_both(query, to);
-        self.changes(from, |app| app.drag(from, by))
+        self.changes(from, by, |app| app.drag(from, by))
     }
 
     /// Where the first element is, and how far away the second.
@@ -177,8 +177,8 @@ impl App {
     }
 
     /// Whether anything is different about the elements after something is done with the mouse
-    /// at a place, other than what has the keyboard.
-    fn changes(&mut self, (x, y): (u32, u32), act: impl FnOnce(&mut Self)) -> bool {
+    /// at a place, which moves it by this much, other than what has the keyboard.
+    fn changes(&mut self, (x, y): (u32, u32), by: (i32, i32), act: impl FnOnce(&mut Self)) -> bool {
         let look = |app: &mut Self| {
             app.wait_until_still();
             let elements = app.elements();
@@ -188,11 +188,14 @@ impl App {
             });
             elements.collect::<Vec<_>>()
         };
-        // What the mouse does by being there doesn't count.
+        // What the mouse does by being somewhere doesn't count, so it's at the same place both times.
         self.move_mouse(x, y);
         let before = look(self);
         act(self);
-        before != look(self)
+        self.move_mouse(x, y);
+        let has_changed = before != look(self);
+        self.move_mouse_around(x as i32 + by.0, y as i32 + by.1);
+        has_changed
     }
 
     fn drag(&mut self, (from_x, from_y): (u32, u32), (x, y): (i32, i32)) {
@@ -258,11 +261,11 @@ impl App {
         self.turn_wheel(clicks);
     }
 
-    /// The same, but waits until it's done, and returns whether that moved any element.
+    /// The same, and says whether an element changed.
     #[track_caller]
     pub(crate) fn scroll_changes(&mut self, query: &Query, clicks: i32) -> bool {
         let at = self.settle(query, Purpose::Press);
-        self.changes(at, |app| app.turn_wheel(clicks))
+        self.changes(at, (0, 0), |app| app.turn_wheel(clicks))
     }
 
     /// Waits until there's exactly one such element.

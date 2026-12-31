@@ -223,6 +223,9 @@ fn says_when_the_mouse_changes_nothing() {
     let nothing = "no element changed\n";
     // It gets the keyboard, which isn't what it's about.
     assert_eq!(used("drag field \"Message\" by 5 0"), nothing);
+    // Nor is what's under the mouse at the end, which stays there.
+    let script = "drag \"Nothing\" by 0 20\nwait \"Nothing to save\"";
+    assert_eq!(used(script), nothing);
     assert_eq!(used("scroll field \"Message\" 3"), nothing);
     // At the end.
     assert_eq!(
