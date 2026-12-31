@@ -92,6 +92,39 @@ function AccessibleDialog() {
   );
 }
 
+// The header is in front of the rest, for its menu, which covers the first field once it opens.
+// So are the headers that stick in the list.
+function Raised() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [picked, setPicked] = useState('Nothing');
+  const button = (name, onPress) => (
+    <Pressable role="button" onPress={onPress} style={{height: 30}}>
+      <Text>{name}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{flex: 1}}>
+      <View style={{zIndex: 1, height: 30}}>
+        {button('Menu', () => setIsOpen(true))}
+        {isOpen && (
+          <View style={{position: 'absolute', top: 30, width: 200}}>
+            {button('Pick', () => setPicked('Picked'))}
+          </View>
+        )}
+      </View>
+      {button('Covered', () => setPicked('Wrong'))}
+      {button(picked, () => {})}
+      <ScrollView stickyHeaderIndices={[0]} style={{height: 90, flexGrow: 0}}>
+        {['Title', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(name => (
+          <Text key={name} style={{height: 30}}>
+            {name}
+          </Text>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 // Says what was done with it last. The parts of the list can only be seen by scrolling.
 function Assisted() {
   const [last, setLast] = useState('Nothing');
@@ -235,5 +268,6 @@ AppRegistry.registerComponent('ToldModal', () => ToldModal);
 AppRegistry.registerComponent('Announcing', () => Announcing);
 AppRegistry.registerComponent('Accessible', () => Accessible);
 AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
+AppRegistry.registerComponent('Raised', () => Raised);
 AppRegistry.registerComponent('Assisted', () => Assisted);
 AppRegistry.registerComponent('AssistedText', () => AssistedText);

@@ -1,7 +1,7 @@
 //! Checks that apps can be used by what's in their windows, on any screen.
 
 use test_compositor::{
-    App,
+    App, Key,
     Role::{Button, Field, PasswordField, Text},
     State::{Disabled, Focused},
 };
@@ -54,6 +54,42 @@ fn clicks_in_any_window() {
         app.wait_for_element(Text.named("Sent"));
         assert_eq!(app.elements().find("Send").unwrap().window, 1);
     }
+}
+
+#[test]
+fn reads_what_is_raised_in_its_place() {
+    let mut app = open("Raised", 200, 300);
+    let names = |app: &mut App| {
+        app.wait_until_still();
+        let elements = app.elements();
+        let named = elements.iter().skip(1).filter(|one| !one.name.is_empty());
+        named.map(|one| one.name.clone()).collect::<Vec<_>>()
+    };
+    let list = ["Title", "One", "Two", "Three"];
+    let all = [&["Menu", "Covered", "Nothing"][..], &list].concat();
+    assert_eq!(names(&mut app), all);
+    for name in &all[..3] {
+        app.press_key(&[], Key::Tab);
+        app.wait_for_element(Button.named(*name).with(Focused));
+    }
+
+    // It's in front of what it covers then, and read after that.
+    app.click_on("Menu");
+    app.click_on("Pick");
+    app.wait_for_element("Picked");
+    assert_eq!(names(&mut app)[..4], ["Covered", "Menu", "Pick", "Picked"]);
+
+    // The header covers the second row and half of the third.
+    app.move_mouse(100, 120);
+    app.swipe(0.0, 45.0);
+    app.wait_for_element("Five");
+    let names = names(&mut app);
+    let title = names.iter().position(|name| name == "Title").unwrap();
+    assert_eq!(
+        names[title - 1..=title + 1],
+        ["Two", "Title", "Three"],
+        "{names:?}"
+    );
 }
 
 #[test]

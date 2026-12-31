@@ -164,14 +164,11 @@ impl ViewTree {
         }
     }
 
-    /// Adds those in a view, in the order they're in. What the app pointed to is among them,
+    /// Adds those in a view, in the order they're read. What the app pointed to is among them,
     /// to go on from there.
     fn find_focusable(&self, tag: i32, found: &mut Vec<i32>) {
-        for &child in &self.views[&tag].children {
+        for child in self.read_children(&self.views[&tag]) {
             let (_, data) = self.mounted(child);
-            if data.hidden {
-                continue;
-            }
             if data.focusable || self.focus.pointed == Some(child) {
                 found.push(child);
             }

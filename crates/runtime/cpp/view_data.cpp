@@ -593,6 +593,10 @@ ViewData toViewData(const react::ShadowView& shadowView) {
       .shadows = std::move(shadows),
       .filters = std::move(filters),
       .backdrop_filters = std::move(backdropFilters),
+      // It does nothing in static views.
+      .z_index = props.yogaStyle.positionType() == facebook::yoga::PositionType::Static
+          ? 0
+          : props.zIndex.value_or(0),
       .opacity = props.opacity,
       .blend_mode = toBlendMode(props.mixBlendMode),
       .isolated = props.isolation == react::Isolation::Isolate,

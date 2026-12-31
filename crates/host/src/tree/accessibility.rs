@@ -171,20 +171,24 @@ impl ViewTree {
     }
 
     /// Those that assistive tools are told about.
-    fn told_children<'a>(&'a self, parent: &'a View) -> impl Iterator<Item = i32> + 'a {
-        let children = parent.children.iter().copied();
+    fn told_children(&self, parent: &View) -> impl Iterator<Item = i32> {
         let is_told = |tag: &i32| {
             let (view, data) = self.mounted(*tag);
             !data.hidden && data.opacity > 0.0 && !view.told().is_some_and(|told| told.is_hidden)
         };
         // The last one is in front.
-        let modal = children.clone().filter(is_told).rfind(|tag| {
-            let told = self.views[tag].told();
-            told.is_some_and(|told| told.is_modal)
-        });
-        children
+        let modal = parent
+            .children
+            .iter()
+            .copied()
             .filter(is_told)
-            .filter(move |tag| modal.is_none_or(|modal| modal == *tag))
+            .rfind(|tag| {
+                let told = self.views[tag].told();
+                told.is_some_and(|told| told.is_modal)
+            });
+        let mut children = self.read_children(parent);
+        children.retain(|tag| is_told(tag) && modal.is_none_or(|modal| modal == *tag));
+        children.into_iter()
     }
 
     /// `in_element` is whether a view around them is read together with the text in it.

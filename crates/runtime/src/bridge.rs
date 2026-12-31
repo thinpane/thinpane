@@ -73,6 +73,8 @@ pub mod ffi {
         filters: Vec<Filter>,
         /// Applied in order to what's behind the view.
         backdrop_filters: Vec<Filter>,
+        /// Those with more are drawn in front of the others that are in the same view.
+        z_index: i32,
         opacity: f32,
         /// How it mixes with what's behind it.
         blend_mode: BlendMode,

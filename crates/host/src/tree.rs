@@ -14,6 +14,7 @@ mod hit_testing;
 mod keeping;
 mod key_scrolling;
 mod modals;
+mod reading_order;
 mod scrollbars;
 mod scrolling;
 mod selection;
@@ -558,6 +559,7 @@ mod tests {
             shadows: Vec::new(),
             filters: Vec::new(),
             backdrop_filters: Vec::new(),
+            z_index: 0,
             opacity: 1.0,
             blend_mode: runtime::BlendMode::Normal,
             isolated: false,
