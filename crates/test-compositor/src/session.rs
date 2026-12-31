@@ -4,7 +4,7 @@
 use std::{
     env,
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, BufRead, BufReader, ErrorKind, PipeReader, Read, Write},
+    io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     net::Shutdown,
     os::{
         linux::net::SocketAddrExt,
@@ -12,8 +12,6 @@ use std::{
     },
     path::Path,
     process::Command,
-    sync::{Arc, Mutex, MutexGuard},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -23,10 +21,7 @@ use rustix::{
     process::getuid,
 };
 
-use crate::drive::{Options, Script, close, open};
-
-/// How much of what the app prints is kept while nobody reads it.
-const KEPT: usize = 64 * 1024;
+use crate::drive::{OpenApp, Options, Script};
 
 /// How long another process has to take what it's told, so that it can't stop everything.
 const WRITE_TIME: Duration = Duration::from_secs(5);
@@ -58,13 +53,13 @@ impl Address {
         }
     }
 
-    /// Asks for something, and passes on what's printed meanwhile. Returns nothing if no app
-    /// is open, or else what came of it.
+    /// Asks for something, and passes on what's printed meanwhile and notes about the app.
+    /// Returns nothing if no app is open, or else what came of it.
     pub fn ask(
         &self,
         request: &Request,
         output: &mut impl Write,
-        errors: &mut impl Write,
+        notes: &mut impl Write,
     ) -> io::Result<Option<Result<(), String>>> {
         let mut stream = match UnixStream::connect_addr(&self.0) {
             Ok(stream) => stream,
@@ -90,7 +85,7 @@ impl Address {
                     output.write_all(&data)?;
                     output.flush()?;
                 }
-                LOGGED => errors.write_all(&data)?,
+                NOTED => notes.write_all(&data)?,
                 DONE => {
                     // Until it can be asked again, or has ended.
                     let _ = stream.read(&mut [0]);
@@ -152,9 +147,9 @@ impl Request {
     }
 }
 
-/// What the answer is made of: what the script and the app print, and what came of it.
+/// What the answer is made of: what the script prints, notes about the app, and what came of it.
 const PRINTED: u8 = b'p';
-const LOGGED: u8 = b'l';
+const NOTED: u8 = b'n';
 const DONE: u8 = b'd';
 const FAILED: u8 = b'f';
 
@@ -175,94 +170,35 @@ fn read_message(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     Ok((kind[0], data))
 }
 
-/// Goes to who asked last, until they have their answer.
-#[derive(Clone, Default)]
-struct Output(Arc<Mutex<Reader>>);
-
-#[derive(Default)]
-struct Reader {
-    stream: Option<UnixStream>,
-    /// What the app printed while there was nobody.
-    kept: Vec<u8>,
+/// Goes to who asked. It fails once they're gone, which ends the script.
+struct Output<'a> {
+    stream: &'a UnixStream,
+    kind: u8,
 }
 
-impl Output {
-    fn lock(&self) -> MutexGuard<'_, Reader> {
-        self.0.lock().unwrap()
-    }
-
-    fn start(&self, stream: UnixStream) {
-        let mut reader = self.lock();
-        reader.stream = Some(stream);
-        let kept = std::mem::take(&mut reader.kept);
-        reader.send(LOGGED, &kept);
-    }
-
-    fn finish(&self, result: Result<(), String>) {
-        self.finish_last(result);
-        self.lock().stream = None;
-    }
-
-    /// The same, but whoever asked waits until the process has ended.
-    fn finish_last(&self, result: Result<(), String>) {
-        let mut reader = self.lock();
-        match result {
-            Ok(()) => reader.send(DONE, &[]),
-            Err(problem) => reader.send(FAILED, problem.as_bytes()),
-        };
-    }
-
-    /// Passes on what the app prints, until it has ended.
-    fn follow(self, mut printed: PipeReader) {
-        let mut data = [0; 4096];
-        while let Ok(count @ 1..) = printed.read(&mut data) {
-            let mut reader = self.lock();
-            if !reader.send(LOGGED, &data[..count]) {
-                reader.kept.extend(&data[..count]);
-                let excess = reader.kept.len().saturating_sub(KEPT);
-                reader.kept.drain(..excess);
-            }
-        }
-    }
-}
-
-impl Reader {
-    /// Returns whether it was sent. Those who don't take it are given up.
-    fn send(&mut self, kind: u8, data: &[u8]) -> bool {
-        let is_sent = self
-            .stream
-            .as_mut()
-            .is_some_and(|stream| write_message(stream, kind, data).is_ok());
-        if !is_sent {
-            self.stream = None;
-        }
-        is_sent
-    }
-}
-
-/// For what scripts print. It fails once who asked is gone, which ends the script.
-impl Write for Output {
+impl Write for Output<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if self.lock().send(PRINTED, data) {
-            Ok(data.len())
-        } else {
-            Err(ErrorKind::BrokenPipe.into())
-        }
+        write_message(&mut self.stream, self.kind, data)?;
+        Ok(data.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        let reader = self.lock();
-        let is_gone = reader.stream.as_ref().is_none_or(|stream| {
-            let mut fds = [PollFd::new(stream, PollFlags::empty())];
-            let _ = poll(&mut fds, Some(&Timespec::default()));
-            fds[0].revents().contains(PollFlags::HUP)
-        });
-        if is_gone {
+        let mut fds = [PollFd::new(self.stream, PollFlags::empty())];
+        poll(&mut fds, Some(&Timespec::default()))?;
+        if fds[0].revents().contains(PollFlags::HUP) {
             Err(ErrorKind::BrokenPipe.into())
         } else {
             Ok(())
         }
     }
+}
+
+/// The last part of an answer. Whoever asked may be gone.
+fn finish(mut stream: &UnixStream, result: Result<(), String>) {
+    let _ = match result {
+        Ok(()) => write_message(&mut stream, DONE, &[]),
+        Err(problem) => write_message(&mut stream, FAILED, problem.as_bytes()),
+    };
 }
 
 /// Waits for someone to ask for something.
@@ -278,73 +214,67 @@ fn accept(listener: &UnixListener) -> io::Result<Option<(Request, UnixStream)>> 
 }
 
 /// Opens an app for the first who asks, and keeps it open for others, until it's told to stop
-/// or nobody asks for `idle`. If the app ends before, the next who asks is told.
+/// or nobody asks for `idle`. If the app ends before, the next who asks is told. Returns the
+/// last who asked, who waits until the process has ended.
 pub fn keep_open(
     listener: &UnixListener,
-    mut command: Command,
+    command: Command,
     options: &Options,
     idle: Duration,
-) -> io::Result<()> {
-    let output = Output::default();
-    let Some((mut request, stream)) = accept(listener)? else {
-        return Ok(());
+) -> io::Result<Option<UnixStream>> {
+    let Some((mut request, mut stream)) = accept(listener)? else {
+        return Ok(None);
     };
-    output.start(stream);
-    let (printed, printer) = io::pipe()?;
-    command.stdout(printer.try_clone()?).stderr(printer);
-    let follower = output.clone();
-    thread::spawn(move || follower.follow(printed));
-    let mut app = match open(command, options) {
+    let mut app = match OpenApp::new(command, options) {
         Ok(app) => app,
         Err(problem) => {
-            output.finish(Err(problem));
-            return Ok(());
+            finish(&stream, Err(problem));
+            return Ok(Some(stream));
         }
     };
     loop {
-        let ended = app.ended();
-        match request {
-            Request::Stop => {
-                let result = if ended.is_some() {
-                    Ok(())
-                } else {
-                    close(&mut app)
-                };
-                output.finish_last(result);
-                return Ok(());
-            }
-            Request::Replace if ended.is_some() => {
-                output.finish_last(Ok(()));
-                return Ok(());
-            }
-            Request::Replace => {
+        let ended = app.app.ended();
+        let (result, is_last) = match (request, ended) {
+            (Request::Stop, None) => (app.close(), true),
+            (Request::Stop | Request::Replace, Some(_)) => (Ok(()), true),
+            (Request::Replace, None) => {
                 let problem = "the app is already open: `thinpane drive stop` closes it";
-                output.finish(Err(problem.to_owned()));
+                (Err(problem.to_owned()), false)
             }
-            Request::Run { script, timeout } => {
-                if let Some(status) = ended {
-                    output.finish(Err(format!(
-                        "the app has ended since the last script: {status}\n\
-                         `thinpane drive start` opens it again"
-                    )));
-                    return Ok(());
-                }
-                let result = Script::parse(&script)
-                    .and_then(|script| script.run(&mut app, timeout, &mut output.clone()));
-                output.finish(result);
+            (Request::Run { .. }, Some(status)) => {
+                let problem = format!(
+                    "the app has ended since the last script: {status}\n\
+                     `thinpane drive start` opens it again."
+                );
+                (Err(app.with_log(&problem)), true)
             }
+            (Request::Run { script, timeout }, None) => {
+                let output = |kind| Output {
+                    stream: &stream,
+                    kind,
+                };
+                let result = Script::parse(&script).and_then(|script| {
+                    app.run(script, timeout, &mut output(PRINTED), &mut output(NOTED))
+                });
+                (result, false)
+            }
+        };
+        finish(&stream, result);
+        if is_last {
+            return Ok(Some(stream));
         }
+        // They wait until it can be asked again.
+        drop(stream);
         let deadline = Instant::now() + idle;
-        request = loop {
-            if !app.rest(listener, deadline) {
+        (request, stream) = loop {
+            if !app.app.rest(listener, deadline) {
                 // Nobody is there to be told if it doesn't end well.
-                let _ = close(&mut app);
-                return Ok(());
+                let _ = app.close();
+                return Ok(None);
             }
             // Others can't stop it by asking for nonsense.
-            if let Ok(Some((request, stream))) = accept(listener) {
-                output.start(stream);
-                break request;
+            if let Ok(Some(asked)) = accept(listener) {
+                break asked;
             }
         };
     }
@@ -369,20 +299,5 @@ mod tests {
             assert_eq!(Request::read(&sent[..]), Some(request));
         }
         assert_eq!(Request::read(&b"jump\n"[..]), None);
-    }
-
-    #[test]
-    fn keeps_only_the_last_of_what_is_printed() {
-        let (printed, mut printer) = io::pipe().unwrap();
-        let output = Output::default();
-        let follower = output.clone();
-        let thread = thread::spawn(move || follower.follow(printed));
-        printer.write_all(&vec![b'a'; KEPT]).unwrap();
-        printer.write_all(b"the end").unwrap();
-        drop(printer);
-        thread.join().unwrap();
-        let kept = &output.lock().kept;
-        assert_eq!(kept.len(), KEPT);
-        assert!(kept.ends_with(b"athe end"));
     }
 }

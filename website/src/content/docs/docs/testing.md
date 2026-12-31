@@ -20,6 +20,8 @@ npx thinpane drive start
 ```
 
 ```text
+The app logs to target/thinpane-drive.log
+
 window "My app" focused
   text "Hello from React Native"
   text "Edit App.tsx, and the window follows."
@@ -63,12 +65,18 @@ Elements are written as `elements` prints them, or with only a part of that: `"S
 
 Each command waits for what it needs, for 10 seconds or for `--timeout <seconds>`. The first
 that fails ends the script, and says why and what's in the windows. The app stays open for the
-next. An error that the app doesn't catch ends the script too. Nothing is clicked that's behind something else
+next. Nothing is clicked that's behind something else
 to press, unless screen readers aren't told about that. Of long lists, only what's in
 view can be found, and what's next to it. Scroll to the rest first.
 
-What the app prints between scripts comes with the next one. Nothing is drawn between them, so
-animations go on with the next one too.
+An error that the app doesn't catch ends the script too, and says where it comes from. If there
+was one since the last script, the next one tells about it first.
+
+What the app prints goes to `target/thinpane-drive.log`, which each app starts anew. Scripts only
+say how much there is, like `Logged 1 error and 3 other lines: target/thinpane-drive.log`. Warnings
+are among the other lines. If the app doesn't start, or ends, they print how the log ends.
+
+Nothing is drawn between scripts, so animations go on with the next one.
 
 Another command to start the app goes after `--`, and `--size` sets the window's size:
 

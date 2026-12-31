@@ -143,7 +143,9 @@ impl Delegate for HostDelegate {
         for frame in &stack {
             let _ = writeln!(text, "    at {}", describe(frame));
         }
-        if error.is_fatal {
+        // This is how it marks those of promises, which come a moment later.
+        let is_in_promise = error.message.starts_with("Error: Uncaught (in promise");
+        if error.is_fatal || is_in_promise {
             let message = match &self.sources {
                 Some(sources) => sources.find_in(error.message.clone()),
                 None => error.message.clone(),

@@ -416,21 +416,46 @@ fn scripts_say_why_an_app_does_not_start() {
     let copy = Copy::new();
     copy.edit("Colors.js", "return (", "return ((");
     let entry = "crates/window-tests/app/edited/index.js";
-    let command = command(entry, "Refresh", &output("driven.log"));
+    let log = output("driven.log");
+    let command = command(entry, "Refresh", &log);
     let options = DriveOptions {
         size: None,
         timeout: Duration::from_secs(5),
+        log: log.clone(),
     };
     let start = Instant::now();
-    let error = drive(command, &options, "elements", &mut Vec::new()).unwrap_err();
+    let (mut printed, mut notes) = (Vec::new(), Vec::new());
+    let error = drive(command, &options, "elements", &mut printed, &mut notes).unwrap_err();
     assert!(error.starts_with("the app didn't start\n"), "{error}");
     let place = "app/edited/Colors.js: Unexpected token, expected \",\" (25:3)";
     assert!(error.contains(place), "{error}");
     // Nothing of it runs any more, to print more about that.
-    let printed = fs::read_to_string(output("driven.log")).unwrap();
-    assert!(!printed.contains("Metro"), "{printed}");
+    let logged = fs::read_to_string(log).unwrap();
+    assert!(!logged.contains("Metro"), "{logged}");
     // It doesn't wait for a window with something in it.
     assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn scripts_fail_with_errors_of_promises() {
+    let log = output("rejected.log");
+    let command = command("crates/window-tests/app/driven.js", "FailingLater", &log);
+    let options = DriveOptions {
+        size: None,
+        timeout: Duration::from_secs(10),
+        log,
+    };
+    // React Native tells a moment later.
+    let script = "click \"Reject\"\ngone \"Reject\"";
+    let (mut printed, mut notes) = (Vec::new(), Vec::new());
+    let error = drive(command, &options, script, &mut printed, &mut notes).unwrap_err();
+    assert!(error.contains("the app doesn't catch an error"), "{error}");
+    assert!(error.contains("Something is wrong"), "{error}");
+    assert!(
+        error.contains("at fail (crates/window-tests/app/driven.js:14:18)"),
+        "{error}"
+    );
 }
 
 #[test]

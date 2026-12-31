@@ -25,11 +25,12 @@ impl Errors {
     }
 
     /// Those since the last time.
-    pub fn next(&mut self) -> Option<String> {
+    pub fn take(&mut self) -> Vec<String> {
         let mut errors = String::new();
         self.0
             .read_to_string(&mut errors)
             .expect("failed to read the app's errors");
-        (!errors.is_empty()).then_some(errors)
+        let errors = errors.split_terminator('\0');
+        errors.map(|error| error.trim_end().to_owned()).collect()
     }
 }

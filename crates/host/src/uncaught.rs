@@ -3,7 +3,7 @@
 
 use std::{env, fs::OpenOptions, io::Write};
 
-/// The file to add them to, if something wants to know.
+/// The file to add them to, each with a zero at its end, if something wants to know.
 const VARIABLE: &str = "THINPANE_ERRORS";
 
 pub fn report(error: &str) {
@@ -12,7 +12,7 @@ pub fn report(error: &str) {
     };
     let file = OpenOptions::new().append(true).open(path);
     // In one go, as it can be read at any time.
-    let written = file.and_then(|mut file| file.write_all(format!("{error}\n").as_bytes()));
+    let written = file.and_then(|mut file| file.write_all(format!("{error}\0").as_bytes()));
     if let Err(problem) = written {
         eprintln!("warning: failed to write to {VARIABLE}: {problem}");
     }

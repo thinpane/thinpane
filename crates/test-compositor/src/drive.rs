@@ -15,6 +15,7 @@ use std::{
 use crate::{
     App, Key,
     elements::{Query, Role, State},
+    log::{Log, Shown},
 };
 
 /// How long the app has to show something once it has a window. Metro may have to bundle all of
@@ -32,6 +33,8 @@ pub struct Options {
     pub size: Option<(i32, i32)>,
     /// How long each step can wait for the app.
     pub timeout: Duration,
+    /// Where what the app prints goes.
+    pub log: PathBuf,
 }
 
 #[derive(Debug, PartialEq)]
@@ -85,35 +88,109 @@ impl Script {
     }
 }
 
-/// Starts an app and does what each line of a script says. What that prints goes to `output`.
-/// It ends with the first line that fails, and says why.
+/// Starts an app and does what each line of a script says. What that prints goes to `output`,
+/// and what else there is to know about the app to `notes`. It ends with the first line that
+/// fails, and says why.
 pub fn drive(
     command: Command,
     options: &Options,
     script: &str,
     output: &mut impl Write,
+    notes: &mut impl Write,
 ) -> Result<(), String> {
     let script = Script::parse(script)?;
-    let mut app = open(command, options)?;
-    script.run(&mut app, options.timeout, output)?;
-    close(&mut app)
+    let mut app = OpenApp::new(command, options)?;
+    app.run(script, options.timeout, output, notes)?;
+    app.close()
 }
 
-/// Starts an app, and waits until it shows something.
-pub(crate) fn open(command: Command, options: &Options) -> Result<App, String> {
-    attempt("the app didn't start", || {
-        let mut app = App::launch_with(command, options.size.map(Into::into), 1.0, true);
-        app.set_timeout(BUILD_TIME);
-        app.wait_for(|_| true);
-        app.set_timeout(LOAD_TIME);
-        // There's always the window.
-        app.wait_for_elements(|elements| elements.iter().count() > 1);
-        app
-    })
+/// An app that scripts can use, one after another.
+pub(crate) struct OpenApp {
+    pub app: App,
+    log: Log,
 }
 
-pub(crate) fn close(app: &mut App) -> Result<(), String> {
-    attempt("the app didn't end well", || app.finish(CLOSE_TIME))
+impl OpenApp {
+    /// Starts it, and waits until it shows something.
+    pub fn new(mut command: Command, options: &Options) -> Result<Self, String> {
+        const PROBLEM: &str = "the app didn't start";
+        let to_text = |error| format!("{} can't be written: {error}", Shown(&options.log));
+        let log = Log::new(&options.log).map_err(to_text)?;
+        command
+            .stdout(log.writer().map_err(to_text)?)
+            .stderr(log.writer().map_err(to_text)?);
+        let size = options.size.map(Into::into);
+        let app = attempt(PROBLEM, || App::launch_with(command, size, 1.0, true))?;
+        let mut open = Self { app, log };
+        let app = &mut open.app;
+        let shown = attempt(PROBLEM, || {
+            app.set_timeout(BUILD_TIME);
+            app.wait_for(|_| true);
+            app.set_timeout(LOAD_TIME);
+            // There's always the window.
+            app.wait_for_elements(|elements| elements.iter().count() > 1);
+        });
+        match shown {
+            Ok(()) => {
+                let _ = open.log.read(0);
+                open.log.skip_others();
+                Ok(open)
+            }
+            // The app has said why itself then.
+            Err(problem) if open.app.uncaught > 0 => Err(problem),
+            Err(problem) => Err(open.with_log(&problem)),
+        }
+    }
+
+    pub fn run(
+        &mut self,
+        script: Script,
+        timeout: Duration,
+        output: &mut impl Write,
+        notes: &mut impl Write,
+    ) -> Result<(), String> {
+        // Whoever reads them may be gone, which `output` notices.
+        let mut note = |text: &str| drop(writeln!(notes, "{text}"));
+        let earlier = self.app.take_errors();
+        if !earlier.is_empty() {
+            let errors = earlier.join("\n\n");
+            note(&format!(
+                "Since the last script, the app didn't catch an error:\n{errors}\n"
+            ));
+        }
+        let before = self.app.uncaught;
+        let result = script.run(&mut self.app, timeout, output);
+        let uncaught = self.app.uncaught - before;
+        let _ = self.log.read(earlier.len() + uncaught);
+        if let Some(news) = self.log.take_news() {
+            note(&news);
+        }
+        result.map_err(|problem| {
+            if uncaught > 0 {
+                problem
+            } else if self.app.ended().is_some() {
+                self.with_log(&problem)
+            } else if !earlier.is_empty() {
+                let problem = problem.trim_end();
+                format!("{problem}\n\nThat may be because of the error above.")
+            } else {
+                problem
+            }
+        })
+    }
+
+    pub fn close(&mut self) -> Result<(), String> {
+        attempt("the app didn't end well", || self.app.finish(CLOSE_TIME))
+    }
+
+    /// Adds how the log ends to a problem, which may be why.
+    pub fn with_log(&self, problem: &str) -> String {
+        let problem = problem.trim_end();
+        match self.log.end() {
+            Ok(end) if !end.is_empty() => format!("{problem}\nThe log ends with:\n{end}"),
+            _ => problem.to_owned(),
+        }
+    }
 }
 
 /// What the app doesn't do makes tests panic.

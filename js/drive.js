@@ -28,7 +28,9 @@ function drive(root, args) {
   run('cargo', build, {cwd: root, stdio: ['ignore', 'inherit', 'inherit']});
   // It starts the app with `thinpane` too.
   const thinpane = [process.execPath, path.join(__dirname, 'cli.js')];
-  run(path.join(target, 'debug', NAME), [...thinpane, ...args], {cwd: root, stdio: 'inherit'});
+  const log = path.join(target, 'thinpane-drive.log');
+  const program = path.join(target, 'debug', NAME);
+  run(program, [log, ...thinpane, ...args], {cwd: root, stdio: 'inherit'});
 }
 
 module.exports = {drive};

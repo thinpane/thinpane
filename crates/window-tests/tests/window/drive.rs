@@ -1,6 +1,7 @@
 //! Checks what `thinpane drive` does with scripts.
 
 use std::{
+    process::Command,
     sync::atomic::{AtomicU32, Ordering},
     thread::{self, JoinHandle},
     time::Duration,
@@ -11,13 +12,27 @@ use test_compositor::{Address, DriveOptions, Picture, Request, keep_open};
 use crate::{command, output};
 
 fn drive(app: &str, script: &str) -> (Result<(), String>, String) {
-    let options = DriveOptions {
+    let (result, printed, _) = drive_with_notes(app, script);
+    (result, printed)
+}
+
+fn drive_with_notes(app: &str, script: &str) -> (Result<(), String>, String, String) {
+    let (mut printed, mut notes) = (Vec::new(), Vec::new());
+    let options = options();
+    let result = test_compositor::drive(command(app), &options, script, &mut printed, &mut notes);
+    let [printed, notes] = [printed, notes].map(|text| String::from_utf8(text).unwrap());
+    (result, printed, notes)
+}
+
+fn options() -> DriveOptions {
+    // Tests run at the same time.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    DriveOptions {
         size: Some((200, 500)),
         timeout: Duration::from_secs(5),
-    };
-    let mut printed = Vec::new();
-    let result = test_compositor::drive(command(app), &options, script, &mut printed);
-    (result, String::from_utf8(printed).unwrap())
+        log: output(&format!("drive-{number}.log")),
+    }
 }
 
 #[test]
@@ -170,17 +185,11 @@ struct Session {
 
 impl Session {
     fn open(app: &str, idle: Duration) -> Self {
-        // Tests run at the same time.
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let address = Address::new(&output(&format!("session-{number}")));
+        let options = options();
+        let address = Address::new(&options.log);
         let listener = address.listen().unwrap().unwrap();
         let command = command(app);
         let keeper = thread::spawn(move || {
-            let options = DriveOptions {
-                size: Some((200, 500)),
-                timeout: Duration::from_secs(5),
-            };
             keep_open(&listener, command, &options, idle).unwrap();
         });
         Self {
@@ -189,20 +198,20 @@ impl Session {
         }
     }
 
-    /// Returns what came of it, if the app is open, with what the script and the app print.
+    /// Returns what came of it, if the app is open, with what the script prints and the notes.
     fn ask(&self, request: &Request) -> (Option<Result<(), String>>, String, String) {
-        let (mut printed, mut logged) = (Vec::new(), Vec::new());
-        let result = self.address.ask(request, &mut printed, &mut logged);
-        let [printed, logged] = [printed, logged].map(|text| String::from_utf8(text).unwrap());
-        (result.unwrap(), printed, logged)
+        let (mut printed, mut notes) = (Vec::new(), Vec::new());
+        let result = self.address.ask(request, &mut printed, &mut notes);
+        let [printed, notes] = [printed, notes].map(|text| String::from_utf8(text).unwrap());
+        (result.unwrap(), printed, notes)
     }
 
     fn run(&self, script: &str) -> (Result<(), String>, String, String) {
-        let (result, printed, logged) = self.ask(&Request::Run {
+        let (result, printed, notes) = self.ask(&Request::Run {
             script: script.to_owned(),
             timeout: Duration::from_secs(1),
         });
-        (result.unwrap(), printed, logged)
+        (result.unwrap(), printed, notes)
     }
 
     fn wait_until_closed(&mut self) {
@@ -236,16 +245,63 @@ fn keeps_apps_open_between_scripts() {
 #[test]
 fn goes_on_after_errors() {
     let session = Session::open("Failing", Duration::from_mins(1));
-    let (result, _, logged) = session.run("click \"Complain\"");
+    let (result, _, notes) = session.run("click \"Complain\"");
     assert_eq!(result, Ok(()));
-    assert!(logged.contains("error: Not so bad"), "{logged}");
-    let error = session.run("click \"Throw\"").0.unwrap_err();
-    assert!(error.contains("Something is wrong"), "{error}");
+    assert!(notes.starts_with("Logged 1 error: "), "{notes}");
+    let (result, _, notes) = session.run("click \"Throw\"");
+    let error = result.unwrap_err();
+    assert_eq!(error.matches("Something is wrong").count(), 1, "{error}");
+    assert!(!notes.contains("Something is wrong"), "{notes}");
+    assert!(!notes.contains("error"), "{notes}");
     // It's only told once.
-    let (result, printed, _) = session.run("elements");
+    let (result, printed, notes) = session.run("elements");
     assert_eq!(result, Ok(()));
     assert!(printed.contains("button \"Throw\""), "{printed}");
+    assert_eq!(notes, "");
     assert_eq!(session.ask(&Request::Stop).0, Some(Ok(())));
+}
+
+#[test]
+fn tells_errors_from_between_scripts() {
+    let session = Session::open("FailingLater", Duration::from_mins(1));
+    let fail_later = || {
+        assert_eq!(session.run("click \"Throw later\"").0, Ok(()));
+        thread::sleep(Duration::from_secs(1));
+    };
+    let told = "Since the last script, the app didn't catch an error:\n";
+    let reason = "may be because of the error above.";
+    fail_later();
+    let (result, printed, notes) = session.run("elements");
+    assert_eq!(result, Ok(()));
+    assert!(printed.contains("button \"Throw later\""), "{printed}");
+    assert!(notes.starts_with(told), "{notes}");
+    assert_eq!(notes.matches("Something is wrong").count(), 1, "{notes}");
+
+    fail_later();
+    let (result, _, notes) = session.run("click \"Nothing\"");
+    assert!(notes.starts_with(told), "{notes}");
+    assert!(result.unwrap_err().ends_with(reason));
+    let (result, _, notes) = session.run("click \"Nothing\"");
+    assert_eq!(notes, "");
+    assert!(!result.unwrap_err().contains(reason));
+}
+
+#[test]
+fn says_how_the_log_ends_if_the_app_does() {
+    let (result, _, notes) = drive_with_notes("Ending", "click \"End\"\ngone \"End\"\nelements");
+    let error = result.unwrap_err();
+    assert!(error.contains("\nThe log ends with:\n"), "{error}");
+    assert!(error.contains("\nThe end\n"), "{error}");
+    assert!(notes.starts_with("Logged "), "{notes}");
+
+    // Nor does it start without its script.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command.args(["/nowhere", "Ending"]);
+    let drive = test_compositor::drive;
+    let result = drive(command, &options(), "", &mut Vec::new(), &mut Vec::new());
+    let error = result.unwrap_err();
+    assert!(error.starts_with("the app didn't start"), "{error}");
+    assert!(error.contains("/nowhere"), "{error}");
 }
 
 #[test]
@@ -254,10 +310,10 @@ fn says_when_an_app_that_was_open_has_ended() {
     // It ends after the script.
     assert_eq!(session.run("click \"End\"").0, Ok(()));
     thread::sleep(Duration::from_secs(1));
-    let (result, _, logged) = session.run("elements");
-    let error = result.unwrap_err();
+    let error = session.run("elements").0.unwrap_err();
     assert!(error.contains("the app has ended"), "{error}");
-    assert!(logged.contains("The end"), "{logged}");
+    assert!(error.contains("\nThe log ends with:\n"), "{error}");
+    assert!(error.contains("\nThe end\n"), "{error}");
     session.wait_until_closed();
 
     // Another can open instead.

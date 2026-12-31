@@ -26,6 +26,7 @@ mod errors;
 mod find;
 mod input_method;
 mod key;
+mod log;
 mod measure;
 mod picture;
 mod screen_reader;
@@ -109,6 +110,8 @@ pub struct App {
     desktop: Option<Desktop>,
     errors: Errors,
     allows_errors: bool,
+    /// How many made something fail.
+    uncaught: usize,
     timeout: Duration,
     /// The one that runs.
     screen_reader: Option<ScreenReader>,
@@ -172,7 +175,7 @@ impl App {
             // What the command starts can end with it, see `drop`.
             .process_group(0)
             .spawn()
-            .expect("failed to start the app");
+            .unwrap_or_else(|error| panic!("failed to run {:?}: {error}", command.get_program()));
         let process_fd = pidfd_open(Pid::from_child(&process), PidfdFlags::empty())
             .expect("failed to watch the app");
         Self {
@@ -183,6 +186,7 @@ impl App {
             desktop,
             errors,
             allows_errors: false,
+            uncaught: 0,
             timeout: TIMEOUT,
             screen_reader: None,
         }
@@ -801,10 +805,10 @@ impl App {
         }
         let [has_ended, _] =
             wait_for_any([self.process_fd.as_fd(), self.display.as_fd()], deadline);
-        if let Some(errors) = self.errors.next()
-            && !self.allows_errors
-        {
-            panic!("the app doesn't catch an error:\n{errors}");
+        let errors = self.errors.take();
+        if !errors.is_empty() && !self.allows_errors {
+            self.uncaught += errors.len();
+            panic!("the app doesn't catch an error:\n{}", errors.join("\n\n"));
         }
         if has_ended {
             return Progress::Exited;
@@ -820,8 +824,8 @@ impl App {
     }
 
     /// Keeps the app open until something else can be read, and returns false if that's never.
-    /// The app isn't told to draw meanwhile, like behind other windows. Its errors are left
-    /// out, as it prints them too.
+    /// The app isn't told to draw meanwhile, like behind other windows. Its errors are for
+    /// [`Self::take_errors`].
     pub(crate) fn rest(&mut self, other: &impl AsFd, deadline: Instant) -> bool {
         self.compositor.is_paced = true;
         let is_readable = loop {
@@ -845,10 +849,14 @@ impl App {
                 break false;
             }
         };
-        self.errors.next();
         self.compositor.is_paced = false;
         self.compositor.next_frame();
         is_readable
+    }
+
+    /// Errors that the app didn't catch and that made nothing fail yet. They won't any more.
+    pub(crate) fn take_errors(&mut self) -> Vec<String> {
+        self.errors.take()
     }
 
     /// How the app ended, if it has.

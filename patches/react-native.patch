@@ -171,6 +171,36 @@ index e7b75d9b4f1e057f8424764712178a3d1836f943..b495e716d571161422664041e6bf3fe7
        ios: 'Menlo',
        macos: 'Menlo',
        windows: 'Consolas',
+diff --git a/Libraries/promiseRejectionTrackingOptions.js b/Libraries/promiseRejectionTrackingOptions.js
+index bfabef5..53d4cbc 100644
+--- a/Libraries/promiseRejectionTrackingOptions.js
++++ b/Libraries/promiseRejectionTrackingOptions.js
+@@ -47,15 +47,17 @@ const rejectionTrackingOptions: NonNullable<Parameters<enable>[0]> = {
+       }
+     }
+ 
+-    ExceptionsManager.handleException(
+-      new Error(
+-        `Uncaught (in promise, id: ${id})${message ? `: "${message}"` : ''}`,
+-        {
+-          cause: rejection,
+-        },
+-      ),
+-      false /* isFatal */,
++    const error = new Error(
++      `Uncaught (in promise, id: ${id})${message ? `: "${message}"` : ''}`,
++      {
++        cause: rejection,
++      },
+     );
++    // Its own would only lead here.
++    if (rejection instanceof Error && typeof rejection.stack === 'string') {
++      error.stack = rejection.stack;
++    }
++    ExceptionsManager.handleException(error, false /* isFatal */);
+   },
+ };
+ 
 diff --git a/ReactCommon/jsinspector-modern/network/HttpUtils.h b/ReactCommon/jsinspector-modern/network/HttpUtils.h
 index 0b4d4bc32db5495645d204e1916d07388ed105fe..ce2427e6feed7c6d8de65948c8c44d06c0a74e7b 100644
 --- a/ReactCommon/jsinspector-modern/network/HttpUtils.h

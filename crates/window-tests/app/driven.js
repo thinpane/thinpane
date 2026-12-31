@@ -10,18 +10,28 @@ function Broken() {
   return missing;
 }
 
+const fail = () => {
+  throw new Error('Something is wrong');
+};
+
 // Three ways to fail, of which the app only survives the first two.
 function Failing() {
   const [isBroken, setIsBroken] = useState(false);
-  const fail = () => {
-    throw new Error('Something is wrong');
-  };
   return (
     <View style={styles.window}>
       <Button title="Complain" onPress={() => console.error('Not so bad')} />
       <Button title="Throw" onPress={fail} />
       <Button title="Break" onPress={() => setIsBroken(true)} />
       {isBroken && <Broken />}
+    </View>
+  );
+}
+
+function FailingLater() {
+  return (
+    <View style={styles.window}>
+      <Button title="Throw later" onPress={() => setTimeout(fail, 500)} />
+      <Button title="Reject" onPress={async () => fail()} />
     </View>
   );
 }
@@ -115,6 +125,7 @@ function Ending() {
 }
 
 AppRegistry.registerComponent('Failing', () => Failing);
+AppRegistry.registerComponent('FailingLater', () => FailingLater);
 AppRegistry.registerComponent('Described', () => Described);
 AppRegistry.registerComponent('TwoWindows', () => TwoWindows);
 AppRegistry.registerComponent('Covered', () => Covered);

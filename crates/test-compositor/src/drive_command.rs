@@ -1,9 +1,10 @@
-//! What `thinpane drive` runs. Its first arguments are the program and the script that are
-//! `thinpane` itself, and the others are those of the user.
+//! What `thinpane drive` runs. Its first arguments are the file to log to, and the program and
+//! the script that are `thinpane` itself. The others are those of the user.
 
 use std::{
     env,
     io::{self, IsTerminal, Read},
+    mem,
     os::fd::{AsFd, OwnedFd},
     panic,
     process::{Command, ExitCode, Stdio},
@@ -14,6 +15,7 @@ use rustix::process::setsid;
 
 use crate::{
     drive::{Options, drive},
+    log::Shown,
     session::{Address, Request, keep_open},
 };
 
@@ -57,12 +59,14 @@ pub fn drive_command() -> ExitCode {
 fn run() -> Result<(), String> {
     let mut given = env::args().skip(1).peekable();
     let is_keeper = given.next_if(|first| first == KEEP_OPEN).is_some();
+    let log = given.next().ok_or("it's run by `thinpane drive`")?;
     let thinpane: Vec<_> = given.by_ref().take(2).collect();
     let all: Vec<_> = given.collect();
     let arguments = parse(&all)?;
     let options = Options {
         size: arguments.size,
         timeout: arguments.timeout,
+        log: log.into(),
     };
     let command = || {
         let own = || thinpane.iter().cloned().chain(["start".to_owned()]);
@@ -80,7 +84,10 @@ fn run() -> Result<(), String> {
         // It goes on when the terminal closes.
         let _ = setsid();
         let listener = io::stdin().as_fd().try_clone_to_owned().map_err(to_text)?;
-        return keep_open(&listener.into(), command(), &options, IDLE_TIME).map_err(to_text);
+        let last = keep_open(&listener.into(), command(), &options, IDLE_TIME);
+        // It closes with the process.
+        mem::forget(last.map_err(to_text)?);
+        return Ok(());
     }
 
     let address = Address::of_current_folder().map_err(to_text)?;
@@ -98,9 +105,11 @@ fn run() -> Result<(), String> {
                     listener.ok_or("another app was opened meanwhile")?
                 }
             };
+            eprintln!("The app logs to {}\n", Shown(&options.log));
             // Nobody else can ask before this one, who sees the app start.
             Command::new(env::current_exe().map_err(to_text)?)
                 .arg(KEEP_OPEN)
+                .arg(&options.log)
                 .args(&thinpane)
                 .args(&all)
                 .stdin(OwnedFd::from(listener))
@@ -151,10 +160,8 @@ fn run() -> Result<(), String> {
             eprintln!(
                 "Opening the app for this script only: `thinpane drive start` keeps it open.\n"
             );
-            let mut command = command();
-            // What the script prints is all that others may have to read.
-            command.stdout(io::stderr());
-            drive(command, &options, &script, &mut io::stdout())
+            let (mut output, mut notes) = (io::stdout(), io::stderr());
+            drive(command(), &options, &script, &mut output, &mut notes)
         }
     }
 }
