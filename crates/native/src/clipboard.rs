@@ -8,6 +8,8 @@ use std::sync::{
     mpsc::{Sender, channel},
 };
 
+use bytes::Bytes;
+
 use crate::Error;
 
 type Server = Box<dyn Fn(Request) + Send + Sync>;
@@ -19,12 +21,46 @@ static SERVER: OnceLock<Server> = OnceLock::new();
 pub struct Content {
     pub text: Option<String>,
     pub html: Option<String>,
+    /// A file with an image. Only write PNGs, which all apps know, but other apps may have copied
+    /// other kinds.
+    pub image: Option<Bytes>,
+    /// The addresses of files and folders, which start with `file://`. Other apps may have copied
+    /// other addresses too.
+    pub files: Vec<String>,
+}
+
+impl Content {
+    pub fn formats(&self) -> Vec<Format> {
+        [
+            self.text.is_some().then_some(Format::Text),
+            self.html.is_some().then_some(Format::Html),
+            self.image.is_some().then_some(Format::Image),
+            (!self.files.is_empty()).then_some(Format::Files),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// What it is in only this format.
+    pub fn only(&self, format: Format) -> Self {
+        let mut content = Self::default();
+        match format {
+            Format::Text => content.text.clone_from(&self.text),
+            Format::Html => content.html.clone_from(&self.html),
+            Format::Image => content.image.clone_from(&self.image),
+            Format::Files => content.files.clone_from(&self.files),
+        }
+        content
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Text,
     Html,
+    Image,
+    Files,
 }
 
 /// Replaces what was copied before.
@@ -32,8 +68,8 @@ pub fn write(content: Content) -> Result<(), Error> {
     ask(|answer| Request::Write(content, answer))
 }
 
-/// Returns what was copied, if it's there in this format.
-pub fn read(format: Format) -> Result<Option<String>, Error> {
+/// Returns what was copied, only in this format. There's nothing in it if it isn't there like that.
+pub fn read(format: Format) -> Result<Content, Error> {
     ask(|answer| Request::Read(format, answer))
 }
 
@@ -62,7 +98,7 @@ pub type Answer<T> = Box<dyn FnOnce(Result<T, Error>) + Send>;
 /// What modules want done with the clipboard. Only for who runs the app.
 pub enum Request {
     Write(Content, Answer<()>),
-    Read(Format, Answer<Option<String>>),
+    Read(Format, Answer<Content>),
     Formats(Answer<Vec<Format>>),
 }
 

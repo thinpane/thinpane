@@ -1,4 +1,4 @@
-// Copying and pasting, with the API of `expo-clipboard`.
+// Copying and pasting, with the API of `expo-clipboard`, and files too.
 //
 // When something fails, the error's `code` is `ERR_COPY_FAILURE` or `ERR_PASTE_FAILURE`.
 
@@ -21,6 +21,24 @@ export interface SetStringOptions {
   android?: {isSensitive?: boolean};
   /** Does nothing here. */
   ios?: {localOnly?: boolean; expiresAt?: Date};
+}
+
+export interface GetImageOptions {
+  format: 'png' | 'jpeg';
+  /** Between `0` and `1`, which is the best and the default. */
+  jpegQuality?: number;
+}
+
+export interface ClipboardImage {
+  /** Its address, for the `uri` of an `Image`. It starts with `data:image/png;base64,` or the like. */
+  data: string;
+  /** In pixels. */
+  size: {width: number; height: number};
+}
+
+export interface SetImageOptions {
+  /** Does nothing here. */
+  android?: {isSensitive?: boolean};
 }
 
 /** Ends with the last copy. */
@@ -68,4 +86,35 @@ export async function setStringAsync(
 /** Whether text was copied, plain or as HTML. */
 export function hasStringAsync(): Promise<boolean> {
   return paste(() => Clipboard.hasText());
+}
+
+/** `null` if no image was copied. */
+export function getImageAsync({
+  format,
+  jpegQuality = 1,
+}: GetImageOptions): Promise<ClipboardImage | null> {
+  return paste(() => Clipboard.getImage(format, jpegQuality));
+}
+
+/** Takes an image file in Base64, without `data:` in front of it. */
+export function setImageAsync(base64Image: string, _options?: SetImageOptions): Promise<void> {
+  return copy(() => Clipboard.setImage(base64Image));
+}
+
+export function hasImageAsync(): Promise<boolean> {
+  return paste(() => Clipboard.hasImage());
+}
+
+/** The `file://` addresses of the files and folders that were copied, or none. Expo has no files. */
+export function getFilesAsync(): Promise<string[]> {
+  return paste(() => Clipboard.getFiles());
+}
+
+/** Copies files and folders, given their `file://` addresses. */
+export function setFilesAsync(uris: string[]): Promise<void> {
+  return copy(() => Clipboard.setFiles(uris));
+}
+
+export async function hasFilesAsync(): Promise<boolean> {
+  return (await getFilesAsync()).length > 0;
 }

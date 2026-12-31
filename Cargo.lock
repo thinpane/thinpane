@@ -4585,8 +4585,12 @@ dependencies = [
 name = "thinpane-clipboard"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "html5gum",
+ "image",
+ "serde",
  "thinpane-native",
+ "url",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 //! What's copied and pasted, also between apps.
 
 use std::{
+    io,
     sync::{Arc, Weak},
     time::{Duration, Instant},
 };
@@ -10,7 +11,7 @@ use native::{
     clipboard::{Answer, Content, Format},
 };
 use winit::{
-    data_transfer::{DataTransferId, DataTransferSendBuilder, TypeHint, TypedData},
+    data_transfer::{DataTransferId, DataTransferSendBuilder, SendData, TypeHint, TypedData},
     error::{FetchError, TransferError},
     event_loop::{ActiveEventLoop, AsyncRequestSerial},
 };
@@ -31,7 +32,7 @@ pub enum Board {
 
 pub enum Request {
     Write(Board, Content, Answer<()>),
-    Read(Board, Format, Answer<Option<String>>),
+    Read(Board, Format, Answer<Content>),
     /// Asks for the formats of what's on the clipboard.
     Formats(Answer<Vec<Format>>),
 }
@@ -40,7 +41,7 @@ impl Request {
     pub fn copy(board: Board, text: String) -> Self {
         let content = Content {
             text: Some(text),
-            html: None,
+            ..Content::default()
         };
         Self::Write(
             board,
@@ -59,11 +60,11 @@ impl Request {
             board,
             Format::Text,
             Box::new(|result| {
-                let text = result.unwrap_or_else(|error| {
+                let content = result.unwrap_or_else(|error| {
                     eprintln!("warning: failed to paste: {error}");
-                    None
+                    Content::default()
                 });
-                done(text.unwrap_or_default());
+                done(content.text.unwrap_or_default());
             }),
         )
     }
@@ -92,7 +93,7 @@ pub struct Clipboard {
 struct Read {
     serial: AsyncRequestSerial,
     format: Format,
-    answer: Answer<Option<String>>,
+    answer: Answer<Content>,
     deadline: Instant,
 }
 
@@ -115,14 +116,11 @@ impl Clipboard {
     ) -> Result<(), TransferError> {
         let content = Arc::new(content);
         self.written[board as usize] = Arc::downgrade(&content);
-        let formats = formats_of(&content);
+        let formats = content.formats();
         // It's dropped once another app writes something.
         let mut data = DataTransferSendBuilder::new(content);
         for format in formats {
-            data.add_type(hint(format), move |content, _| match format {
-                Format::Text => content.text.clone(),
-                Format::Html => content.html.as_ref().map(|html| format!("{CHARSET}{html}")),
-            });
+            data.add_type(hints(format)[0], move |content, _| to_send(content, format));
         }
         let data = data.build();
         match board {
@@ -147,13 +145,10 @@ impl Clipboard {
         event_loop: &dyn ActiveEventLoop,
         board: Board,
         format: Format,
-        answer: Answer<Option<String>>,
+        answer: Answer<Content>,
     ) {
         if let Some(content) = self.own(board) {
-            answer(Ok(match format {
-                Format::Text => content.text.clone(),
-                Format::Html => content.html.clone(),
-            }));
+            answer(Ok(content.only(format)));
             return;
         }
         match ask(event_loop, board, format) {
@@ -163,22 +158,23 @@ impl Clipboard {
                 answer,
                 deadline: Instant::now() + READ_TIMEOUT,
             }),
-            Ok(None) => answer(Ok(None)),
+            Ok(None) => answer(Ok(Content::default())),
             Err(error) => answer(Err(error)),
         }
     }
 
     fn formats(&self, event_loop: &dyn ActiveEventLoop) -> Result<Vec<Format>, Error> {
         if let Some(content) = self.own(Board::Clipboard) {
-            return Ok(formats_of(&content));
+            return Ok(content.formats());
         }
         let Some(id) = find(event_loop, Board::Clipboard)? else {
             return Ok(Vec::new());
         };
         let data = event_loop.data_transfer(id)?;
-        Ok([Format::Text, Format::Html]
+        let has = |format: &Format| hints(*format).iter().any(|hint| data.has_type(hint));
+        Ok([Format::Text, Format::Html, Format::Image, Format::Files]
             .into_iter()
-            .filter(|format| data.has_type(&hint(*format)))
+            .filter(has)
             .collect())
     }
 
@@ -189,14 +185,7 @@ impl Clipboard {
             return;
         };
         let read = self.reads.swap_remove(index);
-        let text = data.try_as_string().map(|text| match read.format {
-            Format::Text => text,
-            Format::Html => match text.strip_prefix(CHARSET) {
-                Some(html) => html.to_owned(),
-                None => text,
-            },
-        });
-        (read.answer)(text.map(Some).map_err(Error::from));
+        (read.answer)(received(data, read.format).map_err(Error::from));
     }
 
     /// Gives up on apps that don't answer, and returns when it has to be called again.
@@ -218,11 +207,14 @@ fn ask(
     let Some(id) = find(event_loop, board)? else {
         return Ok(None);
     };
-    match event_loop.fetch_data_transfer(id, &hint(format)) {
-        Ok(serial) => Ok(Some(serial)),
-        Err(FetchError::TransferType) => Ok(None),
-        Err(error) => Err(error.into()),
+    for hint in hints(format) {
+        match event_loop.fetch_data_transfer(id, hint) {
+            Ok(serial) => return Ok(Some(serial)),
+            Err(FetchError::TransferType) => {}
+            Err(error) => return Err(error.into()),
+        }
     }
+    Ok(None)
 }
 
 /// Returns what's on a board, if there's something.
@@ -239,15 +231,57 @@ fn find(
     }
 }
 
-fn hint(format: Format) -> TypeHint {
+/// What each is for the event loop, with the best first. Only that one is written.
+fn hints(format: Format) -> &'static [TypeHint] {
+    const fn image(extension: &'static str) -> TypeHint {
+        TypeHint::Image {
+            extension_hint: Some(extension),
+        }
+    }
+
     match format {
-        Format::Text => TypeHint::Plaintext,
-        Format::Html => TypeHint::Html,
+        Format::Text => &[TypeHint::Plaintext],
+        Format::Html => &[TypeHint::Html],
+        Format::Image => {
+            const {
+                &[
+                    image("png"),
+                    image("webp"),
+                    image("bmp"),
+                    image("jpg"),
+                    image("gif"),
+                ]
+            }
+        }
+        Format::Files => &[TypeHint::UriList],
     }
 }
 
-fn formats_of(content: &Content) -> Vec<Format> {
-    let text = content.text.is_some().then_some(Format::Text);
-    let html = content.html.is_some().then_some(Format::Html);
-    text.into_iter().chain(html).collect()
+fn to_send(content: &Content, format: Format) -> Option<SendData> {
+    match format {
+        Format::Text => content.text.clone().map(SendData::String),
+        Format::Html => {
+            let html = content.html.as_ref()?;
+            Some(SendData::String(format!("{CHARSET}{html}")))
+        }
+        Format::Image => content.image.as_ref().map(|image| image.to_vec().into()),
+        Format::Files => Some(SendData::Uris(content.files.clone())),
+    }
+}
+
+fn received(data: &dyn TypedData, format: Format) -> io::Result<Content> {
+    let mut content = Content::default();
+    match format {
+        Format::Text => content.text = Some(data.try_as_string()?),
+        Format::Html => {
+            let html = data.try_as_string()?;
+            content.html = Some(match html.strip_prefix(CHARSET) {
+                Some(html) => html.to_owned(),
+                None => html,
+            });
+        }
+        Format::Image => content.image = Some(data.try_as_bytes()?.into()),
+        Format::Files => content.files = data.try_as_uris()?,
+    }
+    Ok(content)
 }

@@ -6,6 +6,14 @@ interface Spec extends TurboModule {
   setText(text: string): Promise<void>;
   setHtml(html: string): Promise<void>;
   hasText(): Promise<boolean>;
+  getImage(
+    format: 'png' | 'jpeg',
+    quality: number,
+  ): Promise<{data: string; size: {width: number; height: number}} | null>;
+  setImage(base64: string): Promise<void>;
+  hasImage(): Promise<boolean>;
+  getFiles(): Promise<string[]>;
+  setFiles(uris: string[]): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('ThinpaneClipboard');

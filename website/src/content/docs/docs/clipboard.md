@@ -1,6 +1,6 @@
 ---
 title: Clipboard
-description: Copy and paste text and HTML, with the API of expo-clipboard.
+description: Copy and paste text, images and files, with the API of expo-clipboard.
 ---
 
 Text fields and selected text copy and paste by themselves. To do it from code, there's
@@ -56,14 +56,51 @@ const html = await Clipboard.getStringAsync({preferredFormat: StringFormat.HTML}
 It's copied as plain text too, for apps that only paste that. `getStringAsync` also converts what
 was only copied as the other of the two.
 
+## Images
+
+Images are addresses that `Image` can show, and are copied as files in Base64:
+
+```tsx
+const image = await Clipboard.getImageAsync({format: 'png'});
+if (image) {
+  console.log(image.size.width, image.size.height);
+  // <Image source={{uri: image.data}} />
+}
+
+await Clipboard.setImageAsync(base64);
+```
+
+- `format` is `png` or `jpeg`, whatever the image was. `jpegQuality` is between 0 and 1.
+- `getImageAsync` gives `null` if no image was copied. `hasImageAsync` tells it without reading the
+  image.
+- `setImageAsync` takes PNG, JPEG, WebP, BMP and GIF files, without `data:` in front.
+
+## Files
+
+What's copied in a file manager is files, even if they're images. Expo has nothing for them, so these
+functions are only here:
+
+```ts
+import {File} from '@thinpane/file-system';
+
+for (const uri of await Clipboard.getFilesAsync()) {
+  console.log(new File(uri).name);
+}
+
+await Clipboard.setFilesAsync([file.uri]);
+```
+
+They're known by their `file://` addresses, like in [`@thinpane/file-system`](/docs/files/). Folders
+are among them too. `hasFilesAsync` tells whether there are any.
+
 ## When it fails
 
 | Code | Why |
 | --- | --- |
-| `ERR_COPY_FAILURE` | The system doesn't let the app copy. |
+| `ERR_COPY_FAILURE` | The system doesn't let the app copy, or it isn't an image or a file. |
 | `ERR_PASTE_FAILURE` | The app that copied didn't say what within 3 seconds, or something else failed. |
 
 ## What's missing
 
-There are no images yet, and nothing tells when the clipboard changes. There's a
+Nothing tells when the clipboard changes. There's a
 [full list](https://github.com/thinpane/thinpane/tree/main/packages/clipboard#whats-different-from-expos).
