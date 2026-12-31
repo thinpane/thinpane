@@ -8,9 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 png = "0.18.1"
 rustix = { version = "1", features = ["event", "process"] }
 smithay = { version = "0.7.1", default-features = false, features = [
     "renderer_gl",
     "wayland_frontend",
 ] }
+tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }
+zbus = { version = "5.19", default-features = false, features = ["p2p", "tokio"] }

@@ -4524,9 +4524,12 @@ version = "0.0.0"
 name = "test-compositor"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "png",
  "rustix 1.1.7",
  "smithay",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

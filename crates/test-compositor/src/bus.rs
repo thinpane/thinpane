@@ -3,58 +3,42 @@
 
 use std::{
     fmt::{self, Display, Formatter},
-    fs,
-    path::PathBuf,
-    process::Command,
+    os::linux::net::SocketAddrExt,
+    os::unix::net::{self, SocketAddr},
+    process,
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use test_compositor::App;
 use tokio::{net::UnixListener, runtime::Runtime};
 use zbus::{Connection, Guid, connection::Builder, fdo, interface};
 
-use crate::{BUNDLE, output};
+/// The variable that tells apps where their bus is.
+pub const VARIABLE: &str = "DBUS_SESSION_BUS_ADDRESS";
 
-/// What programs have to know to find a bus.
-pub struct Address(PathBuf);
+/// Where a bus is, as [`VARIABLE`] has it. No two are the same.
+pub struct Address(String);
 
 impl Address {
-    pub fn new(name: &str) -> Self {
-        // Tests that open the same app run at the same time.
+    #[expect(clippy::new_without_default, reason = "each is another one")]
+    pub fn new() -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        Self(output(&format!("{name}-{number}.bus")))
+        Self(format!("thinpane-test-{}-{number}", process::id()))
     }
 
     pub fn listen(&self, runtime: &Runtime) -> UnixListener {
-        let _ = fs::remove_file(&self.0);
+        // It isn't a file, so nothing is left of it.
+        let address = SocketAddr::from_abstract_name(&self.0).unwrap();
+        let listener = net::UnixListener::bind_addr(&address).unwrap();
+        listener.set_nonblocking(true).unwrap();
         let _context = runtime.enter();
-        UnixListener::bind(&self.0).unwrap()
-    }
-
-    /// Opens an app of a desktop that has this bus.
-    pub fn open(&self, app: &str, width: i32, height: i32) -> App {
-        self.open_in("en_US", app, width, height)
-    }
-
-    /// The same for a user with another language.
-    pub fn open_in(&self, language: &str, app: &str, width: i32, height: i32) -> App {
-        let mut command = self.command(app);
-        command.env("LANGUAGE", language);
-        App::launch(command, width, height, 1.0)
-    }
-
-    pub fn command(&self, app: &str) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
-        command.arg(&*BUNDLE).arg(app);
-        command.env("DBUS_SESSION_BUS_ADDRESS", self.to_string());
-        command
+        UnixListener::from_std(listener).unwrap()
     }
 }
 
 impl Display for Address {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "unix:path={}", self.0.display())
+        write!(f, "unix:abstract={}", self.0)
     }
 }
 

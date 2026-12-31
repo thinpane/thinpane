@@ -3,7 +3,6 @@
 
 mod accessibility;
 mod animation;
-mod bus;
 mod clipboard;
 mod components;
 #[cfg(debug_assertions)]
@@ -12,6 +11,7 @@ mod default_title_bar;
 mod development;
 mod direction;
 mod files;
+mod find;
 mod input;
 mod input_method;
 mod libraries;
@@ -37,7 +37,10 @@ use std::{
     time::Duration,
 };
 
-use test_compositor::{App, Picture};
+use test_compositor::{
+    App, Picture,
+    bus::{self, Address},
+};
 
 /// How much a pixel's red, green or blue may be off, out of 255. GPUs round the
 /// smooth edges of shapes differently.
@@ -71,6 +74,15 @@ fn command(name: &str) -> Command {
         .arg(&*BUNDLE)
         .arg(name)
         .env("FONTCONFIG_FILE", fonts);
+    command
+}
+
+/// The same for a desktop that has this bus, and the user's own fonts.
+fn command_on(bus: &Address, name: &str) -> Command {
+    let mut command = command(name);
+    command
+        .env(bus::VARIABLE, bus.to_string())
+        .env_remove("FONTCONFIG_FILE");
     command
 }
 

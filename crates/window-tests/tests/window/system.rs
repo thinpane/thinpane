@@ -9,16 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use test_compositor::{App, Board, Key, Picture};
+use test_compositor::{
+    App, Board, Key, Picture,
+    bus::{self, Address},
+};
 use tokio::runtime::Runtime;
 use zbus::{Connection, Message, fdo, interface, zvariant::Value};
 
-use crate::{
-    BUNDLE,
-    bus::{self, Address},
-    clipboard::has_length,
-    open, open_scaled, output,
-};
+use crate::{BUNDLE, clipboard::has_length, command_on, open, open_scaled, output};
 
 const RED: [u8; 3] = [255, 0, 0];
 const YELLOW: [u8; 3] = [255, 255, 0];
@@ -79,16 +77,16 @@ struct Desktop {
 impl Desktop {
     /// Opens an app on a desktop with these settings.
     fn open<const N: usize>(name: &str, settings: [(Setting, Value<'static>); N]) -> (Self, App) {
-        let (desktop, address) = Self::new(name, settings);
-        (desktop, address.open(name, 200, 240))
+        let (desktop, address) = Self::new(settings);
+        (
+            desktop,
+            App::launch(command_on(&address, name), 200, 240, 1.0),
+        )
     }
 
     /// Starts one without an app.
-    fn new<const N: usize>(
-        name: &str,
-        settings: [(Setting, Value<'static>); N],
-    ) -> (Self, Address) {
-        let address = Address::new(name);
+    fn new<const N: usize>(settings: [(Setting, Value<'static>); N]) -> (Self, Address) {
+        let address = Address::new();
         let runtime = Runtime::new().unwrap();
         let listener = address.listen(&runtime);
         let desktop = Self {
@@ -212,9 +210,8 @@ fn follows_what_the_user_needs() {
 
 #[test]
 fn has_the_buttons_that_the_user_wants() {
-    let (desktop, address) =
-        Desktop::new("WindowButtons", [(WINDOW_BUTTONS, "appmenu:close".into())]);
-    let command = address.command("Plain window");
+    let (desktop, address) = Desktop::new([(WINDOW_BUTTONS, "appmenu:close".into())]);
+    let command = command_on(&address, "Plain window");
     let mut app = App::launch_without_title_bars(command, Some((300, 132)), 1.0);
     // The first and the last places on both sides, and where there are none.
     let shows = |picture: &Picture, buttons: [bool; 4]| {
@@ -246,8 +243,8 @@ fn tells_apps_which_buttons_the_user_wants() {
         ("Other window with TitleBarButtons", 1),
     ] {
         let settings = [(WINDOW_BUTTONS, "appmenu:close".into())];
-        let (desktop, address) = Desktop::new(name, settings);
-        let mut app = address.open(name, 200, 100);
+        let (desktop, address) = Desktop::new(settings);
+        let mut app = App::launch(command_on(&address, name), 200, 100, 1.0);
         app.use_window(window);
         // It never shows the wrong ones first.
         let first = app.wait_for(|picture| picture.pixel(100, 10) == YELLOW);

@@ -274,6 +274,10 @@ impl Compositor {
         }
     }
 
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
     /// Outside the window, there may be a part of its shadow that doesn't take the mouse.
     pub fn move_mouse(&mut self, x: i32, y: i32) {
         let window = self.surface().clone();

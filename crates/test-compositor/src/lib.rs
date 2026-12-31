@@ -1,14 +1,30 @@
 //! A Wayland compositor for tests. It runs an app in an invisible window,
-//! clicks in it and reads what it draws.
+//! clicks in it and reads what it draws. What to click on is found like screen readers do,
+//! by what it's called:
+//!
+//! ```no_run
+//! # use std::process::Command;
+//! use test_compositor::{App, Role::{Button, Field}};
+//!
+//! let mut app = App::launch(Command::new("target/debug/app"), 1100, 720, 1.0);
+//! app.type_into(Field.named("Message"), "Hello");
+//! app.click_on("Send");
+//! app.wait_until_gone(Button.named("Stop"));
+//! println!("{}", app.elements());
+//! ```
 //!
 //! It only has what the tests need: one window that fills the screen, a mouse,
 //! a keyboard and a clipboard. The app has to draw on the GPU.
 #![cfg(target_os = "linux")]
 
+pub mod bus;
 mod compositor;
+mod elements;
+mod find;
 mod input_method;
 mod measure;
 mod picture;
+mod screen_reader;
 
 use std::{
     env,
@@ -34,10 +50,13 @@ use smithay::{
 };
 
 use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, Window};
+pub use elements::{Area, Element, Elements, Query, Role, State};
 pub use input_method::Typing;
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
+use screen_reader::Desktop;
+pub use screen_reader::{Act, By, ScreenReader};
 
 /// How long the app has to do what a test waits for. Metro alone needs a good part of it
 /// when it has nothing in its cache.
@@ -109,6 +128,10 @@ pub struct App {
     process_fd: OwnedFd,
     display: Display<Compositor>,
     compositor: Compositor,
+    /// Unless the test has a bus of its own.
+    desktop: Option<Desktop>,
+    /// The one that runs.
+    screen_reader: Option<ScreenReader>,
 }
 
 impl App {
@@ -152,13 +175,10 @@ impl App {
             .handle()
             .insert_client(ours, Arc::new(Client::default()))
             .expect("failed to add the app to the display");
-        // Neither can it follow the real desktop's settings, unless the test has
-        // others for it.
-        const SETTINGS: &str = "DBUS_SESSION_BUS_ADDRESS";
-        if !command.get_envs().any(|(name, _)| name == SETTINGS) {
-            command.env(SETTINGS, "disabled:");
-        }
-        // The same for the user's language.
+        // Neither can it follow the real desktop's settings, as it gets another bus.
+        let has_bus = command.get_envs().any(|(name, _)| name == bus::VARIABLE);
+        let desktop = (!has_bus).then(|| Desktop::new(&mut command));
+        // The user's language doesn't matter either.
         const LANGUAGE: &str = "LANGUAGE";
         if !command.get_envs().any(|(name, _)| name == LANGUAGE) {
             command.env(LANGUAGE, "en_US");
@@ -177,6 +197,8 @@ impl App {
             process_fd,
             display,
             compositor,
+            desktop,
+            screen_reader: None,
         }
     }
 

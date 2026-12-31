@@ -6,17 +6,17 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use test_compositor::App;
+use test_compositor::{
+    App,
+    bus::{self, Address},
+};
 use tokio::runtime::Runtime;
 use zbus::{
     Connection, fdo, interface,
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
-use crate::{
-    bus::{self, Address},
-    command, output,
-};
+use crate::{command, command_on, output};
 
 const GREEN: [u8; 3] = [0, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
@@ -120,7 +120,7 @@ fn picks_in_dialogs() {
         ])),
         asked: Arc::default(),
     };
-    let address = Address::new("PickedFiles");
+    let address = Address::new();
     let runtime = Runtime::new().unwrap();
     let listener = address.listen(&runtime);
     let served = dialogs.clone();
@@ -134,7 +134,7 @@ fn picks_in_dialogs() {
         }
     });
     let home = output("picked-files");
-    let mut command = address.command("PickedFiles");
+    let mut command = command_on(&address, "PickedFiles");
     command.env("XDG_DATA_HOME", &home);
     assert_works(&mut App::launch(command, 100, 100, 1.0));
 
@@ -149,7 +149,10 @@ fn picks_in_dialogs() {
         );
     }
     let is_multiple: Vec<_> = asked.iter().map(|asked| asked.is("multiple")).collect();
-    assert_eq!(is_multiple, [false, true, false, false, false, false, false]);
+    assert_eq!(
+        is_multiple,
+        [false, true, false, false, false, false, false]
+    );
     let is_directory: Vec<_> = asked.iter().map(|asked| asked.is("directory")).collect();
     assert_eq!(is_directory, [false, false, false, true, true, true, false]);
 
