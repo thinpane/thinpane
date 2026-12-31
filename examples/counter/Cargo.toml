@@ -14,8 +14,8 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
-thinpane = { path = "../../crates/thinpane" }
+thinpane = { path = "../../packages/thinpane/crates/thinpane" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-test-bundle = { path = "../../crates/test-bundle" }
-thinpane-testing = { path = "../../crates/testing" }
+test-bundle = { path = "../../tests/test-bundle" }
+thinpane-testing = { path = "../../packages/thinpane/crates/testing" }

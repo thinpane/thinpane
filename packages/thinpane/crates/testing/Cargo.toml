@@ -1,0 +1,22 @@
+[package]
+name = "thinpane-testing"
+description = "Runs an app in an invisible window, for tests"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
+png = "0.18.1"
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+smithay = { version = "0.7.1", default-features = false, features = [
+    "renderer_gl",
+    "wayland_frontend",
+] }
+strsim = "0.11.1"
+tempfile = "3.27.0"
+tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }
+zbus = { version = "5.19", default-features = false, features = ["p2p", "tokio"] }

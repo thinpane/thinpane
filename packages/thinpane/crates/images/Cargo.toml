@@ -1,0 +1,16 @@
+[package]
+name = "thinpane-images"
+description = "Decodes images into the pixels to draw"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[dependencies]
+fast_image_resize = "6.2.0"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+# The version `image` uses.
+moxcms = "0.8.1"
+peniko = "0.6"

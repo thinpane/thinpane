@@ -1,54 +1,6 @@
 {
-  "name": "thinpane",
-  "description": "React Native for desktop apps, without a browser inside",
-  "version": "0.0.0",
   "private": true,
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/thinpane/thinpane.git"
-  },
-  "main": "js/index.ts",
-  "types": "js/types/index.d.ts",
-  "bin": {
-    "thinpane": "js/cli.js"
-  },
-  "files": [
-    "Cargo.toml",
-    "cargo",
-    "crates",
-    "!crates/*/tests",
-    "!crates/test-bundle",
-    "!crates/window-tests",
-    "js",
-    "!js/patch.js",
-    "!js/react-native-internals.d.ts",
-    "!js/tsconfig.json",
-    "patches"
-  ],
   "scripts": {
-    "prepare": "node js/patch.js && tsc -p js",
-    "start": "node js/cli.js start examples/counter/index.js cargo run --bin counter target/counter/index.bundle",
-    "counter": "node js/cli.js bundle target/counter/index.bundle examples/counter/index.js && cargo run --bin counter target/counter/index.bundle"
-  },
-  "peerDependencies": {
-    "react": "*",
-    "react-native": "catalog:"
-  },
-  "dependencies": {
-    "@react-native/codegen": "catalog:",
-    "@react-native/debugger-shell": "catalog:",
-    "@react-native/dev-middleware": "catalog:",
-    "@react-native/metro-config": "catalog:",
-    "launch-editor": "3.0.0",
-    "metro": "0.88.2"
-  },
-  "devDependencies": {
-    "@react-native/typescript-config": "catalog:",
-    "@types/react": "catalog:",
-    "diff": "10.0.1",
-    "react": "catalog:",
-    "react-native": "catalog:",
-    "typescript": "catalog:"
+    "start": "pnpm -C examples/counter start"
   }
 }

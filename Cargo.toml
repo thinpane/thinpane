@@ -1,5 +1,13 @@
 [workspace]
-members = ["crates/*", "examples/*", "packages/*"]
+members = [
+    "examples/*",
+    "packages/clipboard",
+    "packages/file-system",
+    "packages/secure-store",
+    "packages/svg",
+    "packages/thinpane/crates/*",
+    "tests/*",
+]
 resolver = "3"
 
 [workspace.package]

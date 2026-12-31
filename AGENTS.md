@@ -24,6 +24,14 @@ React → Fabric + Yoga → mount operations → a thin view tree in Rust → GP
   measuring whenever the width matches.
 - Redraw only what changed, and nothing while idle.
 
+## Folders
+
+- `packages`: what's published on npm, each in a folder of its own. `thinpane` has the Rust crates
+  and the C++, as apps compile them.
+- `examples`: apps that use them like any other.
+- `tests`: tests of apps in windows, and what tests share. The others are next to what they test.
+- `website`: the website, with the docs.
+
 ## Goals
 
 - Plain React Native code works on the desktop: the same components, styles and
@@ -45,7 +53,7 @@ cargo bench   # how fast frames are drawn, on Linux
 The first build compiles Hermes and React Native's C++, which takes minutes.
 On Linux, the tests also run apps in invisible windows, which needs a GPU. How
 things are drawn is compared with the pictures in
-`crates/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
+`tests/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
 accepts new ones: look at them before committing.
 A test makes an app with `create-thinpane` and builds it, which takes minutes. Run it when the
 package, the template or the build changes:
@@ -65,7 +73,8 @@ pnpm start      # shows edits as you make them
 pnpm run build  # checks it and builds it
 ```
 
-Changes to React Native are patches, which `patches/README.md` lists and explains.
+Changes to React Native are patches, which `packages/thinpane/patches/README.md` lists and
+explains.
 
 ## Rules
 

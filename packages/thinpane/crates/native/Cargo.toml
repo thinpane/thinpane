@@ -1,0 +1,19 @@
+[package]
+# Packages for apps depend on this one by its name.
+name = "thinpane-native"
+description = "What Thinpane apps have in Rust: native modules and components"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyrender = "0.16.0"
+bytes = { version = "1", features = ["serde"] }
+kurbo = "0.13.1"
+peniko = "0.6"
+raw-window-handle = "0.6.2"
+serde = { version = "1", features = ["derive"] }
+thinpane-text = { path = "../text" }

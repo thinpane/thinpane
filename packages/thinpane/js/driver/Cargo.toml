@@ -1,0 +1,13 @@
+[package]
+name = "thinpane-driver"
+description = "What `thinpane drive` runs"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+thinpane-testing = { path = "../../crates/testing" }
+
+# Its own, as an app can have one that doesn't know this.
+[workspace]

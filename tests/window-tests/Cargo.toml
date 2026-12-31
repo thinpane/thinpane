@@ -1,0 +1,37 @@
+[package]
+name = "window-tests"
+description = "Tests of what apps look like and how they respond, in a real window"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "window-tests"
+path = "src/main.rs"
+# All the tests are in `tests`.
+test = false
+
+[[bench]]
+name = "frames"
+harness = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thinpane = { path = "../../packages/thinpane/crates/thinpane" }
+thinpane-clipboard = { path = "../../packages/clipboard" }
+thinpane-file-system = { path = "../../packages/file-system" }
+thinpane-secure-store = { path = "../../packages/secure-store" }
+thinpane-svg = { path = "../../packages/svg" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+rcgen = "0.14"
+rustls = "0.23"
+serde_json = "1"
+test-bundle = { path = "../test-bundle" }
+thinpane-network = { path = "../../packages/thinpane/crates/network" }
+thinpane-testing = { path = "../../packages/thinpane/crates/testing" }
+tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }
+zbus = { version = "5.19", default-features = false, features = ["p2p", "tokio"] }

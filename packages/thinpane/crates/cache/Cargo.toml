@@ -1,0 +1,16 @@
+[package]
+name = "thinpane-cache"
+description = "Keeps files from the web on disk"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-cache-semantics = { version = "3.0.0", default-features = false }
+sha2 = "0.11.3"
+url = "2.5.9"

@@ -1,8 +1,7 @@
 packages:
-  - packages/*
-  - create-thinpane
   - examples/*
-  - crates/window-tests
+  - packages/*
+  - tests/window-tests
   - website
 
 # The versions that everything here uses. New apps get theirs from the template.

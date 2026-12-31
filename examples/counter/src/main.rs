@@ -1,13 +1,10 @@
-//! A counter with two buttons. `pnpm counter` bundles it and runs it.
+//! A counter with two buttons.
 
-use std::{env, error::Error, path::Path};
+use std::error::Error;
 
 use thinpane::{App, Background};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let bundle = env::args_os()
-        .nth(1)
-        .ok_or("pass the path of the app's bundle")?;
     thinpane::run(&App {
         id: "org.thinpane.counter",
         title: "Counter",
@@ -20,7 +17,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             dark: 0xf6f8fa,
         },
         component: "Counter",
-        bundle: Some(Path::new(&bundle)),
         ..App::default()
     })
 }

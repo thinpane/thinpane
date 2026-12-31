@@ -11,11 +11,10 @@ const PRESSED_BUTTON: [u8; 3] = [0x0b, 0x3d, 0x91];
 #[test]
 fn counts_clicks() {
     let outputs = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let bundle = outputs.join("counter.bundle");
-    test_bundle::bundle("examples/counter/index.js", &bundle);
-    let mut counter = Command::new(env!("CARGO_BIN_EXE_counter"));
-    counter.arg(bundle);
-    let mut app = App::launch_in_its_size(counter);
+    let counter = Path::new(env!("CARGO_BIN_EXE_counter"));
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+    test_bundle::bundle(folder, "index.js", &counter.with_file_name("index.bundle"));
+    let mut app = App::launch_in_its_size(Command::new(counter));
 
     app.wait_for_element("0");
     app.wait_for_element("Pressed 0 times 👋");

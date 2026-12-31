@@ -1,11 +1,8 @@
 /target
 node_modules
-/js/driver/Cargo.lock
-/js/patched
-/js/types
-/packages/clipboard/js/types
-/packages/file-system/js/types
-/packages/secure-store/js/types
-/crates/window-tests/app/edited
+/packages/*/js/types
+/packages/thinpane/js/driver/Cargo.lock
+/packages/thinpane/js/patched
+/tests/window-tests/app/edited
 /website/dist
 /website/.astro

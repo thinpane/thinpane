@@ -1,5 +1,5 @@
 {
-  "extends": "../../../js/tsconfig.json",
+  "extends": "../../thinpane/js/tsconfig.json",
   "compilerOptions": {
     "outDir": "types"
   },

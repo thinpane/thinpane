@@ -1,0 +1,51 @@
+{
+  "name": "thinpane",
+  "description": "React Native for desktop apps, without a browser inside",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/thinpane"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "bin": {
+    "thinpane": "js/cli.js"
+  },
+  "files": [
+    "cargo",
+    "crates",
+    "!crates/*/tests",
+    "js",
+    "!js/patch.js",
+    "!js/react-native-internals.d.ts",
+    "!js/tsconfig.json",
+    "patches"
+  ],
+  "scripts": {
+    "prepare": "node js/patch.js && tsc -p js"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "catalog:"
+  },
+  "dependencies": {
+    "@react-native/codegen": "catalog:",
+    "@react-native/debugger-shell": "catalog:",
+    "@react-native/dev-middleware": "catalog:",
+    "@react-native/metro-config": "catalog:",
+    "launch-editor": "3.0.0",
+    "metro": "0.88.2",
+    "resolve-workspace-root": "2.0.1"
+  },
+  "devDependencies": {
+    "@react-native/typescript-config": "catalog:",
+    "@types/react": "catalog:",
+    "diff": "10.0.1",
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -94,14 +94,12 @@ Then, in a clone of this repository:
 
 ```sh
 pnpm install
-pnpm counter
+pnpm start
 ```
 
 This opens the demo app in [`examples/counter`](examples/counter). The first build compiles
-Hermes and React Native's C++, which takes minutes.
-
-To see your edits as you make them, use `pnpm start` instead. In the terminal, `r` reloads
-the app, `j` debugs it and `q` quits.
+Hermes and React Native's C++, which takes minutes. After that, the app follows your edits. In
+the terminal, `r` reloads it, `j` debugs it and `q` quits.
 
 ## Make an app
 
@@ -109,8 +107,8 @@ Until it's on npm, you can make a package from this repository and install that.
 `pnpm install` in it, go to the folder it's in:
 
 ```sh
-pnpm -C thinpane pack --pack-destination ..
-node thinpane/create-thinpane/index.js my-app --no-install
+pnpm -C thinpane/packages/thinpane pack --pack-destination ../../..
+node thinpane/packages/create-thinpane/index.js my-app --no-install
 cd my-app
 npm install ../thinpane-0.0.0.tgz
 ```
