@@ -5,6 +5,7 @@
 
 #include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
+#include "settler.h"
 #include "web_sockets.h"
 
 namespace host {
@@ -30,11 +31,11 @@ class BlobCollector final : public jsi::HostObject {
 };
 
 jsi::Object makeCollector(jsi::Runtime& runtime, const SharedBlobs& blobs, rust::String id) {
-  auto size = (*blobs)->size(id);
+  auto memory = (*blobs)->memory(id);
   auto collector = jsi::Object::createFromHostObject(
       runtime, std::make_shared<BlobCollector>(blobs, std::move(id)));
   // Otherwise the engine doesn't know that there's much to gain from collecting it.
-  collector.setExternalMemoryPressure(runtime, size);
+  collector.setExternalMemoryPressure(runtime, memory);
   return collector;
 }
 
@@ -115,28 +116,22 @@ class FileReader final : public react::NativeFileReaderModuleCxxSpec<FileReader>
       : NativeFileReaderModuleCxxSpec(std::move(jsInvoker)), blobs_(std::move(blobs)) {}
 
   Promise readAsText(jsi::Runtime& runtime, jsi::Object blob, const std::string& encoding) {
-    return settle(runtime, [&] {
-      return (*blobs_)->read_text(toSlice(runtime, blob), toRust(encoding));
-    });
+    Promise promise(runtime, jsInvoker_);
+    (*blobs_)->read_text(toSlice(runtime, blob), toRust(encoding), makeSettler(promise));
+    return promise;
   }
 
   Promise readAsDataURL(jsi::Runtime& runtime, jsi::Object blob) {
-    return settle(runtime, [&] {
-      return (*blobs_)->read_data_url(
-          toSlice(runtime, blob), getString(runtime, blob, "type"));
-    });
+    Promise promise(runtime, jsInvoker_);
+    (*blobs_)->read_data_url(
+        toSlice(runtime, blob), getString(runtime, blob, "type"), makeSettler(promise));
+    return promise;
   }
 
  private:
-  template <typename Read>
-  Promise settle(jsi::Runtime& runtime, Read read) {
-    Promise promise(runtime, jsInvoker_);
-    try {
-      promise.resolve(std::string(read()));
-    } catch (const rust::Error& error) {
-      promise.reject(react::Error(error.what()));
-    }
-    return promise;
+  std::unique_ptr<TextPromise> makeSettler(Promise promise) {
+    return std::make_unique<TextSettler>(
+        Settler<std::string>(jsInvoker_, std::move(promise)));
   }
 
   SharedBlobs blobs_;

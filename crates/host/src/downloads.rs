@@ -10,11 +10,11 @@ use std::{
 use bytes::Bytes;
 use cache::{Cache, Found, Key};
 use network::{Client, Event, Request, Sending};
-use runtime::{Blobs, CacheMode, ImageSource};
+use runtime::{Blob, Blobs, CacheMode, ImageSource};
 use url::Url;
 
 use crate::{
-    image_loader::{Failure, MAX_FILE_BYTES},
+    image_loader::{Failure, MAX_FILE_BYTES, TOO_LARGE},
     visibility::{Visibility, most_needed},
     workers::Workers,
 };
@@ -121,8 +121,8 @@ impl Downloads {
         }
     }
 
-    /// Starts to download an image, unless it's on disk. A blob is there at once.
-    /// Returns nothing if it's neither.
+    /// Starts to download an image, unless it's on disk. A blob is there at once, if it isn't
+    /// in a file. Returns nothing if it's neither.
     pub fn get(&mut self, source: &Arc<ImageSource>) -> Option<Arc<Download>> {
         let is_blob = source.uri.starts_with("blob:");
         let server = server(&source.uri);
@@ -135,11 +135,13 @@ impl Downloads {
             return Some(download);
         }
         self.files.retain(|_, file| file.strong_count() > 0);
-        let state = if is_blob {
-            // The app can let go of the blob from here on.
-            State::InMemory(self.blobs.open(&source.uri).map_err(Failure::from))
-        } else {
-            State::Unfinished(Unfinished::default())
+        // The app can let go of the blob from here on.
+        let blob = is_blob.then(|| self.blobs.open(&source.uri));
+        let (state, in_file) = match blob {
+            Some(Ok(Blob::Memory(data))) => (State::InMemory(Ok(data)), None),
+            Some(Ok(blob)) => (State::Unfinished(Unfinished::default()), Some(blob)),
+            Some(Err(reason)) => (State::InMemory(Err(reason.into())), None),
+            None => (State::Unfinished(Unfinished::default()), None),
         };
         let download = Arc::new(Download {
             source: source.clone(),
@@ -151,7 +153,9 @@ impl Downloads {
             state: Mutex::new(state),
         });
         self.files.insert(source.clone(), Arc::downgrade(&download));
-        if !is_blob {
+        if let Some(blob) = in_file {
+            download.read(blob);
+        } else if !is_blob {
             download.look_up(false);
         }
         Some(download)
@@ -314,6 +318,22 @@ impl Download {
                 drop(download);
                 job(Ok(is_on_disk));
             });
+        });
+    }
+
+    /// Reads a blob that's in a file.
+    fn read(self: &Arc<Self>, blob: Blob) {
+        let download = Arc::downgrade(self);
+        self.shared.disk.run(move || {
+            // Maybe nobody needs it any more.
+            if let Some(download) = download.upgrade() {
+                let file = if blob.size() > MAX_FILE_BYTES {
+                    Err(TOO_LARGE.to_owned())
+                } else {
+                    blob.read()
+                };
+                download.finish(file.map_err(Failure::from), Origin::Elsewhere(None));
+            }
         });
     }
 
@@ -561,7 +581,7 @@ fn is_same(first: &str, second: &str) -> bool {
 
 fn limit(bytes: u64) -> Received {
     if bytes > MAX_FILE_BYTES {
-        return Received::Failed("the file is too large".into());
+        return Received::Failed(TOO_LARGE.into());
     }
     Received::Nothing
 }
@@ -569,10 +589,11 @@ fn limit(bytes: u64) -> Received {
 #[cfg(test)]
 mod tests {
     use std::{
-        fs,
+        env, fs,
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
         path::{Path, PathBuf},
+        process,
         sync::mpsc::{self, Sender, channel},
         thread,
         time::Duration,
@@ -811,7 +832,7 @@ mod tests {
         );
         answer.connection.write_all(start.as_bytes()).unwrap();
         let failure = wait(&again).unwrap_err();
-        assert_eq!(failure, "the file is too large".into());
+        assert_eq!(failure, TOO_LARGE.into());
         answer.wait_for_end();
 
         // Nobody listens there.
@@ -985,6 +1006,17 @@ mod tests {
         let gone = downloads.get(&slice).unwrap();
         let failure = wait(&gone).unwrap_err();
         assert!(failure.reason.contains("closed"), "{failure:?}");
+
+        let path = env::temp_dir().join(format!("thinpane-blob-{}", process::id()));
+        fs::write(&path, "<file>").unwrap();
+        let (id, size) = blobs.add_file(path.clone());
+        assert_eq!(size, 6);
+        let slice = source(format!("blob:{id}?offset=1&size=4"));
+        assert_eq!(wait(&downloads.get(&slice).unwrap()), Ok("file".into()));
+        fs::remove_file(path).unwrap();
+        let failure = wait(&downloads.get(&slice).unwrap()).unwrap_err();
+        assert!(failure.reason.contains("thinpane-blob"), "{failure:?}");
+
         let wrong = downloads.get(&source("blob:a".to_owned())).unwrap();
         assert_eq!(wait(&wrong).unwrap_err(), "its address is wrong".into());
     }

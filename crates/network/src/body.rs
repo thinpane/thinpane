@@ -1,6 +1,7 @@
 use std::{
     collections::VecDeque,
     io,
+    ops::Range,
     path::PathBuf,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -10,7 +11,7 @@ use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use tokio::{
     fs::File,
-    io::{AsyncRead, ReadBuf},
+    io::{AsyncRead, AsyncSeekExt, ReadBuf, SeekFrom},
     sync::watch,
 };
 
@@ -26,7 +27,8 @@ pub struct Body(Vec<Part>);
 #[derive(Debug, Clone)]
 enum Part {
     Bytes(Bytes),
-    File(PathBuf),
+    /// All of it if there's no range.
+    File(PathBuf, Option<Range<u64>>),
 }
 
 impl Body {
@@ -36,7 +38,12 @@ impl Body {
 
     /// Adds a file, which is read while it's sent.
     pub fn push_file(&mut self, path: impl Into<PathBuf>) {
-        self.0.push(Part::File(path.into()));
+        self.0.push(Part::File(path.into(), None));
+    }
+
+    /// Adds some of a file's bytes, which are read while they're sent.
+    pub fn push_part_of_file(&mut self, path: impl Into<PathBuf>, range: Range<u64>) {
+        self.0.push(Part::File(path.into(), Some(range)));
     }
 
     /// Opens the files, to know how much there is to send.
@@ -49,8 +56,8 @@ impl Body {
                     left += bytes.len() as u64;
                     OpenPart::Bytes(bytes.clone())
                 }
-                Part::File(path) => {
-                    let file = OpenFile::open(path.clone())
+                Part::File(path, range) => {
+                    let file = OpenFile::open(path.clone(), range.clone())
                         .await
                         .map_err(|error| Error::Other(error.to_string()))?;
                     left += file.left;
@@ -109,14 +116,21 @@ impl OpenBody {
 }
 
 impl OpenFile {
-    async fn open(path: PathBuf) -> io::Result<Self> {
+    async fn open(path: PathBuf, range: Option<Range<u64>>) -> io::Result<Self> {
         let opened = async {
-            let file = File::open(&path).await?;
+            let mut file = File::open(&path).await?;
             let metadata = file.metadata().await?;
             if !metadata.is_file() {
                 return Err(io::Error::other("it isn't a file"));
             }
-            Ok((file, metadata.len()))
+            let Some(range) = range else {
+                return Ok((file, metadata.len()));
+            };
+            if metadata.len() < range.end {
+                return Err(io::Error::other("it became shorter"));
+            }
+            file.seek(SeekFrom::Start(range.start)).await?;
+            Ok((file, range.end - range.start))
         };
         match opened.await {
             Ok((file, left)) => Ok(Self {

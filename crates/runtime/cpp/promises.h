@@ -33,6 +33,7 @@ class TextPromise {
   virtual ~TextPromise() = default;
 
   virtual void resolve(rust::Str text) = 0;
+  virtual void reject(rust::Str reason) = 0;
 };
 
 class ImageQueryPromise {

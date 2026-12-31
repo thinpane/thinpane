@@ -445,6 +445,15 @@ fn sends_files() {
     assert!(received.ends_with(&format!("\r\n\r\n<{long}>")));
 
     let mut body = Body::default();
+    body.push_part_of_file(file("part.txt", b"0123456789"), 2..5);
+    let received = text(&client, post(&*server, body));
+    assert!(received.ends_with("\r\n\r\n234"), "{received}");
+    let mut body = Body::default();
+    body.push_part_of_file(file("part.txt", b"0123"), 2..5);
+    let error = fetch(&client, post(&*server, body)).unwrap_err();
+    assert!(error.to_string().contains("became shorter"), "{error}");
+
+    let mut body = Body::default();
     body.push_file(file("empty.txt", b""));
     let received = text(&client, post(&*server, body));
     assert!(received.contains("\r\ncontent-length: 0\r\n"), "{received}");

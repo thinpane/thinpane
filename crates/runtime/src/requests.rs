@@ -15,7 +15,7 @@ use network::{Body, Client, Error, Event, Request, Response, Sending};
 use url::Url;
 
 use crate::{
-    blobs::Blobs,
+    blobs::{Blob, Blobs},
     ffi::{BodyKind, BodyPart, HttpHeader, HttpRequest, NetworkResponse, ResponseKind},
     form,
 };
@@ -131,7 +131,10 @@ fn add(body: &mut Body, part: BodyPart, blobs: &Blobs) -> Result<(), Error> {
                 .map_err(|error| Error::Other(format!("the body isn't valid base64: {error}")))?;
             body.push(data);
         }
-        BodyKind::Blob => body.push(blobs.get(&part.blob).map_err(Error::Other)?),
+        BodyKind::Blob => match blobs.get(&part.blob).map_err(Error::Other)? {
+            Blob::Memory(data) => body.push(data),
+            Blob::File(path, range) => body.push_part_of_file(&*path, range),
+        },
         BodyKind::File => add_file(body, &part.data)?,
         _ => body.push(part.data),
     }

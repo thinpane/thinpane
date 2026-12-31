@@ -22,6 +22,7 @@ use crate::{
 
 /// Larger files aren't pictures, and would only fill the memory.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+pub const TOO_LARGE: &str = "the file is too large";
 
 /// Decoding takes a lot of memory, so only this many images are read at once.
 const DECODERS: usize = 2;
@@ -371,7 +372,7 @@ fn read_file(path: &Path) -> Result<Vec<u8>, String> {
         return Err("it isn't a file".to_owned());
     }
     if metadata.len() > MAX_FILE_BYTES {
-        return Err("the file is too large".to_owned());
+        return Err(TOO_LARGE.to_owned());
     }
     fs::read(path).map_err(|error| error.to_string())
 }

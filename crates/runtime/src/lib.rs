@@ -29,7 +29,7 @@ use requests::Requests;
 use sockets::Sockets;
 use transaction::Transaction;
 
-pub use blobs::Blobs;
+pub use blobs::{Blob, Blobs};
 pub use debugger::{Debugger, DebuggerEvent};
 pub use delegate::{
     ClipboardRequest, Delegate, ImageRequest, LinkRequest, LogLevel, WindowRequest,

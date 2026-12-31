@@ -942,8 +942,8 @@ fn opens_the_addresses_of_blobs() {
         console.log(URL.createObjectURL(blob.slice(1, 3)));",
     );
     let blobs = app.runtime.blobs();
-    assert_eq!(blobs.open(&app.next()).unwrap(), "<ciào>");
-    assert_eq!(blobs.open(&app.next()).unwrap(), "ci");
+    assert_eq!(blobs.open(&app.next()).unwrap().read().unwrap(), "<ciào>");
+    assert_eq!(blobs.open(&app.next()).unwrap().read().unwrap(), "ci");
 
     app.then(
         "const closed = new Blob(['a']);
@@ -953,6 +953,45 @@ fn opens_the_addresses_of_blobs() {
     );
     let error = blobs.open(&app.next()).unwrap_err();
     assert!(error.contains("closed"), "{error}");
+}
+
+#[test]
+fn reads_and_sends_blobs_in_files() {
+    let app = App::run(&echo(), READ);
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("blob.txt");
+    fs::write(&path, "<ciào>").unwrap();
+    let (id, size) = app.runtime.blobs().add_file(path.clone());
+    app.then(&format!(
+        "globalThis.file = new Blob();
+        file.data = {{blobId: '{id}', offset: 0, size: {size}, type: 'text/a'}};
+        read(file);"
+    ));
+    assert_eq!(app.next(), "<ciào>");
+    app.then("read(file.slice(1, 3, 'text/a'), 'readAsDataURL');");
+    assert_eq!(app.next(), "data:text/a;base64,Y2k=");
+    // Together with something else it's a copy.
+    app.then("read(new Blob([file.slice(1), '!']));");
+    assert_eq!(app.next(), "ciào>!");
+    app.then(
+        "fetch(server, {method: 'POST', body: file.slice(1, 3)})
+            .then(response => response.text())
+            .then(console.log);",
+    );
+    let sent = app.next();
+    assert!(sent.ends_with("\r\n\r\nci"), "{sent}");
+
+    fs::write(&path, "<").unwrap();
+    app.then("read(file);");
+    let error = app.next();
+    assert!(error.ends_with("blob.txt: it became shorter"), "{error}");
+
+    let (id, size) = app.runtime.blobs().add_file(path.with_file_name(""));
+    assert_eq!(size, 0);
+    app.then(&format!(
+        "read({{data: {{blobId: '{id}', offset: 0, size: 0}}}});"
+    ));
+    let error = app.next();
+    assert!(error.ends_with("it isn't a file"), "{error}");
 }
 
 #[test]

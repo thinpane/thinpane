@@ -1169,10 +1169,20 @@ pub mod ffi {
         type Blobs;
         fn add(self: &Blobs, data: Vec<u8>) -> String;
         fn join(self: &Blobs, id: String, parts: Vec<BlobPart>) -> Result<()>;
-        fn size(self: &Blobs, id: &str) -> usize;
+        fn memory(self: &Blobs, id: &str) -> usize;
         fn remove(self: &Blobs, id: &str);
-        fn read_text(self: &Blobs, blob: &BlobSlice, encoding: &str) -> Result<String>;
-        fn read_data_url(self: &Blobs, blob: &BlobSlice, kind: &str) -> Result<String>;
+        fn read_text(
+            self: &Blobs,
+            blob: &BlobSlice,
+            encoding: String,
+            promise: UniquePtr<TextPromise>,
+        );
+        fn read_data_url(
+            self: &Blobs,
+            blob: &BlobSlice,
+            kind: String,
+            promise: UniquePtr<TextPromise>,
+        );
 
         type Requests;
         fn send(
@@ -1347,6 +1357,7 @@ pub mod ffi {
 
         type TextPromise;
         fn resolve(self: Pin<&mut TextPromise>, text: &str);
+        fn reject(self: Pin<&mut TextPromise>, reason: &str);
 
         type ImageQueryPromise;
         fn resolve(self: Pin<&mut ImageQueryPromise>, images: Vec<CachedImage>);

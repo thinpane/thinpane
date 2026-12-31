@@ -179,18 +179,6 @@ class ImageLoader final : public react::NativeImageLoaderIOSCxxSpec<ImageLoader>
   std::shared_ptr<const rust::Box<Events>> events_;
 };
 
-class TextSettler final : public TextPromise {
- public:
-  explicit TextSettler(Settler<std::string> settler) : settler_(std::move(settler)) {}
-
-  void resolve(rust::Str text) override {
-    settler_.resolve(std::string(text));
-  }
-
- private:
-  Settler<std::string> settler_;
-};
-
 class Clipboard final : public react::NativeClipboardCxxSpec<Clipboard> {
  public:
   Clipboard(

@@ -49,6 +49,14 @@ impl TextPromise {
     pub fn resolve(mut self, text: &str) {
         self.0.pin_mut().resolve(text);
     }
+
+    /// Tells JavaScript the text, or why there's none. It can be called on any thread.
+    pub(crate) fn settle(mut self, text: Result<String, String>) {
+        match text {
+            Ok(text) => self.resolve(&text),
+            Err(reason) => self.0.pin_mut().reject(&reason),
+        }
+    }
 }
 
 /// JavaScript waits to know where images are.

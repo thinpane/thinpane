@@ -58,4 +58,20 @@ class BooleanSettler final : public BooleanPromise {
   Settler<bool> settler_;
 };
 
+class TextSettler final : public TextPromise {
+ public:
+  explicit TextSettler(Settler<std::string> settler) : settler_(std::move(settler)) {}
+
+  void resolve(rust::Str text) override {
+    settler_.resolve(std::string(text));
+  }
+
+  void reject(rust::Str reason) override {
+    settler_.reject(reason);
+  }
+
+ private:
+  Settler<std::string> settler_;
+};
+
 } // namespace host

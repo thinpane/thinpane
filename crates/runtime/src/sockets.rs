@@ -88,7 +88,7 @@ impl Sockets {
     }
 
     pub fn send_blob(&self, id: i32, blobs: &Blobs, blob: &BlobSlice) -> Result<(), String> {
-        self.send(id, Message::Binary(blobs.get(blob)?));
+        self.send(id, Message::Binary(blobs.get(blob)?.read()?));
         Ok(())
     }
 
