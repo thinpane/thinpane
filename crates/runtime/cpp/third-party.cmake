@@ -99,11 +99,15 @@ endif()
 list(TRANSFORM folly_sources PREPEND ${folly_SOURCE_DIR}/folly/)
 add_library(folly_runtime STATIC ${folly_sources})
 target_include_directories(folly_runtime SYSTEM PUBLIC ${folly_SOURCE_DIR})
+# Without weak symbols, folly defines jemalloc's functions as null pointers. On Linux
+# AWS-LC, which encrypts requests, then takes `sdallocx` for a function and calls it.
+# On macOS AWS-LC doesn't look for it, and weak symbols that nothing defines don't link.
 target_compile_definitions(folly_runtime PUBLIC
   FOLLY_NO_CONFIG=1
   FOLLY_CFG_NO_COROUTINES=1
   FOLLY_HAVE_CLOCK_GETTIME=1
   FOLLY_MOBILE=0
   $<$<NOT:$<PLATFORM_ID:Windows>>:FOLLY_HAVE_PTHREAD=1>
-  $<$<PLATFORM_ID:Linux>:FOLLY_HAVE_RECVMMSG=1>)
+  $<$<PLATFORM_ID:Linux>:FOLLY_HAVE_RECVMMSG=1>
+  $<$<PLATFORM_ID:Linux>:FOLLY_HAVE_WEAK_SYMBOLS=1>)
 target_link_libraries(folly_runtime PUBLIC boost double-conversion fast_float fmt glog)

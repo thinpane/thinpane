@@ -6,11 +6,16 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     process::Command,
-    sync::mpsc::channel,
+    sync::{Arc, mpsc::channel},
     thread,
     time::{Duration, Instant},
 };
 
+use rustls::{
+    ServerConfig, ServerConnection, StreamOwned,
+    crypto::aws_lc_rs::default_provider,
+    pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+};
 use test_compositor::{App, Picture};
 
 use crate::{BUNDLE, output};
@@ -67,6 +72,56 @@ fn shows_what_it_fetches() {
         write(connection, "200 OK", br##"{"color": "#00ff00"}"##);
     });
     open("Fetching", 100, 100, &server).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
+}
+
+/// The app links C++ that the tests of `network` don't have, and which can clash with
+/// the C code of the encryption.
+#[test]
+fn shows_what_it_fetches_encrypted() {
+    let certificate = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+    let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![certificate.cert.der().clone()],
+            PrivateKeyDer::Pkcs8(key),
+        )
+        .unwrap();
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (connection, _) = listener.accept().unwrap();
+        let session = ServerConnection::new(config).unwrap();
+        let mut stream = BufReader::new(StreamOwned::new(session, connection));
+        let mut line = String::new();
+        // An empty line ends the request.
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(stream.read_line(&mut line).unwrap(), 0);
+        }
+        let body = r##"{"color": "#00ff00"}"##;
+        let length = body.len();
+        let stream = stream.get_mut();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+    });
+
+    let trusted = output("trusted.pem");
+    fs::write(&trusted, certificate.cert.pem()).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command
+        .arg(&*BUNDLE)
+        .arg("Fetching")
+        .env("SERVER", format!("https://localhost:{port}"))
+        .env("SSL_CERT_FILE", trusted);
+    App::launch(command, 100, 100, 1.0).wait_for(|picture| picture.pixel(50, 50) == [0, 255, 0]);
 }
 
 #[test]
