@@ -93,6 +93,8 @@ pub mod ffi {
         cursor: Cursor,
         /// Whether the keyboard can go to it.
         focusable: bool,
+        /// Whether files can be dropped on it.
+        accepts_drops: bool,
         selection_role: SelectionRole,
         /// The row itself, or those a list was asked for with [`Instance::rows_unmounted`].
         selection_rows: Vec<SelectionRow>,
@@ -483,12 +485,12 @@ pub mod ffi {
     struct Paste {
         /// Empty if there's none.
         text: String,
-        files: Vec<PastedFile>,
+        files: Vec<FileBlob>,
     }
 
     /// Like JavaScript's `File`.
     #[derive(Debug, Clone, PartialEq)]
-    struct PastedFile {
+    struct FileBlob {
         blob_id: String,
         size: f64,
         /// Its MIME type, or empty.
@@ -496,6 +498,25 @@ pub mod ffi {
         name: String,
         /// In milliseconds since 1970.
         last_modified: f64,
+    }
+
+    /// What another app's drag does to a view that files can be dropped on.
+    #[derive(Debug, Clone, PartialEq)]
+    struct DragEvent {
+        action: DragAction,
+        target: i32,
+        /// In the window, like `y`.
+        x: f32,
+        y: f32,
+        /// Only there once they're dropped.
+        files: Vec<FileBlob>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum DragAction {
+        Enter,
+        Leave,
+        Drop,
     }
 
     /// What Enter does.
@@ -1359,6 +1380,7 @@ pub mod ffi {
         fn ask_to_close(&self, window: i32);
         fn text_input(&self, tag: i32, event: &TextInputEvent);
         fn pasted(&self, tag: i32, paste: &Paste);
+        fn drag(&self, event: &DragEvent);
         fn scrolled(&self, tag: i32, offset: Offset);
         fn scroll_phase(&self, tag: i32, phase: ScrollPhase, offset: Offset);
         fn scroll_let_go(&self, tag: i32, offset: Offset, velocity: Offset, target: Offset);

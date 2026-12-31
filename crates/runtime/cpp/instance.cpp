@@ -45,6 +45,7 @@ struct Instance::State {
   std::unique_ptr<react::ReactInstance> react;
   // The main window's.
   WindowMetrics metrics;
+  SharedBlobs blobs;
   std::shared_ptr<Dimensions> dimensions;
   std::shared_ptr<Environment> environment;
   std::shared_ptr<std::string> scriptUrl;
@@ -171,6 +172,7 @@ Instance::Instance(
   state_->metrics = metrics;
   state_->dimensions = std::make_shared<Dimensions>(metrics);
   state_->scriptUrl = std::make_shared<std::string>();
+  state_->blobs = std::make_shared<const rust::Box<Blobs>>(std::move(blobs));
   const auto& events = state_->events;
   const auto& thread = state_->thread;
 
@@ -206,8 +208,7 @@ Instance::Instance(
                                             std::move(requests)),
                                         webSockets = std::make_shared<const WebSockets>(
                                             WebSockets{.sockets = std::move(sockets)}),
-                                        blobs = std::make_shared<const rust::Box<Blobs>>(
-                                            std::move(blobs)),
+                                        blobs = state_->blobs,
                                         dimensions = state_->dimensions,
                                         environment = state_->environment,
                                         scriptUrl = state_->scriptUrl,
@@ -441,6 +442,10 @@ void Instance::text_input(int32_t tag, const TextInputEvent& event) const {
 
 void Instance::pasted(int32_t tag, const Paste& paste) const {
   state_->fabric->pasted(tag, paste);
+}
+
+void Instance::drag(const DragEvent& event) const {
+  state_->fabric->drag(event, state_->blobs);
 }
 
 void Instance::scrolled(int32_t tag, Offset offset) const {

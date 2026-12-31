@@ -36,14 +36,15 @@ pub use delegate::{
 };
 pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
-    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, EdgeColors, Edges,
-    Filter, FilterKind, Frame, Gradient, GradientDirection, HttpHeader, Image, ImageSource,
-    JsError, KeyPress, LayoutDirection, Length, LiveRegion, ModalAnimation, Modifiers, Offset,
-    OptionalNumber, Outline, Paste, PastedFile, PointerAction, PointerEvent, PointerEvents,
-    Preferences, RadialSize, Repeat, ResizeMode, ScrollPhase, Scrolling, SelectedRows,
-    SelectionRole, SelectionRow, ShortcutOptions, Snapping, StackFrame, SubmitBehavior, TextCursor,
-    TextInput, TextInputEvent, TextInputEventKind, TextLink, TextParagraph, TextRun, Toggle, Touch,
-    TouchPhase, Transform, ViewData, WindowMetrics, WindowShape, WindowState,
+    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragAction, DragEvent,
+    EdgeColors, Edges, FileBlob, Filter, FilterKind, Frame, Gradient, GradientDirection,
+    HttpHeader, Image, ImageSource, JsError, KeyPress, LayoutDirection, Length, LiveRegion,
+    ModalAnimation, Modifiers, Offset, OptionalNumber, Outline, Paste, PointerAction, PointerEvent,
+    PointerEvents, Preferences, RadialSize, Repeat, ResizeMode, ScrollPhase, Scrolling,
+    SelectedRows, SelectionRole, SelectionRow, ShortcutOptions, Snapping, StackFrame,
+    SubmitBehavior, TextCursor, TextInput, TextInputEvent, TextInputEventKind, TextLink,
+    TextParagraph, TextRun, Toggle, Touch, TouchPhase, Transform, ViewData, WindowMetrics,
+    WindowShape, WindowState,
 };
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
@@ -211,6 +212,11 @@ impl Runtime {
     /// Tells the app what was pasted in a `TextInput`, before that changes.
     pub fn pasted(&self, tag: i32, paste: &Paste) {
         self.instance.pasted(tag, paste);
+    }
+
+    /// Tells the app about files that another app drags over a view, or drops on it.
+    pub fn drag(&self, event: &DragEvent) {
+        self.instance.drag(event);
     }
 
     /// Tells the app about a touch. Only views from transactions already taken can be

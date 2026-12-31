@@ -21,6 +21,7 @@
 #include <react/utils/Telemetry.h>
 
 #include "animated_commits.h"
+#include "blobs.h"
 #include "choreographer.h"
 #include "modal.h"
 #include "rust/cxx.h"
@@ -35,6 +36,7 @@ namespace host {
 enum class ScrollPhase : uint8_t;
 class Elements;
 struct AppComponents;
+struct DragEvent;
 struct Events;
 struct KeyPress;
 struct PointerEvent;
@@ -92,6 +94,7 @@ class Fabric final : facebook::react::SchedulerDelegate,
   facebook::react::SharedEventTarget rootTarget() const;
   void textInput(facebook::react::Tag tag, const TextInputEvent& event);
   void pasted(facebook::react::Tag tag, const Paste& paste);
+  void drag(const DragEvent& event, const SharedBlobs& blobs);
   void scrolled(facebook::react::Tag tag, const Offset& offset);
   void runAnimations();
   void imageLoading(facebook::react::Tag tag);

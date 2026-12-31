@@ -598,6 +598,7 @@ mod tests {
             pointer_events: PointerEvents::Auto,
             cursor: Cursor::Auto,
             focusable: false,
+            accepts_drops: false,
             selection_role: SelectionRole::None,
             selection_rows: Vec::new(),
             can_be_pulled: false,

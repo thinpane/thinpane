@@ -40,6 +40,8 @@ class HostPlatformViewProps : public BaseViewProps {
       const RawValue& value);
 
   bool focusable{false};
+  // Whether there's a listener, which makes a view take files.
+  bool onDrop{false};
   SelectionRole selectionRole{SelectionRole::None};
   // The row itself, or those that a list was asked for.
   std::vector<SelectionRow> selectionRows{};

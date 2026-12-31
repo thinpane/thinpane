@@ -61,6 +61,19 @@ impl ViewTree {
         }
     }
 
+    /// The nearest view around a point in the window that files can be dropped on.
+    pub fn drop_target(&self, point: Point) -> Option<i32> {
+        let mut tag = self.hit_test(point)?.tag;
+        loop {
+            let view = self.views.get(&tag)?;
+            if view.data.as_ref().is_some_and(|data| data.accepts_drops) {
+                return Some(tag);
+            }
+            // What a modal is in is behind it.
+            tag = view.parent.filter(|_| !self.is_modal(tag))?;
+        }
+    }
+
     /// `from_window` is from the window's coordinates to the parent's.
     fn hit_test_children(
         &self,
@@ -158,6 +171,20 @@ mod tests {
                 cursor: Cursor::Auto,
             })
         );
+    }
+
+    #[test]
+    fn finds_what_files_can_be_dropped_on() {
+        let mut tree = family();
+        let target = |tree: &ViewTree| tree.drop_target(Point::new(35.0, 15.0));
+        assert_eq!(target(&tree), None);
+        data(&mut tree, 2).accepts_drops = true;
+        assert_eq!(target(&tree), Some(2));
+        data(&mut tree, 6).accepts_drops = true;
+        assert_eq!(target(&tree), Some(6));
+        data(&mut tree, 6).pointer_events = PointerEvents::None;
+        assert_eq!(target(&tree), Some(2));
+        assert_eq!(tree.drop_target(Point::new(5.0, 5.0)), None);
     }
 
     #[test]

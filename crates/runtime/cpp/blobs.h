@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include <ReactCommon/CallInvoker.h>
@@ -13,6 +14,7 @@ namespace host {
 
 struct BlobSlice;
 struct Blobs;
+struct FileBlob;
 struct WebSockets;
 
 using SharedBlobs = std::shared_ptr<const rust::Box<Blobs>>;
@@ -27,6 +29,13 @@ facebook::jsi::Object storeBlob(
     const SharedBlobs& blobs,
     rust::Vec<uint8_t> data,
     const rust::String& type);
+
+// Makes an array of `File`s.
+using FileMaker = std::function<facebook::jsi::Array(facebook::jsi::Runtime& runtime)>;
+
+// The data of the files goes when JavaScript has let go of them, or with the function if
+// that's never called.
+FileMaker makeFiles(const SharedBlobs& blobs, const rust::Vec<FileBlob>& files);
 
 // The native module behind `Blob`.
 std::shared_ptr<facebook::react::TurboModule> makeBlobModule(

@@ -373,6 +373,40 @@ impl App {
             .mouse_button(MAIN_BUTTON, ButtonState::Released);
     }
 
+    /// Starts to drag something as another app, as each of these MIME types. That starts outside
+    /// the window, so `move_mouse` brings it there, and `release` drops it.
+    pub fn start_drag(&mut self, data: &[(&str, &[u8])]) {
+        self.remove_mouse();
+        self.press();
+        self.compositor.start_drag(data);
+    }
+
+    /// Runs the app until what's dragged can be dropped where the mouse is, or can't.
+    #[track_caller]
+    pub fn wait_until_it_takes_drag(&mut self, takes_drag: bool) {
+        let deadline = Instant::now() + self.timeout;
+        while self.compositor.takes_drag != takes_drag {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => panic!("that it takes the drag is still {}", !takes_drag),
+                Progress::Exited => panic!("the app ended"),
+            }
+        }
+    }
+
+    /// Runs the app until it's done with what was dropped on it, this many times.
+    #[track_caller]
+    pub fn wait_for_drops(&mut self, count: usize) {
+        let deadline = Instant::now() + self.timeout;
+        while self.compositor.finished_drops < count {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => panic!("the app didn't finish the drop"),
+                Progress::Exited => panic!("the app ended"),
+            }
+        }
+    }
+
     /// Moves the mouse to a point in the window and clicks the main button.
     pub fn click(&mut self, x: u32, y: u32) {
         self.move_mouse(x, y);

@@ -1,0 +1,45 @@
+//! Files from other apps, for JavaScript.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use runtime::{Blobs, FileBlob};
+use url::Url;
+
+/// Where the files are that another app gave the addresses of. Others are left out.
+pub fn paths(addresses: &[String]) -> impl Iterator<Item = PathBuf> {
+    addresses
+        .iter()
+        .filter_map(|address| Url::parse(address).ok())
+        .filter(|url| url.scheme() == "file")
+        .filter_map(|url| url.to_file_path().ok())
+}
+
+/// The MIME type that its name stands for, or nothing.
+pub fn kind(path: &Path) -> &'static str {
+    mime_guess::from_path(path).first_raw().unwrap_or_default()
+}
+
+/// Its data stays on the disk.
+pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let kind = kind(&path).to_owned();
+    let modified = fs::metadata(&path).and_then(|metadata| metadata.modified());
+    let (blob_id, size) = blobs.add_file(path);
+    Some(FileBlob {
+        blob_id,
+        size: size as f64,
+        kind,
+        name,
+        last_modified: modified.map_or(0.0, to_js),
+    })
+}
+
+/// In whole milliseconds, like JavaScript counts time.
+pub fn to_js(time: SystemTime) -> f64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0.0, |time| time.as_millis() as f64)
+}

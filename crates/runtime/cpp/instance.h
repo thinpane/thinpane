@@ -12,6 +12,7 @@ enum class ScrollPhase : uint8_t;
 struct AppComponents;
 struct AppModules;
 struct Blobs;
+struct DragEvent;
 struct Events;
 struct KeyPress;
 struct PointerEvent;
@@ -76,6 +77,7 @@ class Instance {
   void ask_to_close(int32_t window) const;
   void text_input(int32_t tag, const TextInputEvent& event) const;
   void pasted(int32_t tag, const Paste& paste) const;
+  void drag(const DragEvent& event) const;
   void scrolled(int32_t tag, Offset offset) const;
   void scroll_phase(int32_t tag, ScrollPhase phase, Offset offset) const;
   void scroll_let_go(int32_t tag, Offset offset, Offset velocity, Offset target) const;

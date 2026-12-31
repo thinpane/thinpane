@@ -232,7 +232,7 @@ fn find(
 }
 
 /// What each is for the event loop, with the best first. Only that one is written.
-fn hints(format: Format) -> &'static [TypeHint] {
+pub fn hints(format: Format) -> &'static [TypeHint] {
     const fn image(extension: &'static str) -> TypeHint {
         TypeHint::Image {
             extension_hint: Some(extension),

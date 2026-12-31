@@ -2,6 +2,7 @@
 
 mod closing;
 mod default_title_bar;
+mod dragging;
 mod editing;
 mod fingers;
 mod keyboard;
@@ -45,6 +46,7 @@ use winit::{
 
 use closing::{Answer, Closing};
 use default_title_bar::DefaultTitleBar;
+use dragging::Drag;
 use pull::Pull;
 use surroundings::Surroundings;
 use title_bar::TitleBarPress;
@@ -116,8 +118,10 @@ pub struct OpenWindow {
     /// When something in it changes by itself.
     next_change: Option<Instant>,
     input_method: InputMethod,
-    /// Reads what's pasted, one after the other.
-    pasting: Workers,
+    /// Reads what's pasted and dropped, one after the other.
+    reading: Workers,
+    /// What another app drags over it.
+    drag: Option<Drag>,
     /// While it's open, the mouse and the keyboard are only for it.
     menu: Option<Menu>,
     proxy: Proxy,
@@ -291,7 +295,8 @@ impl OpenWindow {
             frames: Frames::default(),
             next_change: None,
             input_method: parts.input_method,
-            pasting: Workers::new("paste", 1),
+            reading: Workers::new("paste", 1),
+            drag: None,
             menu: None,
             proxy,
             color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),

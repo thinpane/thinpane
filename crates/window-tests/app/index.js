@@ -7,6 +7,7 @@ import './clipboard_package';
 import './components';
 import './direction';
 import './driven';
+import './dropping';
 import './files';
 import './input';
 import './list';

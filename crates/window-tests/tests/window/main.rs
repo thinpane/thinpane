@@ -12,6 +12,7 @@ mod default_title_bar;
 mod development;
 mod direction;
 mod drive;
+mod dropping;
 mod files;
 mod find;
 mod input;

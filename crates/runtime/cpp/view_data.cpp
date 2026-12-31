@@ -640,6 +640,7 @@ ViewData toViewData(const react::ShadowView& shadowView) {
           : toCursor(props.cursor),
       // As on Android, disabled ones can't.
       .focusable = props.focusable && !isReadOnly && !(state && state->disabled),
+      .accepts_drops = props.onDrop,
       .selection_role = toSelectionRole(props.selectionRole),
       .selection_rows = std::move(selectionRows),
       .can_be_pulled = canBePulled(shadowView),

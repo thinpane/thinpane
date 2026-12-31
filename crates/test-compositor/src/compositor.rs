@@ -25,7 +25,9 @@ use smithay::{
     input::{
         Seat, SeatHandler, SeatState,
         keyboard::{FilterResult, KeyboardHandle, Keycode, XkbConfig},
-        pointer::{AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle},
+        pointer::{
+            AxisFrame, ButtonEvent, CursorImageStatus, GrabStartData, MotionEvent, PointerHandle,
+        },
         touch::{self, TouchHandle},
     },
     output::{Mode as ScreenMode, Output, PhysicalProperties, Scale, Subpixel},
@@ -41,8 +43,8 @@ use smithay::{
             self, DisplayHandle, Resource,
             backend::ClientData,
             protocol::{
-                wl_buffer::WlBuffer, wl_callback::WlCallback, wl_output::WlOutput, wl_seat::WlSeat,
-                wl_surface::WlSurface,
+                wl_buffer::WlBuffer, wl_callback::WlCallback, wl_data_device_manager::DndAction,
+                wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
             },
         },
     },
@@ -66,8 +68,8 @@ use smithay::{
             SelectionHandler, SelectionSource, SelectionTarget,
             data_device::{
                 ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-                request_data_device_client_selection, set_data_device_focus,
-                set_data_device_selection,
+                SourceMetadata, request_data_device_client_selection, set_data_device_focus,
+                set_data_device_selection, start_dnd,
             },
             primary_selection::{
                 PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
@@ -143,6 +145,12 @@ pub struct Compositor {
     primary_selection: PrimarySelectionState,
     /// What the app copied or selected, since it was last asked for.
     pub offers: Vec<SelectionTarget>,
+    /// What another app drags.
+    dragged: Offered,
+    /// Whether the app takes that where the mouse is.
+    pub takes_drag: bool,
+    /// How many times it has read all that was dropped.
+    pub finished_drops: usize,
     pub input_method: InputMethod,
     /// Where the app waits for texts that never come.
     unanswered: Vec<OwnedFd>,
@@ -275,6 +283,9 @@ impl Compositor {
             data_device: DataDeviceState::new::<Self>(display),
             primary_selection: PrimarySelectionState::new::<Self>(display),
             offers: Vec::new(),
+            dragged: Offered::default(),
+            takes_drag: false,
+            finished_drops: 0,
             input_method: InputMethod::default(),
             unanswered: Vec::new(),
         }
@@ -349,13 +360,7 @@ impl Compositor {
     /// Copies or selects something as another app, as each of these MIME types. Without any, it
     /// says that it's a text, but never which.
     pub fn offer(&mut self, target: SelectionTarget, data: Option<&[(&str, &[u8])]>) {
-        let data: Option<Offered> = data.map(|data| {
-            let data = data.iter();
-            Arc::new(
-                data.map(|(kind, data)| ((*kind).to_owned(), data.to_vec()))
-                    .collect(),
-            )
-        });
+        let data = data.map(offered);
         let kinds = match &data {
             Some(data) => data.keys().cloned().collect(),
             None => vec![TEXT.to_owned()],
@@ -368,6 +373,25 @@ impl Compositor {
                 set_primary_selection::<Self>(&self.display, &self.seat, kinds, data);
             }
         }
+    }
+
+    /// Starts to drag something as another app, as each of these MIME types. The mouse has to be
+    /// outside the windows, with its main button held.
+    pub fn start_drag(&mut self, data: &[(&str, &[u8])]) {
+        self.dragged = offered(data);
+        self.takes_drag = false;
+        let start = GrabStartData {
+            focus: None,
+            button: MAIN_BUTTON,
+            location: self.mouse.current_location(),
+        };
+        let metadata = SourceMetadata {
+            mime_types: self.dragged.keys().cloned().collect(),
+            dnd_action: DndAction::Copy | DndAction::Move,
+        };
+        let (display, seat) = (self.display.clone(), self.seat.clone());
+        let serial = SERIAL_COUNTER.next_serial();
+        start_dnd(&display, &seat, self, serial, Some(start), None, metadata);
     }
 
     /// Asks the app to write what it copied or selected, as this MIME type.
@@ -1033,10 +1057,7 @@ impl SelectionHandler for Compositor {
         data: &Self::SelectionUserData,
     ) {
         match data.clone() {
-            // It waits until the app has read it.
-            Some(data) => drop(thread::spawn(move || {
-                let _ = File::from(to).write_all(&data[&kind]);
-            })),
+            Some(data) => write(data, kind, to),
             None => self.unanswered.push(to),
         }
     }
@@ -1054,9 +1075,37 @@ impl PrimarySelectionHandler for Compositor {
     }
 }
 
-// The clipboard needs them, but nothing is dragged between apps.
+// Nothing is dragged out of apps.
 impl ClientDndGrabHandler for Compositor {}
-impl ServerDndGrabHandler for Compositor {}
+
+impl ServerDndGrabHandler for Compositor {
+    fn action(&mut self, action: DndAction, _: Seat<Self>) {
+        self.takes_drag = !action.is_empty();
+    }
+
+    fn send(&mut self, kind: String, to: OwnedFd, _: Seat<Self>) {
+        write(self.dragged.clone(), kind, to);
+    }
+
+    fn finished(&mut self, _: Seat<Self>) {
+        self.finished_drops += 1;
+    }
+}
+
+fn offered(data: &[(&str, &[u8])]) -> Offered {
+    let data = data.iter();
+    Arc::new(
+        data.map(|(kind, data)| ((*kind).to_owned(), data.to_vec()))
+            .collect(),
+    )
+}
+
+/// Doesn't wait until the app has read it.
+fn write(data: Offered, kind: String, to: OwnedFd) {
+    thread::spawn(move || {
+        let _ = File::from(to).write_all(&data[&kind]);
+    });
+}
 
 // Cursors need it, but there are no tablets.
 impl TabletSeatHandler for Compositor {}

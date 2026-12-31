@@ -12,8 +12,8 @@ use std::{
 use accesskit::ActionRequest;
 use kurbo::Point;
 use runtime::{
-    ClipboardRequest, ColorScheme, Delegate, ImageRequest, JsError, LinkRequest, LogLevel, Paste,
-    Preferences, ShortcutOptions, StackFrame, WindowRequest,
+    ClipboardRequest, ColorScheme, Delegate, DragEvent, ImageRequest, JsError, LinkRequest,
+    LogLevel, Paste, Preferences, ShortcutOptions, StackFrame, WindowRequest,
 };
 use winit::event_loop::EventLoopProxy;
 
@@ -48,6 +48,8 @@ pub enum Wake {
     Clipboard(clipboard::Request),
     /// What a window asked for to paste it.
     Paste(i32, Place, Paste),
+    /// What was dropped on a view can be told now.
+    Dropped(DragEvent),
     /// An assistive tool wants to know what's in a window, or doesn't any more.
     Accessibility(i32),
     /// It wants something done.

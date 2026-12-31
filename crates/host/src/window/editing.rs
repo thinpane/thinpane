@@ -125,7 +125,7 @@ impl OpenWindow {
         }
         let (root, types, blobs) = (self.root(), types.to_owned(), self.runtime.blobs().clone());
         let proxy = self.proxy.clone();
-        self.pasting.run(move || {
+        self.reading.run(move || {
             proxy.send(Wake::Paste(root, place, paste::read(&types, &blobs)));
         });
     }

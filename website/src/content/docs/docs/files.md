@@ -1,6 +1,6 @@
 ---
 title: Files
-description: Read and write files with the API of expo-file-system.
+description: Read and write files with the API of expo-file-system, and take those dropped on the window.
 ---
 
 `@thinpane/file-system` has the API of
@@ -86,6 +86,47 @@ const folder = await Directory.pickDirectoryAsync();
 - `initialUri` is the folder where the dialog starts.
 - `pickDirectoryAsync` fails if the user cancels it, like Expo's. The error's `code` is then
   `ERR_PICKER_CANCELLED`, and with any other error the dialog couldn't open.
+
+## Dropping files
+
+Views with `onDrop` take files that the user drags there from another app, like the file manager.
+That doesn't need the package:
+
+```tsx title="App.tsx"
+import 'thinpane'; // for the types
+import {useState} from 'react';
+import {Text, View} from 'react-native';
+
+export default function App() {
+  const [isOver, setIsOver] = useState(false);
+  const [names, setNames] = useState<string[]>([]);
+  return (
+    <View
+      onDragEnter={() => setIsOver(true)}
+      onDragLeave={() => setIsOver(false)}
+      onDrop={({nativeEvent: {dataTransfer}}) => {
+        setIsOver(false);
+        setNames(dataTransfer.files.map(file => file.name));
+      }}
+      style={{flex: 1, padding: 20, backgroundColor: isOver ? 'gold' : 'white'}}>
+      <Text>{names.join(', ') || 'Drop files here'}</Text>
+    </View>
+  );
+}
+```
+
+- Each file is JavaScript's `File`, as when it's
+  [pasted](/docs/clipboard/#pasting-in-a-text-field), and not the one of the package. `files` is
+  empty until the drop.
+- If several views around the mouse have `onDrop`, only the innermost one is told. Moving over
+  what's in it changes nothing.
+- After a drop, there's no `onDragLeave`.
+- `pageX` and `pageY` say where the mouse is in the window.
+- Folders are left out, so `files` is empty if there's nothing else. Text, links and images from
+  web pages can't be dropped.
+
+React Native doesn't have these. The names are those of
+[react-native-macos](https://github.com/microsoft/react-native-macos) and the web.
 
 ## What's missing
 

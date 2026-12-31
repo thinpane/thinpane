@@ -60,6 +60,33 @@ declare module 'react-native' {
       | 'zoom-out';
   }
 
+  interface ViewProps {
+    /**
+     * Called when files are dragged onto the view from another app. It's only for views with
+     * `onDrop`, and what's dragged can't be read yet.
+     */
+    readonly onDragEnter?: ((event: DragEvent) => unknown) | null;
+    /** Called when they leave it again, or if the user cancels. After a drop it isn't. */
+    readonly onDragLeave?: ((event: DragEvent) => unknown) | null;
+    /** Called when files are dropped on the view. Views without it don't take any. */
+    readonly onDrop?: ((event: DragEvent) => unknown) | null;
+  }
+
+  // These have the names that react-native-macos and the web have.
+  type DragEvent = NativeSyntheticEvent<{
+    /** Where the mouse is in the window. `pageX` and `pageY` are the same. */
+    readonly clientX: number;
+    readonly clientY: number;
+    readonly pageX: number;
+    readonly pageY: number;
+    readonly dataTransfer: {
+      /** Always has `Files`. */
+      readonly types: readonly string[];
+      /** What was dropped, without folders. It's empty until then. */
+      readonly files: readonly File[];
+    };
+  }>;
+
   // These are like in https://github.com/react/react-native/pull/60764.
   interface TextInputProps {
     /**

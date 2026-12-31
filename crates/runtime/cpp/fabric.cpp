@@ -16,6 +16,7 @@
 
 #include "accessibility.h"
 #include "app_components.h"
+#include "dragging.h"
 #include "image_view.h"
 #include "modal.h"
 #include "reading_order.h"
@@ -995,6 +996,14 @@ void Fabric::textInput(react::Tag tag, const TextInputEvent& event) {
 void Fabric::pasted(react::Tag tag, const Paste& paste) {
   if (auto view = views_.find(tag); view != views_.end() && isTextInput(view->second)) {
     reportPaste(view->second, paste);
+  }
+}
+
+void Fabric::drag(const DragEvent& event, const SharedBlobs& blobs) {
+  // Without the view, this lets go of the files.
+  auto files = makeFiles(blobs, event.files);
+  if (auto view = views_.find(event.target); view != views_.end()) {
+    reportDrag(*view->second.eventEmitter, event, std::move(files));
   }
 }
 

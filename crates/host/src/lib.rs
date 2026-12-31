@@ -11,6 +11,7 @@ mod development;
 mod direction;
 mod downloads;
 mod event_loop;
+mod files;
 mod filter;
 mod fingers;
 mod frames;

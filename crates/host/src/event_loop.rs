@@ -563,6 +563,7 @@ impl Host<'_> {
                     window.paste(place, &paste);
                 }
             }
+            (Wake::Dropped(event), Some(app)) => app.runtime.drag(&event),
             (Wake::Preferences(preferences), Some(app)) => {
                 app.runtime.set_preferences(preferences);
                 let chosen = app.color_scheme;
@@ -704,9 +705,14 @@ impl ApplicationHandler for Host<'_> {
         }
     }
 
-    fn window_event(&mut self, _: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let WindowEvent::DataTransferReceived { serial, value, .. } = &event {
             self.clipboard.receive(*serial, &**value);
+            if let Some(app) = &mut self.running {
+                for window in app.windows() {
+                    window.receive_drag(event_loop, *serial, &**value);
+                }
+            }
             return;
         }
         let Some(app) = &mut self.running else {
@@ -738,6 +744,14 @@ impl ApplicationHandler for Host<'_> {
                 }
                 window.draw(&mut app.images, runs_app);
             }
+            WindowEvent::DragEntered { id, position } => {
+                window.enter_drag(event_loop, id, position);
+            }
+            WindowEvent::DragPosition { id, position, .. } => {
+                window.move_drag(event_loop, id, position);
+            }
+            WindowEvent::DragDropped { id, .. } => window.drop_files(id),
+            WindowEvent::DragLeft { id } => window.leave_drag(id),
             event => match &self.debugger {
                 Some(debugger) if window.resumes(&event) => debugger.resume(),
                 _ => window.handle(event, self.font_scale),

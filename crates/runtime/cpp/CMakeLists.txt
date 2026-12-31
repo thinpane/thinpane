@@ -118,6 +118,7 @@ add_library(host STATIC
   app_modules.cpp
   blobs.cpp
   debugger.cpp
+  dragging.cpp
   environment.cpp
   fabric.cpp
   feature_flags.cpp

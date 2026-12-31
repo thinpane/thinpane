@@ -43,6 +43,11 @@ module that isn't there makes `getEnforcing` throw, often when the library is im
 - If the mouse is let go outside of a nested `Text`, its `onPress` still runs.
 - Text follows the size that the user set in the system on GNOME and Windows, but not on macOS.
 
+### View
+
+- [`onDrop`](/docs/files/#dropping-files) takes files from other apps, with `onDragEnter` and
+  `onDragLeave`. React Native doesn't have these.
+
 ### TextInput
 
 - With `multiline`, Enter makes a new line. With `submitBehavior="submit"` it submits, and

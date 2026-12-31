@@ -1,5 +1,8 @@
 #include "blobs.h"
 
+#include <utility>
+#include <vector>
+
 #include <FBReactNativeSpec/FBReactNativeSpecJSI.h>
 #include <react/bridging/ArrayBuffer.h>
 #include <react/bridging/Bridging.h>
@@ -224,6 +227,36 @@ jsi::Object storeBlob(
   blob.setProperty(runtime, "type", toJs(runtime, type));
   blob.setProperty(runtime, "__collector", makeCollector(runtime, blobs, std::move(id)));
   return blob;
+}
+
+FileMaker makeFiles(const SharedBlobs& blobs, const rust::Vec<FileBlob>& files) {
+  std::vector<std::pair<FileBlob, std::shared_ptr<BlobCollector>>> collected;
+  for (const auto& file : files) {
+    collected.emplace_back(file, std::make_shared<BlobCollector>(blobs, file.blob_id));
+  }
+  return [collected = std::move(collected)](jsi::Runtime& runtime) {
+    jsi::Array array(runtime, collected.size());
+    for (size_t index = 0; index < collected.size(); index++) {
+      const auto& [file, collector] = collected[index];
+      jsi::Object data(runtime);
+      data.setProperty(runtime, "blobId", toJs(runtime, file.blob_id));
+      data.setProperty(runtime, "offset", 0);
+      data.setProperty(runtime, "size", file.size);
+      data.setProperty(runtime, "type", toJs(runtime, file.kind));
+      data.setProperty(runtime, "name", toJs(runtime, file.name));
+      data.setProperty(runtime, "lastModified", file.last_modified);
+      data.setProperty(
+          runtime, "__collector", jsi::Object::createFromHostObject(runtime, collector));
+      // Its constructor only takes other blobs. React Native goes around it in the same way.
+      auto prototype = runtime.global()
+                           .getPropertyAsObject(runtime, "File")
+                           .getProperty(runtime, "prototype");
+      auto made = jsi::Object::create(runtime, prototype);
+      made.setProperty(runtime, "data", std::move(data));
+      array.setValueAtIndex(runtime, index, std::move(made));
+    }
+    return array;
+  };
 }
 
 std::shared_ptr<react::TurboModule> makeBlobModule(
