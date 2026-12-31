@@ -41,16 +41,18 @@ window "My app" focused
 | `type field "Message" "Hello"` | Clicks on a field, and types at the end of what's in it. Without a field, it types into what has the keyboard. |
 | `key ctrl+enter` | Presses a key, while others are held. |
 | `scroll list "Chats" 3` | Turns the wheel over something, by this many clicks. `-3` scrolls up. |
-| `wait text containing "Sent"` | Waits until there is one. |
+| `wait text containing "Sent"` | Waits until there is any. |
 | `gone button "Stop"` | Waits until there's none. |
-| `screenshot out.png` | Saves what the window shows. |
+| `screenshot out.png` | Saves what the window with the keyboard shows. That's the last one that opened or was clicked. |
 
 Elements are written as `elements` prints them, or with only a part of that: `"Send"`,
-`button "Send" focused`, `button "Send" not disabled`, `field "Message" with "Hello"` or
-`dialog`. If several match, a number says which: `button "Revoke" #2`.
+`button "Send" focused`, `button "Send" not disabled`, `button "Save" hint "In a new file"`,
+`slider "Volume" 40`, `field "Message" with "Hello"` or `dialog`. If several match, a number says which: `button "Revoke" #2`.
 
 Each command waits for what it needs, for 10 seconds or for `--timeout <seconds>`. The first
-that fails ends the script, and says why and what's in the windows. Of long lists, only what's in
+that fails ends the script, and says why and what's in the windows. An error that the app doesn't
+catch ends it too, also when the app can't start. Nothing is clicked that's behind something else
+to press, unless screen readers aren't told about that. Of long lists, only what's in
 view can be found, and what's next to it. Scroll to the rest first.
 
 By default, the app starts as with `npm start`. Another command goes after `--`, and `--size`
@@ -87,5 +89,7 @@ fn sends_messages() {
     assert!(app.close().success());
 }
 ```
+
+Tests fail when the app doesn't catch an error, unless they call `app.allow_errors()`.
 
 The app needs its bundle first, which `npx thinpane bundle target/debug/index.bundle` makes.

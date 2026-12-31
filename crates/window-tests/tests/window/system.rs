@@ -493,6 +493,8 @@ fn knows_the_size_of_the_screen() {
 #[test]
 fn closes_when_the_app_is_stuck() {
     let mut app = open("Stuck", 200, 100);
+    // It's stopped with one.
+    app.allow_errors();
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
     app.click(50, 50);
     // Closing comes before presses that are as new.
@@ -506,6 +508,7 @@ fn closes_when_the_app_is_stuck() {
 
     // It doesn't matter if it never wanted to be asked.
     let mut app = open("StuckForever", 200, 100);
+    app.allow_errors();
     app.wait_for(|picture| picture.pixel(50, 50) == RED);
     app.click(50, 50);
     pause(&mut app, 200);

@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{BufReader, BufWriter},
+    io::{self, BufReader, BufWriter},
     path::Path,
 };
 
@@ -128,12 +128,16 @@ impl Picture {
 
     /// Saves it as a PNG.
     pub fn save(&self, path: &Path) {
-        let file = File::create(path).expect("failed to create the picture's file");
+        self.try_save(path).expect("failed to save the picture");
+    }
+
+    pub(crate) fn try_save(&self, path: &Path) -> io::Result<()> {
+        let file = File::create(path)?;
         let mut encoder = png::Encoder::new(BufWriter::new(file), self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder
             .write_header()
-            .and_then(|mut writer| writer.write_image_data(&self.pixels))
-            .expect("failed to save the picture");
+            .and_then(|mut writer| writer.write_image_data(&self.pixels))?;
+        Ok(())
     }
 }

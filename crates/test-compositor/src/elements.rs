@@ -26,7 +26,7 @@ macro_rules! roles {
             pub(crate) fn from_name(name: &str) -> Option<Self> {
                 match name {
                     $($name => Some(Self::$role),)*
-                    _ => None,
+                    _ => name.strip_prefix("role ")?.parse().ok().map(Self::Other),
                 }
             }
         }
@@ -45,6 +45,7 @@ macro_rules! roles {
 roles! {
     AlertDialog "alert dialog" 2,
     Checkbox "checkbox" 7,
+    ColumnHeader "column header" 10,
     ComboBox "combo box" 11,
     Dialog "dialog" 16,
     Window "window" 23,
@@ -63,6 +64,9 @@ roles! {
     Progress "progress" 42,
     Button "button" 43,
     Radio "radio" 44,
+    RowHeader "row header" 47,
+    ScrollBar "scrollbar" 48,
+    TabPanel "tab panel" 49,
     Separator "separator" 50,
     Slider "slider" 51,
     SpinButton "spin button" 52,
@@ -73,14 +77,27 @@ roles! {
     Toolbar "toolbar" 63,
     Tooltip "tooltip" 64,
     Tree "tree" 65,
+    TreeGrid "tree grid" 66,
+    Application "application" 78,
     Field "field" 79,
+    Document "document" 82,
     Heading "heading" 83,
+    Form "form" 87,
     Link "link" 88,
     Row "row" 90,
     TreeItem "tree item" 91,
+    Note "note" 97,
     Alert "alert" 101,
+    Meter "meter" 103,
+    Article "article" 109,
     // A part of the window, like its navigation.
     Landmark "landmark" 110,
+    Log "log" 111,
+    Marquee "marquee" 112,
+    Math "math" 113,
+    Timer "timer" 115,
+    Term "term" 122,
+    Definition "definition" 123,
 }
 
 impl Role {
@@ -201,7 +218,7 @@ impl Area {
     }
 }
 
-/// Something in a window. It's printed as `button "Send" (To everyone) focused`.
+/// Something in a window. It's printed as `button "Send" hint "To everyone" focused`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element {
     pub role: Role,
@@ -216,6 +233,8 @@ pub struct Element {
     pub content: Option<String>,
     /// Where it is in its window. It can be out of view.
     pub area: Area,
+    /// Whether it does something when it's pressed.
+    pub(crate) is_pressable: bool,
     /// The window that it's in, by how many opened before.
     pub window: u32,
     /// How many others it's in.
@@ -233,7 +252,7 @@ impl Display for Element {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{} {:?}", self.role, self.name)?;
         if !self.hint.is_empty() {
-            write!(f, " ({})", self.hint)?;
+            write!(f, " hint {:?}", self.hint)?;
         }
         for state in &self.states {
             write!(f, " {state}")?;
@@ -323,6 +342,8 @@ enum Name {
 pub struct Query {
     role: Option<Role>,
     name: Option<Name>,
+    hint: Option<String>,
+    value: Option<f64>,
     content: Option<String>,
     with: Vec<State>,
     without: Vec<State>,
@@ -340,6 +361,22 @@ impl Query {
     pub(crate) fn with_part(self, part: impl Into<String>) -> Self {
         Self {
             name: Some(Name::Contains(part.into())),
+            ..self
+        }
+    }
+
+    /// Only those with exactly this hint.
+    pub fn with_hint(self, hint: impl Into<String>) -> Self {
+        Self {
+            hint: Some(hint.into()),
+            ..self
+        }
+    }
+
+    /// Only sliders and progress with this value.
+    pub fn with_value(self, value: f64) -> Self {
+        Self {
+            value: Some(value),
             ..self
         }
     }
@@ -378,6 +415,8 @@ impl Query {
                 Name::Is(name) => element.name == *name,
                 Name::Contains(part) => element.name.contains(part),
             })
+            && self.hint.as_ref().is_none_or(|hint| *hint == element.hint)
+            && (self.value.is_none() || self.value == element.value)
             && (self.content.is_none() || self.content == element.content)
             && self.with.iter().all(|state| element.is(*state))
             && !self.without.iter().any(|state| element.is(*state))
@@ -422,11 +461,17 @@ impl Display for Query {
             Some(Name::Contains(part)) => write!(f, " containing {part:?}")?,
             None => {}
         }
+        if let Some(hint) = &self.hint {
+            write!(f, " hint {hint:?}")?;
+        }
         for state in &self.with {
             write!(f, " {state}")?;
         }
         for state in &self.without {
             write!(f, " not {state}")?;
+        }
+        if let Some(value) = self.value {
+            write!(f, " {value}")?;
         }
         if let Some(content) = &self.content {
             write!(f, " with {content:?}")?;
@@ -458,6 +503,7 @@ mod tests {
                 width: 10.0,
                 height: 10.0,
             },
+            is_pressable: false,
             window: 0,
             depth,
             path: OwnedObjectPath::try_from(format!("/{number}")).unwrap(),

@@ -80,7 +80,11 @@ pub fn drive(
         attempt(&place, || run(&mut app, step, output))?
             .map_err(|error| format!("{place}\n{error}"))?;
     }
-    attempt("the app didn't end well", || app.finish(CLOSE_TIME))
+    attempt("the app didn't end well", || {
+        // The last step can still make it fail.
+        app.wait_until_still();
+        app.finish(CLOSE_TIME);
+    })
 }
 
 /// What the app doesn't do makes tests panic.
@@ -107,19 +111,16 @@ fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String>
         }
         Step::Click(query) => app.click_on(query),
         Step::Type(Some(query), text) => app.type_into(query, &text),
-        Step::Type(None, text) => {
-            app.wait_for_typing(|typing| typing.is_enabled);
-            app.commit(&text);
-        }
+        Step::Type(None, text) => app.type_text(&text),
         Step::Key(held, key) => app.press_key(&held, key),
         Step::Scroll(query, clicks) => app.scroll_on(query, clicks),
-        Step::Wait(query) => {
-            app.wait_for_element(query);
-        }
+        Step::Wait(query) => app.wait_until_there(query),
         Step::Gone(query) => app.wait_until_gone(query),
         Step::Screenshot(path) => {
             app.wait_until_still();
-            app.wait_for(|_| true).save(&path);
+            app.use_focused_window();
+            let saved = app.wait_for(|_| true).try_save(&path);
+            saved.map_err(|error| format!("{} can't be saved: {error}", path.display()))?;
         }
     }
     Ok(())
@@ -129,8 +130,6 @@ fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String>
 enum Token {
     Word(String),
     Text(String),
-    /// What's in parentheses, like the hints of elements.
-    Hint,
 }
 
 /// Splits a line into words and quoted texts, which are written as they're printed.
@@ -143,9 +142,6 @@ fn split(line: &str) -> Result<Vec<Token>, String> {
         } else if first == '"' {
             rest.next();
             tokens.push(Token::Text(quoted(&mut rest)?));
-        } else if first == '(' {
-            rest.by_ref().find(|&letter| letter == ')');
-            tokens.push(Token::Hint);
         } else {
             let mut word = String::new();
             while let Some(letter) = rest.next_if(|letter| !letter.is_whitespace()) {
@@ -241,6 +237,13 @@ fn parse_query(tokens: &[Token]) -> Result<Query, String> {
             _ => None,
         })
         .collect();
+    // What it's called in messages when it has none.
+    if let [Token::Word(word), rest @ ..] = tokens
+        && word == "element"
+        && !rest.is_empty()
+    {
+        return parse_query(rest);
+    }
     // Some have a few words.
     let role = (1..=words.len())
         .rev()
@@ -270,11 +273,14 @@ fn parse_query(tokens: &[Token]) -> Result<Query, String> {
     while let [token, after @ ..] = rest {
         rest = after;
         match token {
-            Token::Hint => {}
             Token::Text(text) => return Err(unexpected(format!("{text:?}"))),
             Token::Word(word) => match (word.as_str(), after) {
                 ("with", [Token::Text(content), after @ ..]) => {
                     query = query.with_content(content);
+                    rest = after;
+                }
+                ("hint", [Token::Text(hint), after @ ..]) => {
+                    query = query.with_hint(hint);
                     rest = after;
                 }
                 ("not", [Token::Word(state), after @ ..]) => {
@@ -289,6 +295,8 @@ fn parse_query(tokens: &[Token]) -> Result<Query, String> {
                         let number: usize = number.parse().map_err(|_| unexpected(word))?;
                         let index = number.checked_sub(1).ok_or("the first one is #1")?;
                         query = query.nth(index);
+                    } else if let Ok(value) = word.parse() {
+                        query = query.with_value(value);
                     } else {
                         return Err(unexpected(word));
                     }
@@ -300,7 +308,10 @@ fn parse_query(tokens: &[Token]) -> Result<Query, String> {
 }
 
 fn unexpected(what: impl Display) -> String {
-    format!("{what} isn't expected: after the name come states, `with` a content and a number")
+    format!(
+        "{what} isn't expected: after the name come a `hint`, states, a value, `with` a content \
+         and a number like #2"
+    )
 }
 
 #[cfg(test)]
@@ -327,9 +338,10 @@ mod tests {
             Ok(Role::Text.containing("a\n\"b\" 👋").nth(1))
         );
         assert_eq!(
-            query("field \"Name\" (Yours) focused not disabled with \"Bob\""),
+            query("field \"Name\" hint \"Yours\" focused not disabled with \"Bob\""),
             Ok(Role::Field
                 .named("Name")
+                .with_hint("Yours")
                 .with(State::Focused)
                 .without(State::Disabled)
                 .with_content("Bob"))
@@ -337,11 +349,16 @@ mod tests {
         // What it prints about what it looks for can be used too.
         let written = Role::Button
             .containing("S")
+            .with_hint("To (all)")
             .with(State::ReadOnly)
+            .with_value(-0.5)
             .without(State::Busy)
             .with_content("x")
             .nth(2);
         assert_eq!(query(&written.to_string()), Ok(written));
+        let named = Query::from("Send");
+        assert_eq!(query(&named.to_string()), Ok(named));
+        assert_eq!(query("role 12 \"x\""), Ok(Role::Other(12).named("x")));
     }
 
     #[test]

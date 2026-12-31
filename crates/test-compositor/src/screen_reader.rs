@@ -245,6 +245,18 @@ impl ScreenReader {
         self.act_at(&path, act)
     }
 
+    /// What's in front at a point in a window, in the pixels of the screen.
+    pub(crate) fn element_at(
+        &self,
+        window: &OwnedObjectPath,
+        (x, y): (i32, i32),
+    ) -> zbus::Result<OwnedObjectPath> {
+        let about = (x, y, IN_WINDOW);
+        let ((_, path),): (Reference,) =
+            self.wait(self.call(window, COMPONENT, "GetAccessibleAtPoint", &about))?;
+        Ok(path)
+    }
+
     pub(crate) fn act_at(&self, path: &OwnedObjectPath, act: Act) -> zbus::Result<()> {
         const ANYWHERE: u32 = 6;
         let is_done = self.wait(async {
@@ -441,6 +453,7 @@ impl ScreenReader {
                 width: width.into(),
                 height: height.into(),
             },
+            is_pressable: has(ACTION),
             window: window.unwrap_or_default(),
             depth,
             path,

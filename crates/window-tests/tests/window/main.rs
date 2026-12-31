@@ -10,6 +10,7 @@ mod debugger;
 mod default_title_bar;
 mod development;
 mod direction;
+mod drive;
 mod files;
 mod find;
 mod input;

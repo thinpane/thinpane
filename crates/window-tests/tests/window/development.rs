@@ -18,7 +18,7 @@ use std::{
 
 use test_compositor::App;
 #[cfg(debug_assertions)]
-use test_compositor::{Key, Picture};
+use test_compositor::{DriveOptions, Key, Picture, drive};
 
 #[cfg(debug_assertions)]
 use crate::assert_picture;
@@ -126,6 +126,7 @@ fn shows_errors_of_other_windows() {
     let printed = output("other-window-errors.log");
     let entry = "crates/window-tests/app/development_windows.js";
     let mut app = open_other(entry, "FailingWindow", &printed, (300, 200));
+    app.allow_errors();
     app.use_window(1);
     app.wait_for(|picture| picture.pixel(50, 50) == GREEN);
     app.click(50, 50);
@@ -143,6 +144,7 @@ fn says_where_errors_are() {
     let _turn = take_turn();
     let printed = output("error.log");
     let mut app = open(&printed);
+    app.allow_errors();
     app.wait_for(|picture| picture.pixel(150, 50) == BLUE);
     app.click(150, 50);
     app.wait_for(shows_error);
@@ -177,6 +179,9 @@ fn says_where_errors_are() {
         1,
         "{printed}"
     );
+    // Only the app's own code is shown.
+    assert_eq!(count("node_modules"), 0, "{printed}");
+    assert_eq!(count("http:"), 0, "{printed}");
     // Neither its own code nor the app's makes React Native complain.
     assert_eq!(count("warning: "), 0, "{printed}");
 }
@@ -198,6 +203,7 @@ fn shows_errors_in_the_window() {
         &output("window-errors.log"),
         (800, 600),
     );
+    app.allow_errors();
     app.wait_for(|picture| picture.pixel(50, 50) == BLUE);
     // Its images come from Metro, a moment later.
     let is_light = |picture: &Picture, x, y| picture.pixel(x, y)[1] > 200;
@@ -275,12 +281,10 @@ impl Copy {
     }
 
     fn open(&self, printed: &Path, size: (i32, i32)) -> App {
-        open_other(
-            "crates/window-tests/app/edited/index.js",
-            "Refresh",
-            printed,
-            size,
-        )
+        let entry = "crates/window-tests/app/edited/index.js";
+        let mut app = open_other(entry, "Refresh", printed, size);
+        app.allow_errors();
+        app
     }
 
     fn edit(&self, file: &str, old: &str, new: &str) {
@@ -408,6 +412,29 @@ fn says_why_an_app_does_not_start() {
 
 #[test]
 #[cfg(debug_assertions)]
+fn scripts_say_why_an_app_does_not_start() {
+    let copy = Copy::new();
+    copy.edit("Colors.js", "return (", "return ((");
+    let entry = "crates/window-tests/app/edited/index.js";
+    let command = command(entry, "Refresh", &output("driven.log"));
+    let options = DriveOptions {
+        size: None,
+        timeout: Duration::from_secs(5),
+    };
+    let start = Instant::now();
+    let error = drive(command, &options, "elements", &mut Vec::new()).unwrap_err();
+    assert!(error.starts_with("the app didn't start\n"), "{error}");
+    let place = "app/edited/Colors.js: Unexpected token, expected \",\" (25:3)";
+    assert!(error.contains(place), "{error}");
+    // Nothing of it runs any more, to print more about that.
+    let printed = fs::read_to_string(output("driven.log")).unwrap();
+    assert!(!printed.contains("Metro"), "{printed}");
+    // It doesn't wait for a window with something in it.
+    assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+#[cfg(debug_assertions)]
 fn shows_the_title_bar_of_the_system_without_an_app() {
     let copy = Copy::new();
     copy.edit("Colors.js", "return (", "return ((");
@@ -417,6 +444,7 @@ fn shows_the_title_bar_of_the_system_without_an_app() {
         &output("title_bar.log"),
         (300, 100),
     );
+    app.allow_errors();
     app.wait_for(shows_problem);
     app.wait_for_title_bar(true);
     copy.edit("Colors.js", "return ((", "return (");
@@ -433,6 +461,7 @@ fn has_our_title_bar_without_an_app() {
         let entry = "crates/window-tests/app/edited/index.js";
         let command = command(entry, "TitleBarRefresh", &output(printed));
         let mut app = App::launch_without_title_bars(command, Some((300, 100)), 1.0);
+        app.allow_errors();
         app.wait_for(|picture| {
             picture.pixel(5, 40) == BACKGROUND && picture.pixel(5, 20) != BACKGROUND
         });

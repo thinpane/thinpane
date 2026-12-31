@@ -18,6 +18,7 @@ use crate::{
     development::Sources,
     links,
     shortcuts::{Shortcut, Shortcuts},
+    uncaught,
     window_buttons::Buttons,
 };
 
@@ -126,6 +127,7 @@ impl Delegate for HostDelegate {
                     .first()
                     .is_some_and(|frame| frame.function == "showCompileError")
                 {
+                    uncaught::report(&without_colors(&error.message));
                     return;
                 }
                 // Metro doesn't know until that's fixed. Places in the script would say
@@ -140,6 +142,13 @@ impl Delegate for HostDelegate {
         };
         for frame in &stack {
             let _ = writeln!(text, "    at {}", describe(frame));
+        }
+        if error.is_fatal {
+            let message = match &self.sources {
+                Some(sources) => sources.find_in(error.message.clone()),
+                None => error.message.clone(),
+            };
+            uncaught::report(&without_colors(&format!("{message}\n{text}")));
         }
         // This is how React Native marks errors from before the app starts.
         if self.sources.is_some()

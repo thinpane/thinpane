@@ -22,6 +22,7 @@ mod compositor;
 mod drive;
 mod drive_command;
 mod elements;
+mod errors;
 mod find;
 mod input_method;
 mod key;
@@ -33,6 +34,7 @@ use std::{
     env,
     io::{self, Read},
     mem,
+    os::unix::process::CommandExt,
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::{Child, Command, ExitStatus},
     sync::{Arc, mpsc::channel},
@@ -43,7 +45,7 @@ use std::{
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
-    process::{Pid, PidfdFlags, pidfd_open},
+    process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open},
 };
 use smithay::{
     backend::input::{Axis, ButtonState, KeyState},
@@ -56,6 +58,7 @@ use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, W
 pub use drive::{Options as DriveOptions, drive};
 pub use drive_command::drive_command;
 pub use elements::{Area, Element, Elements, Query, Role, State};
+use errors::Errors;
 pub use input_method::Typing;
 pub use key::Key;
 pub use measure::Measurement;
@@ -99,6 +102,8 @@ pub struct App {
     compositor: Compositor,
     /// Unless the test has a bus of its own.
     desktop: Option<Desktop>,
+    errors: Errors,
+    allows_errors: bool,
     timeout: Duration,
     /// The one that runs.
     screen_reader: Option<ScreenReader>,
@@ -153,11 +158,14 @@ impl App {
         if !command.get_envs().any(|(name, _)| name == LANGUAGE) {
             command.env(LANGUAGE, "en_US");
         }
+        let errors = Errors::new(&mut command);
         let process = command
             .stdin(OwnedFd::from(theirs))
             .env("WAYLAND_SOCKET", "0")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
+            // What the command starts can end with it, see `drop`.
+            .process_group(0)
             .spawn()
             .expect("failed to start the app");
         let process_fd = pidfd_open(Pid::from_child(&process), PidfdFlags::empty())
@@ -168,6 +176,8 @@ impl App {
             display,
             compositor,
             desktop,
+            errors,
+            allows_errors: false,
             timeout: TIMEOUT,
             screen_reader: None,
         }
@@ -176,6 +186,12 @@ impl App {
     /// Changes how long the app has to do what's waited for. It's a minute at first.
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
+    }
+
+    /// Goes on when the app has an error that it doesn't catch, for tests of just that. Others
+    /// fail then, as soon as they wait for something.
+    pub fn allow_errors(&mut self) {
+        self.allows_errors = true;
     }
 
     /// Waits until the window shows a picture that meets a condition.
@@ -552,6 +568,13 @@ impl App {
         self.compositor.current = number;
     }
 
+    /// The same for the window that has the keyboard, if any does.
+    pub fn use_focused_window(&mut self) {
+        if let Some(number) = self.compositor.focused_window() {
+            self.use_window(number);
+        }
+    }
+
     /// Hides the window behind others or shows it again. The app isn't told, but it can't
     /// draw more than one frame meanwhile.
     pub fn hide(&mut self, is_hidden: bool) {
@@ -690,14 +713,14 @@ impl App {
         );
     }
 
-    /// Waits until the window stays the same for a moment, but not long if it never does.
+    /// Waits until the windows stay the same for a moment, but not long if they never do.
     pub fn wait_until_still(&mut self) {
         const MOMENT: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            let shown = self.frames();
+            let shown = self.compositor.progress();
             self.run_for(MOMENT);
-            if self.frames() == shown {
+            if self.compositor.progress() == shown {
                 break;
             }
         }
@@ -747,11 +770,12 @@ impl App {
         }
     }
 
-    /// Closes the window, if there still is one, and gives the app some time to end. Only an
-    /// app that fails then is a problem.
+    /// Closes the main window, if there still is one, and gives the app some time to end. Only
+    /// an app that fails then is a problem.
     #[track_caller]
     pub(crate) fn finish(&mut self, time: Duration) {
-        if self.compositor.find_window().is_some() {
+        if let Some(number) = self.compositor.first_window() {
+            self.use_window(number);
             self.compositor.close_window();
         }
         self.run_for(time);
@@ -762,6 +786,7 @@ impl App {
 
     /// Sends the app what's new, then waits for it to do something and handles
     /// that.
+    #[track_caller]
     fn run(&mut self, deadline: Instant) -> Progress {
         // It fails once the app has closed the connection, which the wait below
         // notices.
@@ -780,6 +805,11 @@ impl App {
             Ok(_) | Err(Errno::INTR) => {}
             Err(error) => panic!("failed to wait for the app: {error}"),
         }
+        if let Some(errors) = self.errors.next()
+            && !self.allows_errors
+        {
+            panic!("the app doesn't catch an error:\n{errors}");
+        }
         if !fds[0].revents().is_empty() {
             return Progress::Exited;
         }
@@ -792,9 +822,11 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        // Both do nothing if the process has ended.
-        let _ = self.process.kill();
-        let _ = self.process.wait();
+        if let Ok(None) = self.process.try_wait() {
+            // The command may only be what starts the app, like `thinpane start`.
+            let _ = kill_process_group(Pid::from_child(&self.process), Signal::KILL);
+            let _ = self.process.wait();
+        }
     }
 }
 

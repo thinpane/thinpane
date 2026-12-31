@@ -38,7 +38,7 @@ fn tells_screen_readers_what_is_shown() {
     let shown = r#"window "Accessible" focused
   heading "Chats"
   text "Two new messages"
-  button "Send, Paper plane" (To everyone)
+  button "Send, Paper plane" hint "To everyone"
   button "Close" disabled
   text "Not sent"
   text "Draft"
@@ -67,7 +67,7 @@ fn tells_screen_readers_what_is_shown() {
             .replace("  text \"Draft\"\n", "")
             .replace("selectable", "selectable selected")
             .replace("\"Sound\" checked", "\"Sound\" mixed")
-            .replace("everyone)", "everyone) focused")
+            .replace("everyone\"", "everyone\" focused")
             .replace("\"Accessible\" focused", "\"Accessible\""),
     );
 }

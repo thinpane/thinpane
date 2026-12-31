@@ -90,6 +90,7 @@ function findPatched(name, directory) {
 async function loadConfig(projectRoot) {
   const config = await metro.loadConfig({cwd: projectRoot}, getDefaultConfig(projectRoot));
   const {blockList, resolveRequest} = config.resolver;
+  const {customizeFrame} = config.symbolicator;
 
   const reactNative = path.dirname(
     require.resolve('react-native/package.json', {paths: [projectRoot]}),
@@ -108,6 +109,8 @@ async function loadConfig(projectRoot) {
     ...findPatched('react-native', reactNative),
     ...findPatched('virtualized-lists', virtualizedLists),
   ]);
+  // Errors are shown without what's in there. React Native only knows some of its folders.
+  const frameworks = [reactNative, virtualizedLists, __dirname].map(folder => folder + path.sep);
   const originals = new Map([...patched].map(([original, file]) => [file, original]));
 
   // Cargo's folder has none of the app's files, and too many for Metro to watch.
@@ -119,6 +122,13 @@ async function loadConfig(projectRoot) {
     .join('[\\\\/]');
 
   return mergeConfig(config, {
+    symbolicator: {
+      async customizeFrame(frame) {
+        const customized = await customizeFrame(frame);
+        const isOurs = frameworks.some(folder => frame.file?.startsWith(folder));
+        return isOurs ? {...customized, collapse: true} : customized;
+      },
+    },
     resolver: {
       blockList: [blockList ?? [], new RegExp(`^${cargoFolder}(?:$|[\\\\/])`)].flat(),
       platforms: [PLATFORM],

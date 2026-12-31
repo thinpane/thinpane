@@ -16,6 +16,7 @@ use winit::event_loop::EventLoopProxy;
 use crate::{
     App,
     delegate::{Wake, describe, for_terminal, without_colors},
+    uncaught,
 };
 
 /// How long JavaScript can wait for Metro after an error. It mostly takes
@@ -83,7 +84,9 @@ impl DevServer {
             };
             let folder = env::current_dir().unwrap_or_default().join("");
             let problem = problem.replace(&*folder.to_string_lossy(), "");
-            let _ = proxy.send_event(Wake::NoScript(without_colors(&problem)));
+            let plain = without_colors(&problem);
+            uncaught::report(&plain);
+            let _ = proxy.send_event(Wake::NoScript(plain));
             eprintln!("error: {}", for_terminal(problem));
         };
         // Only the last one matters.
@@ -197,16 +200,11 @@ impl Sources {
     /// Waits for Metro. Returns nothing if it doesn't know.
     pub fn find(&self, stack: &[StackFrame]) -> Option<Origin> {
         let answer = self.ask(stack)?;
-        // What Metro adds to the script isn't in any file.
-        let is_in_file = |frame: &Frame| {
-            let file = frame.file.as_deref().unwrap_or_default();
-            !file.starts_with(self.server.as_str())
-        };
         // Between React Native's own code, the app's would be hard to find.
         let (hidden, shown): (Vec<_>, Vec<_>) = answer
             .stack
             .into_iter()
-            .filter(is_in_file)
+            .filter(|frame| self.is_in_file(frame))
             .partition(|frame| frame.collapse);
         if shown.is_empty() {
             // It says little, but the mistake can be there after all.
@@ -241,7 +239,7 @@ impl Sources {
             .filter_map(|line| match line {
                 Ok(_) => found
                     .next()
-                    .filter(|frame| !frame.collapse)
+                    .filter(|frame| !frame.collapse && self.is_in_file(frame))
                     .map(Frame::into_stack_frame)
                     .filter(|frame| frame.line > 0)
                     .map(|frame| format!("    at {}", describe(&frame))),
@@ -249,6 +247,12 @@ impl Sources {
             })
             .collect();
         lines.join("\n")
+    }
+
+    /// What Metro adds to the script isn't, and some functions only have an address in it.
+    fn is_in_file(&self, frame: &Frame) -> bool {
+        let file = frame.file.as_deref().unwrap_or_default();
+        !file.contains(self.server.as_str())
     }
 
     /// The answer has as many frames, in the same order.

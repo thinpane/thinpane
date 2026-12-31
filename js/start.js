@@ -21,6 +21,15 @@ const MESSAGES = '/messages';
 const RELOAD = 'r';
 const EDITED = 'e';
 
+// What Metro only shows to those who watch it.
+const DECORATION = [
+  'initialize_started',
+  'dep_graph_loading',
+  'bundle_build_started',
+  'bundle_transform_progressed',
+  'bundle_build_done',
+];
+
 // React Native asks for this when a file in an error is clicked.
 const FILES = '/open-stack-frame';
 
@@ -96,7 +105,8 @@ async function startMetro(root, apps) {
             middleware = debug.middleware;
             Object.assign(websocketEndpoints, debug.websocketEndpoints);
           }
-          if (event.type !== 'bundling_error') {
+          const isWatched = process.stdout.isTTY || !DECORATION.includes(event.type);
+          if (isWatched && event.type !== 'bundling_error') {
             config.reporter.update(event);
           }
         },

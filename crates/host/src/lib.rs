@@ -34,6 +34,7 @@ mod text_input;
 mod text_size;
 mod text_styles;
 mod tree;
+mod uncaught;
 mod visibility;
 mod window;
 mod window_buttons;

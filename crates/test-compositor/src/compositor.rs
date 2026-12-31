@@ -168,6 +168,8 @@ pub struct Window {
     pub surroundings: Option<Picture>,
     /// How many frames it has shown.
     pub frames: u64,
+    /// When it got the keyboard last.
+    focused: Option<Instant>,
     /// Whether it's behind others, where desktops don't ask for any more.
     is_hidden: bool,
     /// Of frames that it drew since then.
@@ -189,6 +191,7 @@ impl Window {
             picture: None,
             surroundings: None,
             frames: 0,
+            focused: None,
             is_hidden: false,
             held: Vec::new(),
         }
@@ -311,7 +314,13 @@ impl Compositor {
         mouse.frame(self);
     }
 
+    /// Pressing one gives the window below the mouse the keyboard, like on most desktops.
     pub fn mouse_button(&mut self, button: u32, state: ButtonState) {
+        if state == ButtonState::Pressed
+            && let Some(window) = self.mouse.current_focus()
+        {
+            self.use_keyboard_in(window);
+        }
         let event = ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time(),
@@ -382,9 +391,25 @@ impl Compositor {
         self.give_keyboard(is_focused.then(|| self.surface().clone()));
     }
 
+    fn use_keyboard_in(&mut self, window: WlSurface) {
+        if self.keyboard.current_focus().as_ref() != Some(&window) {
+            self.give_keyboard(Some(window));
+        }
+    }
+
+    /// The one that has the keyboard.
+    pub fn focused_window(&self) -> Option<u32> {
+        self.number(&self.keyboard.current_focus()?)
+    }
+
     fn give_keyboard(&mut self, window: Option<WlSurface>) {
+        let number = window.as_ref().and_then(|window| self.number(window));
+        if let Some(number) = number {
+            self.windows.get_mut(&number).unwrap().focused = Some(Instant::now());
+        }
         let keyboard = self.keyboard.clone();
-        let last = keyboard.current_focus();
+        // It may be closed.
+        let last = keyboard.current_focus().filter(Resource::is_alive);
         self.input_method.focus(window.as_ref(), last.as_ref());
         keyboard.set_focus(self, window, SERIAL_COUNTER.next_serial());
     }
@@ -423,6 +448,7 @@ impl Compositor {
 
     pub fn put_finger(&mut self, finger: u32, x: u32, y: u32) {
         let window = self.surface().clone();
+        self.use_keyboard_in(window.clone());
         let event = touch::DownEvent {
             slot: Some(finger).into(),
             location: middle(x as i32, y as i32),
@@ -471,6 +497,17 @@ impl Compositor {
 
     pub fn close_window(&self) {
         self.window().toplevel.send_close();
+    }
+
+    /// The first that's still open, which is the app's main one.
+    pub fn first_window(&self) -> Option<u32> {
+        self.windows.keys().next().copied()
+    }
+
+    /// How many frames all windows have shown, and how many windows there are.
+    pub fn progress(&self) -> (u64, usize) {
+        let frames = self.windows.values().map(|window| window.frames).sum();
+        (frames, self.windows.len())
     }
 
     pub fn maximize_window(&mut self, is_maximized: bool) {
@@ -787,6 +824,12 @@ impl XdgShellHandler for Compositor {
 
     fn toplevel_destroyed(&mut self, window: ToplevelSurface) {
         self.windows.retain(|_, other| other.toplevel != window);
+        // Desktops give the keyboard back to the window that had it before.
+        if self.keyboard.current_focus().as_ref() == Some(window.wl_surface()) {
+            let last = self.windows.values().max_by_key(|window| window.focused);
+            let last = last.map(|window| window.toplevel.wl_surface().clone());
+            self.give_keyboard(last);
+        }
     }
 
     fn maximize_request(&mut self, window: ToplevelSurface) {

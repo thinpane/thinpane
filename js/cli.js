@@ -21,16 +21,19 @@ const USAGE = `Usage:
       type field "Message" "Hello"      or type "Hello" into what has the keyboard
       key ctrl+enter
       scroll list "Chats" 3             by clicks of the wheel, or -3 for up
-      wait text containing "Sent"       waits until it's there
-      gone button "Send" #2             waits until it isn't
-      screenshot out.png
+      wait text containing "Sent"       waits until there is any
+      gone button "Send" #2             waits until there is none
+      screenshot out.png                of the window that has the keyboard
 
 The entry is \`main\` in package.json by default.`;
 
 async function main([name, ...args]) {
   const root = process.cwd();
   const mainEntry = () => require(path.join(root, 'package.json')).main ?? 'index.js';
-  if (name === 'start') {
+  const isHelp = argument => argument === '--help' || argument === '-h';
+  if (isHelp(name) || (name === 'drive' && isHelp(args[0]))) {
+    console.log(USAGE);
+  } else if (name === 'start') {
     const [entry = mainEntry(), ...command] = args;
     await start(root, entry, command.length > 0 ? command : ['cargo', 'run']);
   } else if (name === 'bundle' && args.length > 0) {

@@ -30,8 +30,8 @@ enum Problem {
 /// These wait for the element. The first one starts a screen reader, which the app can
 /// know of.
 impl App {
-    /// Clicks in the middle of an element, once it's there, enabled and no longer moving. It's
-    /// scrolled into view first. What it's in becomes the window that everything is about.
+    /// Clicks in the middle of an element, once it's there, enabled, no longer moving and not
+    /// behind something else that can be pressed. It's scrolled into view first. What it's in becomes the window that everything is about.
     #[track_caller]
     pub fn click_on(&mut self, query: impl Into<Query>) {
         let (x, y) = self.settle(&query.into());
@@ -64,6 +64,23 @@ impl App {
         self.commit(text);
     }
 
+    /// Types a text into the field that has the keyboard, at the cursor.
+    #[track_caller]
+    pub fn type_text(&mut self, text: &str) {
+        let is_typed_into =
+            |element: &Element| element.is(State::Focused) && element.content.is_some();
+        self.look(|elements| {
+            if elements.iter().any(is_typed_into) {
+                Ok(())
+            } else {
+                let problem = "no field has the keyboard";
+                Err(Problem::Missing(problem.to_owned()))
+            }
+        });
+        self.wait_for_typing(|typing| typing.is_enabled);
+        self.commit(text);
+    }
+
     /// Turns the wheel over an element, like [`App::turn_wheel`].
     #[track_caller]
     pub fn scroll_on(&mut self, query: impl Into<Query>, clicks: i32) {
@@ -77,6 +94,19 @@ impl App {
     pub fn wait_for_element(&mut self, query: impl Into<Query>) -> Element {
         let query = query.into();
         self.look(|elements| find(elements, &query).cloned())
+    }
+
+    /// Waits until there's at least one such element.
+    #[track_caller]
+    pub fn wait_until_there(&mut self, query: impl Into<Query>) {
+        let query = query.into();
+        self.look(|elements| {
+            if elements.has(&query) {
+                Ok(())
+            } else {
+                Err(Problem::Missing(format!("there's no {query}")))
+            }
+        });
     }
 
     /// Waits until there's no such element anymore.
@@ -157,6 +187,7 @@ impl App {
     #[track_caller]
     fn settle(&mut self, query: &Query) -> (u32, u32) {
         let reader = self.start_screen_reader();
+        let scale = self.compositor.scale();
         let mut last: Option<(Element, Instant)> = None;
         let mut has_scrolled = false;
         let (window, at) = self.look(|elements| {
@@ -195,7 +226,11 @@ impl App {
             if shown.is_empty() {
                 return Err(Problem::Missing(format!("{query} is out of view")));
             }
-            Ok((element.window, shown.middle()))
+            let at = shown.middle();
+            if let Some(other) = in_front(&reader, scale, elements, element, at)? {
+                return Err(Problem::Missing(format!("{query} is behind {other}")));
+            }
+            Ok((element.window, at))
         });
         self.use_window(window);
         at
@@ -267,6 +302,35 @@ impl App {
             };
         }
     }
+}
+
+/// What would be clicked instead of an element at a point. Texts and pictures don't count, as
+/// the mouse may go through them. What screen readers aren't told about isn't found.
+fn in_front<'a>(
+    reader: &ScreenReader,
+    scale: f64,
+    elements: &'a Elements,
+    element: &Element,
+    (x, y): (u32, u32),
+) -> Result<Option<&'a Element>, Problem> {
+    let window = elements.around(element).last().unwrap_or(element);
+    // The mouse is in the middle of a pixel.
+    let to_screen = |place: u32| ((f64::from(place) + 0.5) * scale) as i32;
+    let path = reader
+        .element_at(&window.path, (to_screen(x), to_screen(y)))
+        .map_err(|error| Problem::Missing(error.to_string()))?;
+    let Some(front) = elements.iter().find(|other| other.path == path) else {
+        return Ok(None);
+    };
+    let is_same = |a: &Element, b: &Element| a.path == b.path;
+    let is_part = is_same(front, element)
+        || elements
+            .around(front)
+            .any(|around| is_same(around, element))
+        || elements
+            .around(element)
+            .any(|around| is_same(around, front));
+    Ok((front.is_pressable && !is_part).then_some(front))
 }
 
 fn find<'a>(elements: &'a Elements, query: &Query) -> Result<&'a Element, Problem> {
