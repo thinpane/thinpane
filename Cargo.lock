@@ -94,18 +94,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "accesskit_winit"
-version = "0.34.3"
+name = "accesskit_xplat"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f40e0334712f85951a788509caa660b37a55fe92fd497efc5ce246174d74964"
+checksum = "f9bda36fb3fb43425eefbb0869b6a83e593dd3cb75a52af8163d71a8b36c6324"
 dependencies = [
  "accesskit",
  "accesskit_ios",
  "accesskit_macos",
  "accesskit_unix",
  "accesskit_windows",
+ "android-activity",
  "raw-window-handle",
- "winit",
 ]
 
 [[package]]
@@ -1959,7 +1959,7 @@ name = "host"
 version = "0.0.0"
 dependencies = [
  "accesskit",
- "accesskit_winit",
+ "accesskit_xplat",
  "anyrender",
  "anyrender_skia",
  "arboard",

@@ -229,7 +229,7 @@ pub fn create(
         default_title_bar::make_room(&window, opening.shape);
     }
     surroundings.apply(&window);
-    let accessibility = Accessibility::new(event_loop, &window, opening.root, proxy);
+    let accessibility = Accessibility::new(&window, opening.root, proxy);
     window.set_visible(true);
     let window = Arc::new(window);
     native::set_window(&window);

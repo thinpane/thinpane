@@ -10,11 +10,13 @@ use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role,
     TreeId, TreeInfo, TreeUpdate,
 };
-use accesskit_winit::Adapter;
+use accesskit_xplat::Adapter;
 use kurbo::Rect;
 use winit::{
+    dpi::{PhysicalPosition, PhysicalSize},
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoopProxy},
+    event_loop::EventLoopProxy,
+    raw_window_handle::HasWindowHandle,
     window::Window,
 };
 
@@ -41,12 +43,7 @@ type Told = Mutex<HashMap<NodeId, Node>>;
 
 impl Accessibility {
     /// The window must not have been shown yet. Its root view has the tag `root`.
-    pub fn new(
-        event_loop: &ActiveEventLoop,
-        window: &Window,
-        root: i32,
-        proxy: EventLoopProxy<Wake>,
-    ) -> Self {
+    pub fn new(window: &Window, root: i32, proxy: EventLoopProxy<Wake>) -> Self {
         let told = Arc::<Told>::default();
         let start = Start {
             told: Arc::clone(&told),
@@ -62,8 +59,9 @@ impl Accessibility {
             root,
             proxy,
         };
+        let handle = window.window_handle().expect("the window is open");
         Self {
-            adapter: Adapter::with_direct_handlers(event_loop, window, start, act, stop),
+            adapter: Adapter::with_split_handlers(handle.as_raw(), start, act, stop),
             told,
             announcement: None,
         }
@@ -71,7 +69,19 @@ impl Accessibility {
 
     /// Has to be called with all events, before anything else is done with them.
     pub fn handle(&mut self, window: &Window, event: &WindowEvent) {
-        self.adapter.process_event(window, event);
+        match event {
+            WindowEvent::Focused(is_focused) => self.adapter.set_focus(*is_focused),
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                // Wayland doesn't tell where windows are.
+                let outer = window.outer_position().unwrap_or_default();
+                let inner = window.inner_position().unwrap_or_default();
+                self.adapter.set_window_bounds(
+                    bounds(outer, window.outer_size()),
+                    bounds(inner, window.inner_size()),
+                );
+            }
+            _ => {}
+        }
     }
 
     /// Whether there are assistive tools.
@@ -149,6 +159,13 @@ impl Accessibility {
             }
         });
     }
+}
+
+fn bounds(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> accesskit::Rect {
+    accesskit::Rect::from_origin_size(
+        (f64::from(position.x), f64::from(position.y)),
+        (f64::from(size.width), f64::from(size.height)),
+    )
 }
 
 /// These run on other threads.
