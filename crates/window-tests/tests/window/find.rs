@@ -2,7 +2,7 @@
 
 use test_compositor::{
     App, Key,
-    Role::{Button, Field, PasswordField, Text},
+    Role::{self, Button, Field, PasswordField, Text},
     State::{Disabled, Focused},
 };
 
@@ -67,11 +67,45 @@ fn names(app: &mut App) -> Vec<String> {
 #[test]
 fn reads_rows_that_lists_place_from_the_top() {
     let mut app = open("Placed", 200, 200);
-    assert_eq!(names(&mut app), ["Title", "One", "Two", "Three", "End"]);
-    for name in ["One", "Two", "Three"] {
+    let rows = ["One", "Open One", "Two", "Open Two", "Three", "Open Three"];
+    let all = [&["Title"][..], &rows, &["End"]].concat();
+    assert_eq!(names(&mut app), all);
+    for name in ["Open One", "Open Two", "Open Three"] {
         app.press_key(&[], Key::Tab);
         app.wait_for_element(Button.named(name).with(Focused));
     }
+}
+
+#[test]
+fn reads_lists_in_order_as_they_change() {
+    let mut app = open("Conversation", 200, 300);
+    let check = |app: &mut App| {
+        let names = names(app);
+        let rows = names.iter().filter(|name| name.contains(' '));
+        let rows: Vec<_> = rows.cloned().collect();
+        let first = rows.iter().find_map(|name| name.strip_prefix("Message "));
+        let first: usize = first.unwrap().parse().unwrap();
+        // The first may only have its answer in view.
+        let start = rows.iter().position(|name| name.starts_with("Message"));
+        let expected =
+            (first..).flat_map(|row| [format!("Message {row}"), format!("Answer {row}")]);
+        let rows = &rows[start.unwrap()..];
+        assert!(rows.len() > 8, "{rows:?}");
+        assert_eq!(rows, expected.take(rows.len()).collect::<Vec<_>>());
+        first
+    };
+    app.wait_for_element("Message 40");
+    let end = check(&mut app);
+    for count in 41..=45 {
+        app.click_on("Add");
+        app.wait_for_element(&*format!("Message {count}"));
+        check(&mut app);
+    }
+    app.scroll_on(Role::List, -8);
+    assert!(check(&mut app) < end);
+    app.scroll_on(Role::List, 20);
+    app.wait_for_element("Message 45");
+    assert!(check(&mut app) > end);
 }
 
 #[test]

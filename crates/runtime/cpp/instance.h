@@ -58,6 +58,7 @@ class Instance {
   void set_assisted(bool is_assisted) const;
   void set_window_state(int32_t window, const WindowState& state) const;
   void take_transaction(int32_t window, Transaction& transaction) const;
+  rust::Vec<int32_t> reading_order(int32_t window) const;
   void touch(const Touch& touch) const;
   void pointer(const PointerEvent& event) const;
   int32_t scroll_blocker() const;

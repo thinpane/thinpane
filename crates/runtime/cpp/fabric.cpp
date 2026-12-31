@@ -18,6 +18,7 @@
 #include "app_components.h"
 #include "image_view.h"
 #include "modal.h"
+#include "reading_order.h"
 #include "runtime/src/bridge.rs.h"
 #include "scroll_view.h"
 #include "selectable_text.h"
@@ -391,6 +392,17 @@ void Fabric::takeTransaction(react::SurfaceId window, Transaction& transaction) 
   if (isLayoutAnimated_) {
     (*events_)->transaction_ready(window);
   }
+}
+
+rust::Vec<int32_t> Fabric::readingOrder(react::SurfaceId window) const {
+  rust::Vec<int32_t> tags;
+  for (const auto& surface : surfaces_) {
+    if (windowOf(surface->getSurfaceId()) == window) {
+      const auto revision = surface->getMountingCoordinator()->getBaseRevision();
+      addInReadingOrder(*revision.rootShadowNode, tags);
+    }
+  }
+  return tags;
 }
 
 void Fabric::onAnimationStarted() {

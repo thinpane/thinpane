@@ -99,10 +99,11 @@ impl Accessibility {
     }
 
     /// Has to be called when the views may have changed. `area` is the window's, from
-    /// where the app starts in it and in logical pixels.
+    /// where the app starts in it and in logical pixels. `order` is for [`ViewTree::order`].
     pub fn update(
         &mut self,
-        tree: &ViewTree,
+        tree: &mut ViewTree,
+        order: impl FnOnce() -> Vec<i32>,
         menu: Option<&Menu>,
         title: &str,
         area: Rect,
@@ -111,6 +112,7 @@ impl Accessibility {
         self.adapter.update_if_active(|| {
             let mut told = self.told.lock().unwrap();
             let is_first = told.is_empty();
+            tree.order(order);
             let mut nodes = tree.describe(title, area, scale);
             if is_first {
                 self.announcement = None;

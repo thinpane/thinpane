@@ -197,6 +197,12 @@ impl Runtime {
         transaction.operations
     }
 
+    /// The tags of a window's views in the order they're read, as of the last transaction. Some of
+    /// them aren't mounted.
+    pub fn reading_order(&self, window: i32) -> Vec<i32> {
+        self.instance.reading_order(window)
+    }
+
     /// Tells the app what the user did in a `TextInput`.
     pub fn text_input(&self, tag: i32, event: &TextInputEvent) {
         self.instance.text_input(tag, event);

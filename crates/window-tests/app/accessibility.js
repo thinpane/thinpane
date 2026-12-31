@@ -1,3 +1,4 @@
+import {LegendList} from '@legendapp/list/react-native';
 import {useEffect, useRef, useState} from 'react';
 import {
   AccessibilityInfo,
@@ -125,18 +126,50 @@ function Raised() {
   );
 }
 
-// Its rows are in the order they were made in, like those of lists that place them on their own.
+// Rows in the order they were made in, like those of lists that place them on their own. React
+// Native leaves such views out, and only has what's in them.
 function Placed() {
   const row = (name, top) => (
-    <Pressable key={name} role="button" style={{position: 'absolute', top, height: 30}}>
+    <View key={name} onLayout={() => {}} style={{position: 'absolute', top}}>
       <Text>{name}</Text>
-    </Pressable>
+      <Pressable role="button" aria-label={`Open ${name}`} style={{height: 10}} />
+    </View>
   );
   return (
     <View style={{flex: 1}}>
       <Text>Title</Text>
       <View style={{height: 90}}>{[row('Three', 60), row('One', 0), row('Two', 30)]}</View>
       <Text>End</Text>
+    </View>
+  );
+}
+
+const MESSAGES = Array.from({length: 40}, (_, index) => index + 1);
+
+function Conversation() {
+  const [messages, setMessages] = useState(MESSAGES);
+  return (
+    <View style={{flex: 1}}>
+      <Pressable role="button" onPress={() => setMessages([...messages, messages.length + 1])}>
+        <Text>Add</Text>
+      </Pressable>
+      <LegendList
+        role="list"
+        accessibilityLabel="Messages"
+        data={messages}
+        estimatedItemSize={40}
+        initialScrollAtEnd
+        maintainScrollAtEnd
+        maintainVisibleContentPosition
+        keyExtractor={String}
+        renderItem={({item}) => (
+          <View style={{width: '100%', maxWidth: 150, alignSelf: 'center'}}>
+            <Text>{`Message ${item}`}</Text>
+            <Text style={{height: 10 + (item % 3) * 10}}>{`Answer ${item}`}</Text>
+          </View>
+        )}
+        style={{flex: 1}}
+      />
     </View>
   );
 }
@@ -286,5 +319,6 @@ AppRegistry.registerComponent('Accessible', () => Accessible);
 AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
 AppRegistry.registerComponent('Raised', () => Raised);
 AppRegistry.registerComponent('Placed', () => Placed);
+AppRegistry.registerComponent('Conversation', () => Conversation);
 AppRegistry.registerComponent('Assisted', () => Assisted);
 AppRegistry.registerComponent('AssistedText', () => AssistedText);

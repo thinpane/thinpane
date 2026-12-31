@@ -68,6 +68,8 @@ impl OpenWindow {
         let focused = self.tree.focused();
         match (key, focused) {
             (NamedKey::Tab, _) => {
+                let root = self.root();
+                self.tree.order(|| self.runtime.reading_order(root));
                 self.tree.move_focus(shift);
                 self.report_text();
             }

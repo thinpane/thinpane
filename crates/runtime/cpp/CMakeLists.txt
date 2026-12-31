@@ -127,6 +127,7 @@ add_library(host STATIC
   native_modules.cpp
   networking.cpp
   platform/react/renderer/components/view/HostPlatformViewProps.cpp
+  reading_order.cpp
   scroll_view.cpp
   selectable_text.cpp
   selection.cpp

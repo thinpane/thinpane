@@ -70,6 +70,8 @@ class Fabric final : facebook::react::SchedulerDelegate,
   // Has to be called when the system's colors changed.
   void recolor();
   void takeTransaction(facebook::react::SurfaceId window, Transaction& transaction);
+  // The tags of the views that the last transaction left, and of some that aren't mounted.
+  rust::Vec<int32_t> readingOrder(facebook::react::SurfaceId window) const;
   void touch(const Touch& touch);
   void pointer(const PointerEvent& pointer);
   // The view that wants fingers for itself, or zero.

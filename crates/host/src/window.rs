@@ -788,8 +788,16 @@ impl OpenWindow {
         let size = self.size();
         let title_bar = self.surroundings.title_bar();
         let area = Rect::new(0.0, -title_bar, size.width, size.height);
-        self.accessibility
-            .update(&self.tree, self.menu.as_ref(), &self.title, area, scale);
+        let root = self.root();
+        let order = || self.runtime.reading_order(root);
+        self.accessibility.update(
+            &mut self.tree,
+            order,
+            self.menu.as_ref(),
+            &self.title,
+            area,
+            scale,
+        );
     }
 
     fn report_image(&self, tag: i32, event: &ImageEvent) {

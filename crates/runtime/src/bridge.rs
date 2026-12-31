@@ -73,10 +73,6 @@ pub mod ffi {
         filters: Vec<Filter>,
         /// Applied in order to what's behind the view.
         backdrop_filters: Vec<Filter>,
-        /// Those with more are drawn in front of the others that are in the same view.
-        z_index: i32,
-        /// Whether it has a place of its own, apart from the others in the same view.
-        is_absolute: bool,
         opacity: f32,
         /// How it mixes with what's behind it.
         blend_mode: BlendMode,
@@ -1303,6 +1299,7 @@ pub mod ffi {
         fn set_assisted(&self, is_assisted: bool);
         fn set_window_state(&self, window: i32, state: &WindowState);
         fn take_transaction(&self, window: i32, transaction: &mut Transaction);
+        fn reading_order(&self, window: i32) -> Vec<i32>;
         fn touch(&self, touch: &Touch);
         fn pointer(&self, event: &PointerEvent);
         fn scroll_blocker(&self) -> i32;

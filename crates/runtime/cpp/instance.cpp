@@ -353,6 +353,10 @@ void Instance::take_transaction(int32_t window, Transaction& transaction) const 
   state_->fabric->takeTransaction(window, transaction);
 }
 
+rust::Vec<int32_t> Instance::reading_order(int32_t window) const {
+  return state_->fabric->readingOrder(window);
+}
+
 void Instance::touch(const Touch& touch) const {
   state_->fabric->touch(touch);
 }

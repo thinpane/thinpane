@@ -43,6 +43,7 @@ pub use gliding::Throw;
 pub use hit_testing::Target;
 pub use key_scrolling::KeyScroll;
 use modals::{Modal, stand_in, stand_in_view};
+use reading_order::ReadingOrder;
 use scrolling::ScrollState;
 use selection::Selection;
 
@@ -64,6 +65,7 @@ pub struct ViewTree {
     /// How many physical pixels a logical one is, for images.
     scale: f64,
     focus: Focus,
+    reading_order: ReadingOrder,
     fields: BTreeSet<i32>,
     selection: Option<Selection>,
     /// From back to front.
@@ -135,6 +137,7 @@ impl ViewTree {
             wanting: RefCell::default(),
             scale: 1.0,
             focus: Focus::default(),
+            reading_order: ReadingOrder::default(),
             fields: BTreeSet::new(),
             selection: None,
             modals: Vec::new(),
@@ -145,6 +148,9 @@ impl ViewTree {
     }
 
     pub fn apply(&mut self, transaction: Vec<MountOperation>) {
+        if !transaction.is_empty() {
+            self.reading_order.forget();
+        }
         let mut before: HashMap<_, _> = self
             .scrolling
             .scrollable
@@ -559,8 +565,6 @@ mod tests {
             shadows: Vec::new(),
             filters: Vec::new(),
             backdrop_filters: Vec::new(),
-            z_index: 0,
-            is_absolute: false,
             opacity: 1.0,
             blend_mode: runtime::BlendMode::Normal,
             isolated: false,
