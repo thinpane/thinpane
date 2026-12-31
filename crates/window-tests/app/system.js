@@ -234,9 +234,10 @@ function CallsModule() {
   return <Pressable onPress={call} style={{flex: 1, backgroundColor: color}} />;
 }
 
-// Its title is the system it runs on.
+// Its title is the system it runs on, and what modules of the app say whose names are like ours.
 function KnowsSystem() {
-  useWindowTitle(system);
+  const modules = ['System', 'Window'].map(name => TurboModuleRegistry.getEnforcing(name));
+  useWindowTitle([system, ...modules.map(module => module.name())].join(', '));
   return null;
 }
 

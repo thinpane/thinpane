@@ -65,6 +65,8 @@ export default function App() {
 }
 ```
 
+- Any name works for a module, except those that start with `Thinpane`. One of React Native's, like
+  `Appearance`, takes the place of that module.
 - JavaScript waits for a `function`, so it has to be quick.
 - A `task` runs on another thread, and JavaScript gets a promise.
 - They take up to six arguments, of any type that `serde` can deserialize, and return any that it

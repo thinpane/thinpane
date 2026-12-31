@@ -100,7 +100,7 @@ impl Reporter {
         let buttons = Arc::new(Mutex::new(buttons));
         let changes = Emitter::new();
         let current = Arc::clone(&buttons);
-        let module = Module::new("TitleBarButtons")
+        let module = Module::new("ThinpaneTitleBarButtons")
             .function("get", move || Ok(*current.lock().unwrap()))
             .event("onChange", &changes);
         (Self { buttons, changes }, module)

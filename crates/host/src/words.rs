@@ -100,7 +100,7 @@ fn translation_name(language: &str, expander: &LocaleExpander) -> Option<String>
 
 /// What alerts get them from.
 pub fn module() -> Module {
-    Module::new("SystemWords").function("getConstants", || Ok(*WORDS))
+    Module::new("ThinpaneWords").function("getConstants", || Ok(*WORDS))
 }
 
 #[cfg(test)]

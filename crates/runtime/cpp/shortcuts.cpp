@@ -18,7 +18,7 @@ class Shortcuts final : public react::TurboModule {
   Shortcuts(
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Events>> events)
-      : TurboModule("Shortcuts", std::move(jsInvoker)), events_(std::move(events)) {
+      : TurboModule("ThinpaneShortcuts", std::move(jsInvoker)), events_(std::move(events)) {
     methodMap_["add"] = {.argCount = 5, .invoker = add};
     methodMap_["remove"] = {.argCount = 2, .invoker = remove};
   }

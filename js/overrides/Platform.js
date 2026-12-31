@@ -3,7 +3,7 @@ import {get} from '#react-native/Libraries/TurboModule/TurboModuleRegistry';
 
 const OS = 'thinpane';
 // While `thinpane drive` uses the app. React Native shows no warnings over it then.
-const isTesting = __DEV__ && get('System')?.isTesting() === true;
+const isTesting = __DEV__ && get('ThinpaneSystem')?.isTesting() === true;
 
 const Platform = {
   OS,

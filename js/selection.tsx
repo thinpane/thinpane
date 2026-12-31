@@ -7,7 +7,7 @@ interface Spec extends TurboModule {
   share(text: string): void;
 }
 
-const Selection = TurboModuleRegistry.getEnforcing<Spec>('Selection');
+const Selection = TurboModuleRegistry.getEnforcing<Spec>('ThinpaneSelection');
 
 export interface SelectionList<Item> {
   /** All rows of the list, in the order they're read. */

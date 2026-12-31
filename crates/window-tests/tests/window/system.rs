@@ -401,7 +401,7 @@ fn gives_the_window_a_title() {
 
 #[test]
 fn tells_apps_which_system_it_is() {
-    open("KnowsSystem", 100, 100).wait_for_title("linux");
+    open("KnowsSystem", 100, 100).wait_for_title("linux, The app's System, The app's Window");
 }
 
 #[test]

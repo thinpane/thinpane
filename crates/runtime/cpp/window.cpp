@@ -21,7 +21,7 @@ class Window final : public react::TurboModule {
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Events>> events,
       std::shared_ptr<const Environment> environment)
-      : TurboModule("Window", std::move(jsInvoker)),
+      : TurboModule("ThinpaneWindow", std::move(jsInvoker)),
         events_(std::move(events)),
         environment_(std::move(environment)) {
     // The first argument is the window, except for `getState`.

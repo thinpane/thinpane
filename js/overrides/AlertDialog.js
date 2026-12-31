@@ -168,7 +168,7 @@ function AlertButton({button, isMain, hasFocus, isInRow, colors, onPress}) {
 }
 
 /** What isn't up to the app, in the user's language. */
-const systemWords = () => TurboModuleRegistry.getEnforcing('SystemWords').getConstants();
+const systemWords = () => TurboModuleRegistry.getEnforcing('ThinpaneWords').getConstants();
 
 /** Where iOS has them: to cancel is on the left of two, and at the bottom of more. */
 function arrange(buttons) {

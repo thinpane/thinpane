@@ -35,7 +35,7 @@ interface Spec extends TurboModule {
   onChange(listener: (buttons: Buttons) => void): EventSubscription;
 }
 
-const NativeButtons = TurboModuleRegistry.getEnforcing<Spec>('TitleBarButtons');
+const NativeButtons = TurboModuleRegistry.getEnforcing<Spec>('ThinpaneTitleBarButtons');
 
 const EVENT = 'titleBarButtonsChanged';
 

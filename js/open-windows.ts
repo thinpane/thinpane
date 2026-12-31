@@ -36,7 +36,7 @@ interface Spec extends TurboModule {
   getState(): WindowState;
 }
 
-export const NativeWindow = TurboModuleRegistry.getEnforcing<Spec>('Window');
+export const NativeWindow = TurboModuleRegistry.getEnforcing<Spec>('ThinpaneWindow');
 
 export interface WindowState {
   isMaximized: boolean;

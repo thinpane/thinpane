@@ -7,4 +7,4 @@ interface Spec extends TurboModule {
 }
 
 /** The system that the app runs on. `Platform.OS` is `thinpane` on all of them. */
-export const system = TurboModuleRegistry.getEnforcing<Spec>('System').get();
+export const system = TurboModuleRegistry.getEnforcing<Spec>('ThinpaneSystem').get();

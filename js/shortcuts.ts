@@ -8,7 +8,7 @@ interface Spec extends TurboModule {
   remove(window: number, id: number): void;
 }
 
-const Shortcuts = TurboModuleRegistry.getEnforcing<Spec>('Shortcuts');
+const Shortcuts = TurboModuleRegistry.getEnforcing<Spec>('ThinpaneShortcuts');
 
 let lastId = 0;
 

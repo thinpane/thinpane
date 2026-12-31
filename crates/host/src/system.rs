@@ -10,7 +10,7 @@ const TESTING: &str = "THINPANE_TESTING";
 /// What `system` of the `thinpane` package and `Platform.isTesting` get it from. Rust has the
 /// same names for systems.
 pub fn module() -> Module {
-    Module::new("System")
+    Module::new("ThinpaneSystem")
         .function("get", || Ok(OS))
         .function("isTesting", || Ok(env::var_os(TESTING).is_some()))
 }

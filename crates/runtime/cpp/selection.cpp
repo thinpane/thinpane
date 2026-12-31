@@ -18,7 +18,7 @@ class Selection final : public react::TurboModule {
   Selection(
       std::shared_ptr<react::CallInvoker> jsInvoker,
       std::shared_ptr<const rust::Box<Events>> events)
-      : TurboModule("Selection", std::move(jsInvoker)), events_(std::move(events)) {
+      : TurboModule("ThinpaneSelection", std::move(jsInvoker)), events_(std::move(events)) {
     methodMap_["copy"] = {.argCount = 1, .invoker = copy};
     methodMap_["share"] = {.argCount = 1, .invoker = share};
   }

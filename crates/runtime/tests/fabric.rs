@@ -285,7 +285,7 @@ fn test_module() -> Module {
 /// The host has the module with them.
 fn system_words() -> Module {
     let words = BTreeMap::from([("ok", "OK"), ("cancel", "Cancel")]);
-    Module::new("SystemWords").function("getConstants", move || Ok(words.clone()))
+    Module::new("ThinpaneWords").function("getConstants", move || Ok(words.clone()))
 }
 
 /// One that's only its name and its color.

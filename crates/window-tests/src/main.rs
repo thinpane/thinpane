@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn native() -> Native {
     Native {
-        modules: vec![greetings(), notes(), server()],
+        modules: vec![greetings(), notes(), server(), own("System"), own("Window")],
         components: vec![plot(), dot()],
     }
 }
@@ -71,6 +71,11 @@ fn greetings() -> Module {
     Module::new("Greetings")
         .function("hello", |name: String| Ok(format!("Hello, {name}")))
         .task("goodbye", |name: String| Ok(format!("Goodbye, {name}")))
+}
+
+/// Has a name that apps are likely to choose, so modules of ours can't have it.
+fn own(name: &'static str) -> Module {
+    Module::new(name).function("name", move || Ok(format!("The app's {name}")))
 }
 
 /// Saves in the file of a test.

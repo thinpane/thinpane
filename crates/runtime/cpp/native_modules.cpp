@@ -356,10 +356,10 @@ void installNativeModules(
     if (name == "Networking") {
       return makeNetworking(jsInvoker, requests, blobs, thread);
     }
-    if (name == "Selection") {
+    if (name == "ThinpaneSelection") {
       return makeSelection(jsInvoker, events);
     }
-    if (name == "Shortcuts") {
+    if (name == "ThinpaneShortcuts") {
       return makeShortcuts(jsInvoker, events);
     }
     if (name == SourceCode::kModuleName) {
@@ -368,7 +368,7 @@ void installNativeModules(
     if (name == "WebSocketModule") {
       return makeWebSocketModule(jsInvoker, webSockets, blobs);
     }
-    if (name == "Window") {
+    if (name == "ThinpaneWindow") {
       return makeWindow(jsInvoker, events, environment);
     }
     return react::DefaultTurboModules::getTurboModule(name, jsInvoker);
