@@ -4,7 +4,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct HttpHeader;
 
@@ -27,4 +27,4 @@ class NetworkResponse {
   virtual void failed(rust::String reason, bool timed_out) = 0;
 };
 
-} // namespace host
+} // namespace thinpane

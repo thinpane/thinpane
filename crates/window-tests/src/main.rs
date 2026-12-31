@@ -2,7 +2,8 @@
 
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
-use host::{
+use serde::Deserialize;
+use thinpane::{
     App, Background, TitleBar,
     native::{
         self, Component, Context, Module, Native, Nested, View,
@@ -11,7 +12,6 @@ use host::{
         peniko::{Color, Fill},
     },
 };
-use serde::Deserialize;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     // For tests of what apps don't share.
     let id = env::var("APP_ID").unwrap_or_else(|_| "org.thinpane.window-tests".to_owned());
-    host::run(&App {
+    thinpane::run(&App {
         id: &id,
         title: &app,
         title_bar: if app.starts_with("TitleBar") {

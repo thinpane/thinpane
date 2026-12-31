@@ -22,7 +22,7 @@
 #include "web_sockets.h"
 #include "window.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -387,4 +387,4 @@ void installNativeModules(
       });
 }
 
-} // namespace host
+} // namespace thinpane

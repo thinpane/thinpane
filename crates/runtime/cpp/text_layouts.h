@@ -10,7 +10,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct TextContext;
 struct TextCursor;
@@ -26,16 +26,16 @@ struct TextLayoutKey {
   bool operator==(const TextLayoutKey&) const = default;
 };
 
-} // namespace host
+} // namespace thinpane
 
 template <>
-struct std::hash<host::TextLayoutKey> {
-  size_t operator()(const host::TextLayoutKey& key) const {
+struct std::hash<thinpane::TextLayoutKey> {
+  size_t operator()(const thinpane::TextLayoutKey& key) const {
     return facebook::react::hash_combine(key.text, key.version);
   }
 };
 
-namespace host {
+namespace thinpane {
 
 TextRun toTextRun(const facebook::react::AttributedString::Fragment& fragment);
 
@@ -89,4 +89,4 @@ class TextLayouts final : public facebook::react::TextLayoutManager {
   mutable std::atomic<uint32_t> version_{};
 };
 
-} // namespace host
+} // namespace thinpane

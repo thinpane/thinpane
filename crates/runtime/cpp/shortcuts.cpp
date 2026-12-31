@@ -5,7 +5,7 @@
 #include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -61,4 +61,4 @@ std::shared_ptr<react::TurboModule> makeShortcuts(
   return std::make_shared<Shortcuts>(std::move(jsInvoker), std::move(events));
 }
 
-} // namespace host
+} // namespace thinpane

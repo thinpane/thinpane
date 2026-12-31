@@ -8,7 +8,7 @@ namespace facebook::react::jsinspector_modern {
 class HostTarget;
 }
 
-namespace host {
+namespace thinpane {
 
 class JsThread;
 struct DebuggerEvents;
@@ -47,4 +47,4 @@ std::shared_ptr<Debugger> new_debugger(
     rust::Str app_id,
     rust::Str app_name);
 
-} // namespace host
+} // namespace thinpane

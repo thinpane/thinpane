@@ -9,7 +9,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 enum class ColorScheme : uint8_t;
 struct Events;
@@ -80,4 +80,4 @@ std::shared_ptr<facebook::react::TurboModule> makeLinking(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events);
 
-} // namespace host
+} // namespace thinpane

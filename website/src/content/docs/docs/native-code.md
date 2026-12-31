@@ -12,7 +12,7 @@ A module is a name with functions. This one tells JavaScript what system it's on
 files:
 
 ```rust title="src/main.rs"
-use host::native::{Module, Native};
+use thinpane::native::{Module, Native};
 
 fn system() -> Module {
     Module::new("System")
@@ -87,7 +87,7 @@ An `Emitter` sends values to JavaScript, from any thread:
 
 ```rust title="src/main.rs"
 use std::{thread, time::Duration};
-use host::native::{Emitter, Module};
+use thinpane::native::{Emitter, Module};
 
 fn clock() -> Module {
     let ticks = Emitter::new();
@@ -134,7 +134,7 @@ export default function App() {
 A component draws itself. It's made again whenever its properties change:
 
 ```rust title="src/main.rs"
-use host::native::{
+use thinpane::native::{
     Component, Context, View,
     anyrender::{AntiAliasing, PaintScene, Scene},
     kurbo::{Affine, Circle},

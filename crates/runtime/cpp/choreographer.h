@@ -5,7 +5,7 @@
 
 #include <react/renderer/animationbackend/AnimationChoreographer.h>
 
-namespace host {
+namespace thinpane {
 
 // Runs React Native's animations when a frame is drawn, on the thread that draws.
 class Choreographer final : public facebook::react::AnimationChoreographer {
@@ -38,4 +38,4 @@ class Choreographer final : public facebook::react::AnimationChoreographer {
   std::atomic<bool> running_{false};
 };
 
-} // namespace host
+} // namespace thinpane

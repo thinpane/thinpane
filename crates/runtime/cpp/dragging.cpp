@@ -5,7 +5,7 @@
 #include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -58,4 +58,4 @@ void reportDrag(const react::EventEmitter& emitter, const DragEvent& event, File
       react::RawEvent::Category::Discrete);
 }
 
-} // namespace host
+} // namespace thinpane

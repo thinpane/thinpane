@@ -2,7 +2,7 @@
 
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 struct Accessibility;
 
@@ -15,4 +15,4 @@ void activate(const facebook::react::ShadowView& view);
 // Presses what has no pointer on it.
 void press(const facebook::react::EventEmitter& emitter);
 
-} // namespace host
+} // namespace thinpane

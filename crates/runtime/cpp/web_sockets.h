@@ -10,7 +10,7 @@
 #include "blobs.h"
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct Sockets;
 
@@ -29,4 +29,4 @@ std::shared_ptr<facebook::react::TurboModule> makeWebSocketModule(
     std::shared_ptr<const WebSockets> webSockets,
     SharedBlobs blobs);
 
-} // namespace host
+} // namespace thinpane

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -76,4 +76,4 @@ react::Point scrollRange(const react::ShadowView& view) {
   };
 }
 
-} // namespace host
+} // namespace thinpane

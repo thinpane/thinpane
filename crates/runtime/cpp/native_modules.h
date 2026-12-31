@@ -11,7 +11,7 @@
 #include "blobs.h"
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 class Environment;
 class JsThread;
@@ -53,4 +53,4 @@ void installNativeModules(
     std::shared_ptr<const rust::Box<AppModules>> appModules,
     std::weak_ptr<JsThread> thread);
 
-} // namespace host
+} // namespace thinpane

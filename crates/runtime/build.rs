@@ -80,7 +80,7 @@ fn main() {
             if can_debug { "ON" } else { "OFF" },
         )
         .define("BRIDGE_INCLUDE_DIR", out_dir.join("cxxbridge/include"))
-        .build_target("host")
+        .build_target("thinpane")
         .build()
         .join("build");
 

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace host {
+namespace thinpane {
 
 struct FoundView;
 
@@ -16,4 +16,4 @@ class Elements {
   virtual void find(int32_t tag, FoundView& found) const = 0;
 };
 
-} // namespace host
+} // namespace thinpane

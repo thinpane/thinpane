@@ -12,7 +12,7 @@
 #include "runtime/src/bridge.rs.h"
 #include "socket_listener.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -200,4 +200,4 @@ std::shared_ptr<react::TurboModule> makeWebSocketModule(
       std::move(jsInvoker), std::move(webSockets), std::move(blobs));
 }
 
-} // namespace host
+} // namespace thinpane

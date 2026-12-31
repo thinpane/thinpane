@@ -10,7 +10,7 @@
 #include "text_layouts.h"
 #include "view_data.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -255,4 +255,4 @@ void reportPaste(const react::ShadowView& view, const Paste& paste) {
   static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter).onPaste(metrics);
 }
 
-} // namespace host
+} // namespace thinpane

@@ -12,7 +12,7 @@
 #include "elements.h"
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct AppComponents;
 struct Element;
@@ -42,4 +42,4 @@ inline const AppComponentProps* appComponentProps(const facebook::react::ShadowV
 // Both have to exist for as long as the other is used.
 std::unique_ptr<Elements> findElementsIn(const facebook::react::ShadowTreeRegistry& trees);
 
-} // namespace host
+} // namespace thinpane

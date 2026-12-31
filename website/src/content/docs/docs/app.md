@@ -6,9 +6,9 @@ description: An app's name, size, background and fonts, in src/main.rs.
 What has to be known before any JavaScript runs is in `src/main.rs`:
 
 ```rust title="src/main.rs"
-use host::{App, Background};
+use thinpane::{App, Background};
 
-host::run(&App {
+thinpane::run(&App {
     id: "com.example.my-app",
     title: "My app",
     width: 800,

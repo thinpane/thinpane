@@ -4,7 +4,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 // Is told what happens to a WebSocket, from any thread. `closed` or `failed` is
 // last.
@@ -19,4 +19,4 @@ class SocketListener {
   virtual void failed(rust::String reason) = 0;
 };
 
-} // namespace host
+} // namespace thinpane

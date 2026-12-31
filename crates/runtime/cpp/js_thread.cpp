@@ -6,7 +6,7 @@
 
 #include <react/runtime/TimerManager.h>
 
-namespace host {
+namespace thinpane {
 
 JsThread::JsThread() : thread_([this] { run(); }) {}
 
@@ -177,4 +177,4 @@ void Timers::start(uint32_t id, double delayMs, bool repeat) {
       });
 }
 
-} // namespace host
+} // namespace thinpane

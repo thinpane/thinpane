@@ -2,7 +2,7 @@
 # Meta's own desktop host, private/react-native-fantom, is the reference.
 
 cmake_minimum_required(VERSION 3.28)
-project(host C CXX)
+project(thinpane C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -111,7 +111,7 @@ add_library(yoga ALIAS yogacore)
 
 include(codegen.cmake)
 
-add_library(host STATIC
+add_library(thinpane STATIC
   accessibility.cpp
   animation_frames.cpp
   app_components.cpp
@@ -142,10 +142,10 @@ add_library(host STATIC
   # The module's own CMake file always adds the ones for Android too.
   ${REACT_COMMON_DIR}/react/renderer/components/textinput/BaseTextInputProps.cpp
   ${REACT_COMMON_DIR}/react/renderer/components/textinput/TextInputEventEmitter.cpp)
-target_compile_reactnative_options(host PRIVATE)
-target_include_directories(host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
-target_compile_options(host PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(host PRIVATE
+target_compile_reactnative_options(thinpane PRIVATE)
+target_include_directories(thinpane PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BRIDGE_INCLUDE_DIR})
+target_compile_options(thinpane PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(thinpane PRIVATE
   bridgeless
   hermes_inspector_modern
   hermesvm_a
@@ -161,19 +161,19 @@ target_link_libraries(host PRIVATE
 
 # React Native's targets are a mix of object and static libraries that depend on
 # each other in cycles. Put all their objects in one library.
-target_sources(host PRIVATE $<TARGET_OBJECTS:react_codegen_rncore>)
+target_sources(thinpane PRIVATE $<TARGET_OBJECTS:react_codegen_rncore>)
 foreach(directory IN LISTS react_common_directories)
   get_property(targets DIRECTORY ${REACT_COMMON_DIR}/${directory} PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)
     get_target_property(type ${target} TYPE)
     if(type MATCHES "^(OBJECT|STATIC)_LIBRARY$")
-      target_sources(host PRIVATE $<TARGET_OBJECTS:${target}>)
+      target_sources(thinpane PRIVATE $<TARGET_OBJECTS:${target}>)
     endif()
   endforeach()
 endforeach()
 
 # Read by build.rs, in link order.
-set(libraries host hermesvm_a boost_context jsi folly_runtime glog fmt double-conversion)
+set(libraries thinpane hermesvm_a boost_context jsi folly_runtime glog fmt double-conversion)
 list(TRANSFORM libraries REPLACE "(.+)" "$<TARGET_FILE:\\1>")
 list(JOIN libraries "\n" libraries)
 file(GENERATE OUTPUT libraries.txt CONTENT "${libraries}\n")

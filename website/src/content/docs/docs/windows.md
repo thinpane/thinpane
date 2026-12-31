@@ -117,7 +117,7 @@ The app ends with its main window, even if others are open.
 
 ## Your own title bar
 
-Set `title_bar: host::TitleBar::Custom` in `src/main.rs`, or `titleBar="custom"` on a `Window`. The
+Set `title_bar: thinpane::TitleBar::Custom` in `src/main.rs`, or `titleBar="custom"` on a `Window`. The
 system then draws none, and a `WindowDragArea` takes its place. Dragging it moves the window, a
 double click maximizes it, and a right click opens the system's menu on Wayland and Windows.
 Buttons in it still work.

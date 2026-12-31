@@ -9,7 +9,7 @@
 #include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 namespace yoga = facebook::yoga;
@@ -205,4 +205,4 @@ react::ComponentDescriptorProvider appComponentProvider(
   };
 }
 
-} // namespace host
+} // namespace thinpane

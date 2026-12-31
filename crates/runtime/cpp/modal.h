@@ -7,7 +7,7 @@
 #include <react/renderer/core/ConcreteComponentDescriptor.h>
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 enum class ModalAnimation : std::uint8_t;
 
@@ -55,4 +55,4 @@ const facebook::react::ModalHostViewEventEmitter& modalEmitter(
 // Lays it out again if it has another size.
 void resizeModal(const facebook::react::ShadowView& view, facebook::react::Size size);
 
-} // namespace host
+} // namespace thinpane

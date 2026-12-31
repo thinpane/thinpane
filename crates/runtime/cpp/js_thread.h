@@ -15,7 +15,7 @@
 #include <cxxreact/MessageQueueThread.h>
 #include <react/runtime/PlatformTimerRegistry.h>
 
-namespace host {
+namespace thinpane {
 
 // The thread JavaScript runs on. It also waits for JavaScript's timers, so that
 // neither needs a thread of its own.
@@ -89,4 +89,4 @@ class Timers final : public facebook::react::PlatformTimerRegistry {
   std::weak_ptr<facebook::react::TimerManager> manager_;
 };
 
-} // namespace host
+} // namespace thinpane

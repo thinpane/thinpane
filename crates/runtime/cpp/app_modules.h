@@ -8,7 +8,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct AppModules;
 class JsThread;
@@ -20,4 +20,4 @@ std::shared_ptr<facebook::react::TurboModule> makeAppModule(
     std::shared_ptr<const rust::Box<AppModules>> modules,
     std::weak_ptr<JsThread> thread);
 
-} // namespace host
+} // namespace thinpane

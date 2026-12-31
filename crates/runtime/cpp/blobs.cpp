@@ -12,7 +12,7 @@
 #include "settler.h"
 #include "web_sockets.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -294,4 +294,4 @@ std::shared_ptr<react::TurboModule> makeFileReader(
   return std::make_shared<FileReader>(std::move(jsInvoker), std::move(blobs));
 }
 
-} // namespace host
+} // namespace thinpane

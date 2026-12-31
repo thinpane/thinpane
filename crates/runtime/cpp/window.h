@@ -8,7 +8,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 class Environment;
 struct Events;
@@ -27,4 +27,4 @@ std::shared_ptr<facebook::react::TurboModule> makeDeviceEventManager(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<const rust::Box<Events>> events);
 
-} // namespace host
+} // namespace thinpane

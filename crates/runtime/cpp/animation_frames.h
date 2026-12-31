@@ -8,7 +8,7 @@
 #include <ReactCommon/RuntimeExecutor.h>
 #include <jsi/jsi.h>
 
-namespace host {
+namespace thinpane {
 
 // Functions JavaScript wants called when the next frame starts. React Native's
 // own `requestAnimationFrame` is a timer that doesn't wait, and expects the
@@ -40,4 +40,4 @@ class AnimationFrames final : public std::enable_shared_from_this<AnimationFrame
   bool stopped_{false};
 };
 
-} // namespace host
+} // namespace thinpane

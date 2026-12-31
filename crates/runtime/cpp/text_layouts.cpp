@@ -9,7 +9,7 @@
 #include "runtime/src/bridge.rs.h"
 #include "view_data.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -360,4 +360,4 @@ TextLayouts::Layout TextLayouts::layOut(const TextLayoutKey& key) const {
   });
 }
 
-} // namespace host
+} // namespace thinpane

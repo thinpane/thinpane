@@ -16,7 +16,7 @@
 #include "scroll_view.h"
 #include "text_input.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -670,4 +670,4 @@ Image toImage(const react::ShadowView& view) {
   };
 }
 
-} // namespace host
+} // namespace thinpane

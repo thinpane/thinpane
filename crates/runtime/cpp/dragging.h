@@ -4,7 +4,7 @@
 
 #include "blobs.h"
 
-namespace host {
+namespace thinpane {
 
 struct DragEvent;
 
@@ -12,4 +12,4 @@ struct DragEvent;
 void reportDrag(
     const facebook::react::EventEmitter& emitter, const DragEvent& event, FileMaker files);
 
-} // namespace host
+} // namespace thinpane

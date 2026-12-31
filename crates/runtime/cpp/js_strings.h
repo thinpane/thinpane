@@ -6,7 +6,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 // JavaScript can make strings with unpaired surrogates, which Rust's can't have.
 inline rust::String toRust(const std::string& text) {
@@ -25,4 +25,4 @@ inline rust::String getString(
   return value.isString() ? toRust(value.getString(runtime).utf8(runtime)) : rust::String();
 }
 
-} // namespace host
+} // namespace thinpane

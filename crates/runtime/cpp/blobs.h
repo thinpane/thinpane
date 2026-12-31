@@ -10,7 +10,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct BlobSlice;
 struct Blobs;
@@ -48,4 +48,4 @@ std::shared_ptr<facebook::react::TurboModule> makeBlobModule(
 std::shared_ptr<facebook::react::TurboModule> makeFileReader(
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker, SharedBlobs blobs);
 
-} // namespace host
+} // namespace thinpane

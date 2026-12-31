@@ -3,7 +3,7 @@
 #include <react/renderer/components/view/primitives.h>
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 enum class Cursor : uint8_t;
 struct Frame;
@@ -20,4 +20,4 @@ ViewData toViewData(const facebook::react::ShadowView& shadowView);
 // What an `Image` shows. Only for those.
 Image toImage(const facebook::react::ShadowView& view);
 
-} // namespace host
+} // namespace thinpane

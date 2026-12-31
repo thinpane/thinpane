@@ -2,13 +2,13 @@
 
 use std::{env, error::Error, path::Path};
 
-use host::{App, Background};
+use thinpane::{App, Background};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let bundle = env::args_os()
         .nth(1)
         .ok_or("pass the path of the app's bundle")?;
-    host::run(&App {
+    thinpane::run(&App {
         id: "org.thinpane.counter",
         title: "Counter",
         width: 480,

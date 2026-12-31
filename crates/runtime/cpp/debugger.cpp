@@ -13,7 +13,7 @@
 #include "runtime/src/bridge.rs.h"
 #include "socket_listener.h"
 
-namespace host {
+namespace thinpane {
 
 namespace inspector = facebook::react::jsinspector_modern;
 
@@ -234,4 +234,4 @@ std::shared_ptr<Debugger> new_debugger(
       std::move(events), std::move(sockets), url, app_id, app_name);
 }
 
-} // namespace host
+} // namespace thinpane

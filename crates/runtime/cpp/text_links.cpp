@@ -9,7 +9,7 @@
 
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -114,4 +114,4 @@ rust::Vec<TextLink> toLinks(const react::ShadowNode& text, const react::ShadowVi
   return links;
 }
 
-} // namespace host
+} // namespace thinpane

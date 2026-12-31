@@ -7,7 +7,7 @@
 
 #include "blobs.h"
 
-namespace host {
+namespace thinpane {
 
 class JsThread;
 struct Requests;
@@ -19,4 +19,4 @@ std::shared_ptr<facebook::react::TurboModule> makeNetworking(
     SharedBlobs blobs,
     std::weak_ptr<JsThread> thread);
 
-} // namespace host
+} // namespace thinpane

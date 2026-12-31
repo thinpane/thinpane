@@ -4,7 +4,7 @@
 #include <react/renderer/components/text/ParagraphShadowNode.h>
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 // What React Native's JavaScript uses for a `Text` with `selectable`.
 extern const char SelectableTextName[];
@@ -58,4 +58,4 @@ inline bool isText(const facebook::react::ShadowView& view) {
       isSelectableText(view);
 }
 
-} // namespace host
+} // namespace thinpane

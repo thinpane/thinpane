@@ -1073,9 +1073,9 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 name = "counter"
 version = "0.0.0"
 dependencies = [
- "host",
  "test-bundle",
  "test-compositor",
+ "thinpane",
 ]
 
 [[package]]
@@ -1880,39 +1880,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
-]
-
-[[package]]
-name = "host"
-version = "0.0.0"
-dependencies = [
- "accesskit",
- "accesskit_xplat",
- "anyrender",
- "anyrender_skia",
- "bytes",
- "cache",
- "data-url",
- "dirs",
- "icu_locale",
- "images",
- "kurbo",
- "mime_guess",
- "mundy",
- "network",
- "open",
- "peniko",
- "runtime",
- "serde",
- "serde_json",
- "sys-locale",
- "text",
- "thinpane-native",
- "unicode-segmentation",
- "url",
- "windows",
- "winit",
- "zbus",
 ]
 
 [[package]]
@@ -4584,6 +4551,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "thinpane"
+version = "0.0.0"
+dependencies = [
+ "accesskit",
+ "accesskit_xplat",
+ "anyrender",
+ "anyrender_skia",
+ "bytes",
+ "cache",
+ "data-url",
+ "dirs",
+ "icu_locale",
+ "images",
+ "kurbo",
+ "mime_guess",
+ "mundy",
+ "network",
+ "open",
+ "peniko",
+ "runtime",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "text",
+ "thinpane-native",
+ "unicode-segmentation",
+ "url",
+ "windows",
+ "winit",
+ "zbus",
+]
+
+[[package]]
 name = "thinpane-clipboard"
 version = "0.0.0"
 dependencies = [
@@ -5336,7 +5336,6 @@ dependencies = [
 name = "window-tests"
 version = "0.0.0"
 dependencies = [
- "host",
  "image",
  "network",
  "rcgen",
@@ -5345,6 +5344,7 @@ dependencies = [
  "serde_json",
  "test-bundle",
  "test-compositor",
+ "thinpane",
  "thinpane-clipboard",
  "thinpane-file-system",
  "thinpane-secure-store",

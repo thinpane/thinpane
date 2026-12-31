@@ -8,7 +8,7 @@
 
 #include "scroll_view.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -54,4 +54,4 @@ void addInReadingOrder(const react::ShadowNode& node, rust::Vec<int32_t>& tags) 
   }
 }
 
-} // namespace host
+} // namespace thinpane

@@ -20,10 +20,10 @@ harness = false
 [dependencies]
 clipboard = { package = "thinpane-clipboard", path = "../../packages/clipboard" }
 file_system = { package = "thinpane-file-system", path = "../../packages/file-system" }
-host = { path = "../host" }
 secure_store = { package = "thinpane-secure-store", path = "../../packages/secure-store" }
 serde = { version = "1", features = ["derive"] }
 svg = { package = "thinpane-svg", path = "../../packages/svg" }
+thinpane = { path = "../thinpane" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

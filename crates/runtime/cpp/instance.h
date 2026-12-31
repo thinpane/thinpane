@@ -5,7 +5,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 class Debugger;
 enum class ScrollPhase : uint8_t;
@@ -108,4 +108,4 @@ std::unique_ptr<Instance> new_instance(
     rust::Box<AppComponents> components,
     std::shared_ptr<Debugger> debugger);
 
-} // namespace host
+} // namespace thinpane

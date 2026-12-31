@@ -4,7 +4,7 @@
 
 #include <jsi/jsi.h>
 
-namespace host {
+namespace thinpane {
 
 // Sends an event to what listens with `DeviceEventEmitter` or `NativeEventEmitter`.
 template <typename Argument>
@@ -18,4 +18,4 @@ void emitDeviceEvent(facebook::jsi::Runtime& runtime, const char* event, Argumen
   }
 }
 
-} // namespace host
+} // namespace thinpane

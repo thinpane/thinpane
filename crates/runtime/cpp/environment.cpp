@@ -13,7 +13,7 @@
 #include "settler.h"
 #include "window.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -337,4 +337,4 @@ std::shared_ptr<react::TurboModule> makeLinking(
   return std::make_shared<Linking>(std::move(jsInvoker), std::move(events));
 }
 
-} // namespace host
+} // namespace thinpane

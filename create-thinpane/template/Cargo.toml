@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-host = { path = "node_modules/thinpane/crates/host" }
+thinpane = { path = "node_modules/thinpane/crates/thinpane" }
 
 # Makes the app a third smaller, but it takes minutes to link.
 [profile.release]

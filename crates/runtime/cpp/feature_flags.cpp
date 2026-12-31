@@ -5,7 +5,7 @@
 #include <react/featureflags/ReactNativeFeatureFlags.h>
 #include <react/featureflags/ReactNativeFeatureFlagsOverridesOSSStable.h>
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -41,4 +41,4 @@ void setFeatureFlags() {
   (void)done;
 }
 
-} // namespace host
+} // namespace thinpane

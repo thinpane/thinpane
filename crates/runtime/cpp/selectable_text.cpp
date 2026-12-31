@@ -2,7 +2,7 @@
 
 #include <react/renderer/core/propsConversions.h>
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -37,4 +37,4 @@ SelectableTextShadowNode::UnsharedConcreteProps SelectableTextShadowNode::Props(
       context, static_cast<const SelectableTextProps&>(*base), rawProps);
 }
 
-} // namespace host
+} // namespace thinpane

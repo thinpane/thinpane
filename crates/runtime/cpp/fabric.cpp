@@ -28,7 +28,7 @@
 #include "view_data.h"
 #include "window.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -934,7 +934,7 @@ std::unique_ptr<Elements> Fabric::elements() const {
 
 void Fabric::press(react::Tag tag) {
   if (auto view = views_.find(tag); view != views_.end()) {
-    host::press(*view->second.eventEmitter);
+    thinpane::press(*view->second.eventEmitter);
   }
 }
 
@@ -946,13 +946,13 @@ void Fabric::requestClose(react::Tag tag) {
 
 void Fabric::activate(react::Tag tag) {
   if (auto view = views_.find(tag); view != views_.end()) {
-    host::activate(view->second);
+    thinpane::activate(view->second);
     return;
   }
   for (const auto& surface : surfaces_) {
     const auto revision = surface->getMountingCoordinator()->getBaseRevision();
     findNodes(*revision.rootShadowNode, {tag}, [](const auto& link) {
-      host::press(*link.getEventEmitter());
+      thinpane::press(*link.getEventEmitter());
     });
   }
 }
@@ -1047,4 +1047,4 @@ TextLayouts::Layout Fabric::getTextLayout(const react::ShadowView& view) const {
       view.layoutMetrics.pointScaleFactor);
 }
 
-} // namespace host
+} // namespace thinpane

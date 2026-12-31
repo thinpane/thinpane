@@ -6,7 +6,7 @@
 #include <react/renderer/core/ConcreteComponentDescriptor.h>
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 struct TextInput;
 struct Paste;
@@ -72,4 +72,4 @@ TextInput toTextInput(const facebook::react::ShadowView& view);
 void reportTextInput(const facebook::react::ShadowView& view, const TextInputEvent& event);
 void reportPaste(const facebook::react::ShadowView& view, const Paste& paste);
 
-} // namespace host
+} // namespace thinpane

@@ -4,7 +4,7 @@
 
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -69,4 +69,4 @@ void resizeModal(const react::ShadowView& view, react::Size size) {
   }
 }
 
-} // namespace host
+} // namespace thinpane

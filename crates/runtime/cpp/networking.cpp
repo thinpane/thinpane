@@ -11,7 +11,7 @@
 #include "network_response.h"
 #include "runtime/src/bridge.rs.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -262,4 +262,4 @@ std::shared_ptr<react::TurboModule> makeNetworking(
       std::move(jsInvoker), std::move(requests), std::move(blobs), std::move(thread));
 }
 
-} // namespace host
+} // namespace thinpane

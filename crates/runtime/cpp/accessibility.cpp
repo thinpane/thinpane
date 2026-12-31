@@ -10,7 +10,7 @@
 #include "runtime/src/bridge.rs.h"
 #include "text_input.h"
 
-namespace host {
+namespace thinpane {
 
 namespace react = facebook::react;
 
@@ -122,4 +122,4 @@ void press(const react::EventEmitter& emitter) {
       react::RawEvent::Category::Discrete);
 }
 
-} // namespace host
+} // namespace thinpane

@@ -8,7 +8,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct TextLink;
 
@@ -25,4 +25,4 @@ bool hasLinks(const facebook::react::ShadowView& text);
 rust::Vec<TextLink> toLinks(
     const facebook::react::ShadowNode& text, const facebook::react::ShadowView& view);
 
-} // namespace host
+} // namespace thinpane

@@ -9,7 +9,7 @@
 #include <react/renderer/uimanager/UIManagerCommitHook.h>
 #include <react/utils/Telemetry.h>
 
-namespace host {
+namespace thinpane {
 
 // Remembers which commits contain the latest animated values. React Native adds
 // them to those by React, but not to those that only change state, like how far
@@ -89,4 +89,4 @@ class AnimatedCommits final : public facebook::react::UIManagerCommitHook {
   std::unordered_map<facebook::react::SurfaceId, Surface> surfaces_;
 };
 
-} // namespace host
+} // namespace thinpane

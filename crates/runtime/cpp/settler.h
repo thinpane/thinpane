@@ -10,7 +10,7 @@
 
 #include "promises.h"
 
-namespace host {
+namespace thinpane {
 
 // Settles a promise of JavaScript's from any thread.
 template <typename Value>
@@ -77,4 +77,4 @@ class TextSettler final : public TextPromise {
   Settler<std::string> settler_;
 };
 
-} // namespace host
+} // namespace thinpane

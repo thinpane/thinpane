@@ -8,7 +8,7 @@
 #include <react/renderer/core/ConcreteComponentDescriptor.h>
 #include <react/renderer/mounting/ShadowView.h>
 
-namespace host {
+namespace thinpane {
 
 // React Native's own one expects that iOS turns views around that go from right to left.
 class ScrollViewShadowNode final : public facebook::react::ConcreteViewShadowNode<
@@ -56,4 +56,4 @@ inline const facebook::react::ScrollViewState& scrollViewState(
 // How far the content can move.
 facebook::react::Point scrollRange(const facebook::react::ShadowView& view);
 
-} // namespace host
+} // namespace thinpane

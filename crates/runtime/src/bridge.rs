@@ -14,7 +14,7 @@ use crate::{
     transaction::Transaction,
 };
 
-#[cxx::bridge(namespace = "host")]
+#[cxx::bridge(namespace = "thinpane")]
 pub mod ffi {
     /// An error JavaScript didn't catch.
     #[derive(Debug, Clone)]

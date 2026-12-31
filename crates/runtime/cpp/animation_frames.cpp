@@ -2,7 +2,7 @@
 
 #include <react/timing/primitives.h>
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -70,4 +70,4 @@ void AnimationFrames::stop() {
   callbacks_.clear();
 }
 
-} // namespace host
+} // namespace thinpane

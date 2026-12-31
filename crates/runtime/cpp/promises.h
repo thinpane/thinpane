@@ -4,7 +4,7 @@
 
 #include "rust/cxx.h"
 
-namespace host {
+namespace thinpane {
 
 struct CachedImage;
 struct Token;
@@ -67,4 +67,4 @@ class ValuePromise {
   virtual void reject(rust::Str reason) = 0;
 };
 
-} // namespace host
+} // namespace thinpane

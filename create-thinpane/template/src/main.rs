@@ -3,12 +3,12 @@
 
 use std::{env, error::Error};
 
-use host::App;
+use thinpane::App;
 
 fn main() -> Result<(), Box<dyn Error>> {
     // In development, the app comes from Metro instead.
     let bundle = env::current_exe()?.with_file_name("index.bundle");
-    host::run(&App {
+    thinpane::run(&App {
         // Change it to a domain of yours before others use the app.
         id: "com.example.my-app",
         title: "my-app",

@@ -13,7 +13,7 @@
 #include "runtime/src/bridge.rs.h"
 #include "settler.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -126,17 +126,17 @@ jsi::Value takeValue(jsi::Runtime& runtime, rust::Vec<Token>::const_iterator& ne
 }
 
 } // namespace
-} // namespace host
+} // namespace thinpane
 
 template <>
-struct facebook::react::Bridging<host::Sent> {
-  static jsi::Value toJs(jsi::Runtime& runtime, const host::Sent& returned) {
+struct facebook::react::Bridging<thinpane::Sent> {
+  static jsi::Value toJs(jsi::Runtime& runtime, const thinpane::Sent& returned) {
     auto next = returned.tokens->begin();
-    return host::takeValue(runtime, next);
+    return thinpane::takeValue(runtime, next);
   }
 };
 
-namespace host {
+namespace thinpane {
 namespace {
 
 using Emitter = react::AsyncEventEmitter<Sent>;
@@ -261,4 +261,4 @@ std::shared_ptr<react::TurboModule> makeAppModule(
       name, std::move(jsInvoker), std::move(modules), std::move(thread));
 }
 
-} // namespace host
+} // namespace thinpane

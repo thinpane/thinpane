@@ -31,7 +31,7 @@ namespace facebook::react {
 class LayoutAnimationDriver;
 }
 
-namespace host {
+namespace thinpane {
 
 enum class ScrollPhase : uint8_t;
 class Elements;
@@ -237,4 +237,4 @@ class Fabric final : facebook::react::SchedulerDelegate,
   std::atomic<facebook::react::Tag> scrollBlocker_{0};
 };
 
-} // namespace host
+} // namespace thinpane

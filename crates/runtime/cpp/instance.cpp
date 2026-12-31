@@ -30,7 +30,7 @@
 #include "web_sockets.h"
 #include "window.h"
 
-namespace host {
+namespace thinpane {
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -512,4 +512,4 @@ std::unique_ptr<Instance> new_instance(
       std::move(debugger));
 }
 
-} // namespace host
+} // namespace thinpane
