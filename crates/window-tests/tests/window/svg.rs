@@ -23,9 +23,10 @@ fn texts() {
 
 #[test]
 fn images() {
-    // Once the app knows how large the last one is.
-    assert_screenshot_when("SvgImages", 500, 100, |picture, _| {
-        picture.pixel(1, 1) == BLUE
+    // Once the first one is there, which is another file, and the app knows how large the last is.
+    assert_screenshot_when("SvgImages", 500, 100, |picture, scale| {
+        let first = (30.0 * scale) as u32;
+        picture.pixel(first, first) != WHITE && picture.pixel(1, 1) == BLUE
     });
 }
 
