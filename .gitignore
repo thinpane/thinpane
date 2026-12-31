@@ -1,5 +1,6 @@
 /target
 node_modules
+/js/driver/Cargo.lock
 /js/patched
 /js/types
 /packages/file-system/js/types

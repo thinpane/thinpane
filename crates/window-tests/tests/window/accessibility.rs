@@ -24,15 +24,6 @@ fn wait_for_all(app: &mut App, expected: &str) {
     app.wait_for_elements(|elements| elements.to_string() == expected);
 }
 
-/// Waits until a field has this text in it.
-#[track_caller]
-fn wait_for_content(app: &mut App, name: &str, expected: &str) {
-    app.wait_for_elements(|elements| {
-        let field = elements.find(name);
-        field.and_then(|field| field.content.as_deref()) == Some(expected)
-    });
-}
-
 #[track_caller]
 fn wait_for_volume(app: &mut App, expected: f64) {
     app.wait_for_elements(|elements| {
@@ -239,7 +230,7 @@ fn screen_readers_can_use_menus() {
     // The app wants no menu in the other, so the keyboard still types.
     app.right_click(10, 60);
     app.press_key(&[], Key::A);
-    wait_for_content(&mut app, "First", "a");
+    app.wait_for_element(Field.named("First").with_content("a"));
 }
 
 #[test]
@@ -523,12 +514,12 @@ fn screen_readers_can_edit() {
     );
     app.wait_for_element(Text.named("Selected 0 to 3"));
     app.press_key(&[], Key::X);
-    wait_for_content(&mut app, "Message", "x\nand two");
+    app.wait_for_element(Field.named("Message").with_content("x\nand two"));
     reader.set_text("Message", &"long ".repeat(10)).unwrap();
     let expected = "long ".repeat(4);
-    wait_for_content(&mut app, "Message", &expected);
+    app.wait_for_element(Field.named("Message").with_content(expected));
     reader.set_text("Message", "").unwrap();
-    wait_for_content(&mut app, "Message", "");
+    app.wait_for_element(Field.named("Message").with_content(""));
 
     assert!(!reader.set_text("Fixed", "Changed").unwrap_or(false));
     assert_eq!(reader.text("Fixed").unwrap(), "Locked");

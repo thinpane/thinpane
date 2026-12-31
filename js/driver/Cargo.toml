@@ -1,0 +1,13 @@
+# Apart from the other crates, whose workspace isn't complete in the npm package.
+[package]
+name = "thinpane-driver"
+description = "What `thinpane drive` runs"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+test-compositor = { path = "../../crates/test-compositor" }
+
+[workspace]

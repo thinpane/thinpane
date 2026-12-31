@@ -1,0 +1,385 @@
+//! Uses an app as a script says, for `thinpane drive`.
+
+use std::{
+    any::Any,
+    fmt::Display,
+    io::Write,
+    iter::Peekable,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
+    process::Command,
+    str::Chars,
+    time::Duration,
+};
+
+use crate::{
+    App, Key,
+    elements::{Query, Role, State},
+};
+
+/// How long the app has to show something once it has a window. Metro may have to bundle all of
+/// it first.
+const LOAD_TIME: Duration = Duration::from_secs(60);
+
+/// How long it has to close its windows at the end.
+const CLOSE_TIME: Duration = Duration::from_secs(2);
+
+/// Starting an app can take as long as building it.
+const BUILD_TIME: Duration = Duration::from_secs(60 * 60);
+
+pub struct Options {
+    /// Unless the app chooses it.
+    pub size: Option<(i32, i32)>,
+    /// How long each step can wait for the app.
+    pub timeout: Duration,
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Elements,
+    Click(Query),
+    /// Into something, or else what has the keyboard.
+    Type(Option<Query>, String),
+    Key(Vec<Key>, Key),
+    /// By this many clicks of the wheel.
+    Scroll(Query, i32),
+    Wait(Query),
+    Gone(Query),
+    Screenshot(PathBuf),
+}
+
+/// Starts an app and does what each line of a script says. What that prints goes to `output`.
+/// It ends with the first line that fails, and says why.
+pub fn drive(
+    command: Command,
+    options: &Options,
+    script: &str,
+    output: &mut impl Write,
+) -> Result<(), String> {
+    let mut steps = Vec::new();
+    for (index, line) in script.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let place = format!("line {}: {line}", index + 1);
+        let step = parse(line).map_err(|problem| format!("{place}\n{problem}"))?;
+        steps.push((place, step));
+    }
+
+    let mut app = App::launch_with(command, options.size.map(Into::into), 1.0, true);
+    attempt("the app didn't start", || {
+        app.set_timeout(BUILD_TIME);
+        app.wait_for(|_| true);
+        app.set_timeout(LOAD_TIME);
+        // There's always the window.
+        app.wait_for_elements(|elements| elements.iter().count() > 1);
+        app.set_timeout(options.timeout);
+    })?;
+    for (place, step) in steps {
+        attempt(&place, || run(&mut app, step, output))?
+            .map_err(|error| format!("{place}\n{error}"))?;
+    }
+    attempt("the app didn't end well", || app.finish(CLOSE_TIME))
+}
+
+/// What the app doesn't do makes tests panic.
+fn attempt<T>(what: &str, act: impl FnOnce() -> T) -> Result<T, String> {
+    let to_text = |panic: Box<dyn Any + Send>| match panic.downcast::<String>() {
+        Ok(text) => *text,
+        Err(panic) => match panic.downcast::<&str>() {
+            Ok(text) => (*text).to_owned(),
+            Err(_) => "it failed".to_owned(),
+        },
+    };
+    // Nothing is done with the app after that.
+    catch_unwind(AssertUnwindSafe(act)).map_err(|panic| format!("{what}\n{}", to_text(panic)))
+}
+
+fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String> {
+    match step {
+        Step::Elements => {
+            app.wait_until_still();
+            let elements = app.elements();
+            write!(output, "{elements}")
+                .and_then(|()| output.flush())
+                .map_err(|error| error.to_string())?;
+        }
+        Step::Click(query) => app.click_on(query),
+        Step::Type(Some(query), text) => app.type_into(query, &text),
+        Step::Type(None, text) => {
+            app.wait_for_typing(|typing| typing.is_enabled);
+            app.commit(&text);
+        }
+        Step::Key(held, key) => app.press_key(&held, key),
+        Step::Scroll(query, clicks) => app.scroll_on(query, clicks),
+        Step::Wait(query) => {
+            app.wait_for_element(query);
+        }
+        Step::Gone(query) => app.wait_until_gone(query),
+        Step::Screenshot(path) => {
+            app.wait_until_still();
+            app.wait_for(|_| true).save(&path);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Token {
+    Word(String),
+    Text(String),
+    /// What's in parentheses, like the hints of elements.
+    Hint,
+}
+
+/// Splits a line into words and quoted texts, which are written as they're printed.
+fn split(line: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut rest = line.chars().peekable();
+    while let Some(&first) = rest.peek() {
+        if first.is_whitespace() {
+            rest.next();
+        } else if first == '"' {
+            rest.next();
+            tokens.push(Token::Text(quoted(&mut rest)?));
+        } else if first == '(' {
+            rest.by_ref().find(|&letter| letter == ')');
+            tokens.push(Token::Hint);
+        } else {
+            let mut word = String::new();
+            while let Some(letter) = rest.next_if(|letter| !letter.is_whitespace()) {
+                word.push(letter);
+            }
+            tokens.push(Token::Word(word));
+        }
+    }
+    Ok(tokens)
+}
+
+fn quoted(rest: &mut Peekable<Chars>) -> Result<String, String> {
+    const UNFINISHED: &str = "a quote isn't closed";
+    let mut text = String::new();
+    loop {
+        match rest.next().ok_or(UNFINISHED)? {
+            '"' => return Ok(text),
+            '\\' => text.push(match rest.next().ok_or(UNFINISHED)? {
+                'n' => '\n',
+                't' => '\t',
+                'r' => '\r',
+                'u' => unicode(rest).ok_or("this isn't a letter: write it like \\u{1f44b}")?,
+                other @ ('"' | '\\' | '\'') => other,
+                other => return Err(format!("\\{other} means nothing: write \\\\ for a \\")),
+            }),
+            letter => text.push(letter),
+        }
+    }
+}
+
+fn unicode(rest: &mut Peekable<Chars>) -> Option<char> {
+    rest.next_if_eq(&'{')?;
+    let digits: String = rest.by_ref().take_while(|&letter| letter != '}').collect();
+    char::from_u32(u32::from_str_radix(&digits, 16).ok()?)
+}
+
+fn parse(line: &str) -> Result<Step, String> {
+    const COMMANDS: &str =
+        "the commands are elements, click, type, key, scroll, wait, gone and screenshot";
+    let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    let rest = rest.trim();
+    match command {
+        "elements" if rest.is_empty() => Ok(Step::Elements),
+        "elements" => Err("elements prints everything, and takes nothing else".to_owned()),
+        "click" => Ok(Step::Click(parse_query(&split(rest)?)?)),
+        "wait" => Ok(Step::Wait(parse_query(&split(rest)?)?)),
+        "gone" => Ok(Step::Gone(parse_query(&split(rest)?)?)),
+        "type" => {
+            let tokens = split(rest)?;
+            let Some((Token::Text(text), into)) = tokens.split_last() else {
+                return Err("say what to type last, in quotes".to_owned());
+            };
+            let into = (!into.is_empty()).then(|| parse_query(into)).transpose()?;
+            Ok(Step::Type(into, text.clone()))
+        }
+        "scroll" => {
+            const CLICKS: &str = "say last by how many clicks of the wheel, like 3 or -3 for up";
+            let tokens = split(rest)?;
+            let Some((Token::Word(clicks), on)) = tokens.split_last() else {
+                return Err(CLICKS.to_owned());
+            };
+            let clicks = clicks.parse().map_err(|_| CLICKS)?;
+            Ok(Step::Scroll(parse_query(on)?, clicks))
+        }
+        "key" => {
+            let mut keys = rest
+                .split('+')
+                .map(|name| {
+                    Key::from_name(&name.trim().to_lowercase())
+                        .ok_or_else(|| format!("there's no key {name:?}: write it like ctrl+enter"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let key = keys.pop().expect("there's always a part");
+            Ok(Step::Key(keys, key))
+        }
+        "screenshot" => match &split(rest)?[..] {
+            [Token::Text(path)] => Ok(Step::Screenshot(path.into())),
+            [_, ..] => Ok(Step::Screenshot(rest.into())),
+            [] => Err("say where to save it, like out.png".to_owned()),
+        },
+        _ => Err(COMMANDS.to_owned()),
+    }
+}
+
+/// Finds which element is meant, written as it's printed or with only some of that, like
+/// `button "Send" focused`. A number says which one of several, from `#1`.
+fn parse_query(tokens: &[Token]) -> Result<Query, String> {
+    let mut query = Query::default();
+    let words: Vec<_> = tokens
+        .iter()
+        .map_while(|token| match token {
+            Token::Word(word) => Some(word.as_str()),
+            _ => None,
+        })
+        .collect();
+    // Some have a few words.
+    let role = (1..=words.len())
+        .rev()
+        .find_map(|count| Some((count, Role::from_name(&words[..count].join(" "))?)));
+    let mut rest = tokens;
+    if let Some((count, role)) = role {
+        query = role.into();
+        rest = &tokens[count..];
+    }
+    rest = match rest {
+        [Token::Text(name), rest @ ..] => {
+            query = query.with_name(name);
+            rest
+        }
+        [Token::Word(word), Token::Text(part), rest @ ..] if word == "containing" => {
+            query = query.with_part(part);
+            rest
+        }
+        _ if role.is_some() => rest,
+        [Token::Word(word), ..] => {
+            return Err(format!(
+                "{word} isn't a role: write names in quotes, like \"Send\" or button \"Send\""
+            ));
+        }
+        _ => return Err("say which element, like \"Send\" or button \"Send\"".to_owned()),
+    };
+    while let [token, after @ ..] = rest {
+        rest = after;
+        match token {
+            Token::Hint => {}
+            Token::Text(text) => return Err(unexpected(format!("{text:?}"))),
+            Token::Word(word) => match (word.as_str(), after) {
+                ("with", [Token::Text(content), after @ ..]) => {
+                    query = query.with_content(content);
+                    rest = after;
+                }
+                ("not", [Token::Word(state), after @ ..]) => {
+                    let state = State::from_name(state).ok_or_else(|| unexpected(state))?;
+                    query = query.without(state);
+                    rest = after;
+                }
+                _ => {
+                    if let Some(state) = State::from_name(word) {
+                        query = query.with(state);
+                    } else if let Some(number) = word.strip_prefix('#') {
+                        let number: usize = number.parse().map_err(|_| unexpected(word))?;
+                        let index = number.checked_sub(1).ok_or("the first one is #1")?;
+                        query = query.nth(index);
+                    } else {
+                        return Err(unexpected(word));
+                    }
+                }
+            },
+        }
+    }
+    Ok(query)
+}
+
+fn unexpected(what: impl Display) -> String {
+    format!("{what} isn't expected: after the name come states, `with` a content and a number")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query(text: &str) -> Result<Query, String> {
+        parse_query(&split(text)?)
+    }
+
+    #[test]
+    fn finds_elements_as_they_are_printed() {
+        assert_eq!(query("\"Send\""), Ok("Send".into()));
+        assert_eq!(
+            query("dialog modal"),
+            Ok(Query::from(Role::Dialog).with(State::Modal))
+        );
+        assert_eq!(
+            query("alert dialog \"Sure?\""),
+            Ok(Role::AlertDialog.named("Sure?"))
+        );
+        assert_eq!(
+            query("text containing \"a\\n\\\"b\\\" \\u{1f44b}\" #2"),
+            Ok(Role::Text.containing("a\n\"b\" 👋").nth(1))
+        );
+        assert_eq!(
+            query("field \"Name\" (Yours) focused not disabled with \"Bob\""),
+            Ok(Role::Field
+                .named("Name")
+                .with(State::Focused)
+                .without(State::Disabled)
+                .with_content("Bob"))
+        );
+        // What it prints about what it looks for can be used too.
+        let written = Role::Button
+            .containing("S")
+            .with(State::ReadOnly)
+            .without(State::Busy)
+            .with_content("x")
+            .nth(2);
+        assert_eq!(query(&written.to_string()), Ok(written));
+    }
+
+    #[test]
+    fn understands_commands() {
+        assert_eq!(parse("click \"Send\""), Ok(Step::Click("Send".into())));
+        assert_eq!(parse("type \"Hi\""), Ok(Step::Type(None, "Hi".to_owned())));
+        assert_eq!(
+            parse("type field \"To\" \"Bob\""),
+            Ok(Step::Type(Some(Role::Field.named("To")), "Bob".to_owned()))
+        );
+        assert_eq!(
+            parse("key Ctrl+Shift+a"),
+            Ok(Step::Key(vec![Key::Ctrl, Key::Shift], Key::A))
+        );
+        assert_eq!(
+            parse("scroll list -2"),
+            Ok(Step::Scroll(Role::List.into(), -2))
+        );
+        for path in ["screenshot my picture.png", "screenshot \"my picture.png\""] {
+            assert_eq!(parse(path), Ok(Step::Screenshot("my picture.png".into())));
+        }
+    }
+
+    #[test]
+    fn says_what_is_wrong() {
+        for (line, problem) in [
+            ("press \"Send\"", "the commands are"),
+            ("click Send", "write names in quotes"),
+            ("click", "say which element"),
+            ("click \"Send", "a quote isn't closed"),
+            ("click \"Send\" loud", "loud isn't expected"),
+            ("click \"Send\" #0", "the first one is #1"),
+            ("type field \"To\" Bob", "in quotes"),
+            ("scroll list", "how many clicks"),
+            ("key ctrl+return", "there's no key \"return\""),
+        ] {
+            let error = parse(line).unwrap_err();
+            assert!(error.contains(problem), "{line}: {error}");
+        }
+    }
+}

@@ -2,7 +2,12 @@
 //! opens it.
 #![cfg(target_os = "linux")]
 
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
 
 use test_compositor::App;
 
@@ -109,5 +114,22 @@ fn opens() {
         .save(&outputs.join("template.png"));
     assert_eq!(window.id().as_deref(), Some("com.example.some-app"));
     assert!(window.close().success());
+
+    let mut driver = Command::new("npx")
+        .current_dir(&app)
+        .args(["thinpane", "drive"])
+        .env("CARGO_TARGET_DIR", &target)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script = "click button \"Pressed 0 times\"\nwait \"Pressed 1 times\"\nelements\n";
+    let mut input = driver.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    let driven = driver.wait_with_output().unwrap();
+    assert!(driven.status.success());
+    let printed = String::from_utf8(driven.stdout).unwrap();
+    assert!(printed.contains("button \"Pressed 1 times\""), "{printed}");
     fs::remove_dir_all(&folder).unwrap();
 }

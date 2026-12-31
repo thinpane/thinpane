@@ -21,6 +21,14 @@ macro_rules! roles {
                     _ => Self::Other(number),
                 }
             }
+
+            /// By what it's printed as.
+            pub(crate) fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$role),)*
+                    _ => None,
+                }
+            }
         }
 
         impl Display for Role {
@@ -78,29 +86,55 @@ roles! {
 impl Role {
     /// The elements with this role and exactly this name.
     pub fn named(self, name: impl Into<String>) -> Query {
-        Query::from(self).with_name(Name::Is(name.into()))
+        Query::from(self).with_name(name)
     }
 
     /// The elements with this role and a name that this is a part of.
     pub fn containing(self, part: impl Into<String>) -> Query {
-        Query::from(self).with_name(Name::Contains(part.into()))
+        Query::from(self).with_part(part)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
-    Busy,
+macro_rules! states {
+    ($($(#[$doc:meta])* $state:ident $name:literal,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum State {
+            $($(#[$doc])* $state,)*
+        }
+
+        impl State {
+            /// By what it's printed as.
+            pub(crate) fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$state),)*
+                    _ => None,
+                }
+            }
+        }
+
+        impl Display for State {
+            fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+                f.write_str(match self {
+                    $(Self::$state => $name,)*
+                })
+            }
+        }
+    };
+}
+
+states! {
+    Busy "busy",
     /// Also a switch that's on.
-    Checked,
-    Disabled,
-    Focused,
-    Modal,
-    Multiline,
+    Checked "checked",
+    Disabled "disabled",
+    Focused "focused",
+    Modal "modal",
+    Multiline "multiline",
     /// Neither checked nor unchecked, or progress that isn't known.
-    Mixed,
-    ReadOnly,
-    Selectable,
-    Selected,
+    Mixed "mixed",
+    ReadOnly "read-only",
+    Selectable "selectable",
+    Selected "selected",
 }
 
 impl State {
@@ -128,23 +162,6 @@ impl State {
         let found = STATES.into_iter().filter(|(bit, _)| has(*bit));
         let disabled = (!has(ENABLED)).then_some(Self::Disabled);
         found.map(|(_, state)| state).chain(disabled).collect()
-    }
-}
-
-impl Display for State {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        f.write_str(match self {
-            Self::Busy => "busy",
-            Self::Checked => "checked",
-            Self::Disabled => "disabled",
-            Self::Focused => "focused",
-            Self::Modal => "modal",
-            Self::Multiline => "multiline",
-            Self::Mixed => "mixed",
-            Self::ReadOnly => "read-only",
-            Self::Selectable => "selectable",
-            Self::Selected => "selected",
-        })
     }
 }
 
@@ -306,15 +323,31 @@ enum Name {
 pub struct Query {
     role: Option<Role>,
     name: Option<Name>,
+    content: Option<String>,
     with: Vec<State>,
     without: Vec<State>,
     index: Option<usize>,
 }
 
 impl Query {
-    fn with_name(self, name: Name) -> Self {
+    pub(crate) fn with_name(self, name: impl Into<String>) -> Self {
         Self {
-            name: Some(name),
+            name: Some(Name::Is(name.into())),
+            ..self
+        }
+    }
+
+    pub(crate) fn with_part(self, part: impl Into<String>) -> Self {
+        Self {
+            name: Some(Name::Contains(part.into())),
+            ..self
+        }
+    }
+
+    /// Only fields with exactly this in them.
+    pub fn with_content(self, content: impl Into<String>) -> Self {
+        Self {
+            content: Some(content.into()),
             ..self
         }
     }
@@ -345,6 +378,7 @@ impl Query {
                 Name::Is(name) => element.name == *name,
                 Name::Contains(part) => element.name.contains(part),
             })
+            && (self.content.is_none() || self.content == element.content)
             && self.with.iter().all(|state| element.is(*state))
             && !self.without.iter().any(|state| element.is(*state))
     }
@@ -352,7 +386,7 @@ impl Query {
 
 impl From<&str> for Query {
     fn from(name: &str) -> Self {
-        Self::default().with_name(Name::Is(name.to_owned()))
+        Self::default().with_name(name)
     }
 }
 
@@ -394,8 +428,11 @@ impl Display for Query {
         for state in &self.without {
             write!(f, " not {state}")?;
         }
+        if let Some(content) = &self.content {
+            write!(f, " with {content:?}")?;
+        }
         match self.index {
-            Some(index) => write!(f, " with {index} before it"),
+            Some(index) => write!(f, " #{}", index + 1),
             None => Ok(()),
         }
     }
@@ -468,7 +505,7 @@ mod tests {
     #[test]
     fn says_what_it_looks_for() {
         let query = Role::Button.containing("Rev").with(State::Focused).nth(1);
-        let text = "button containing \"Rev\" focused with 1 before it";
+        let text = "button containing \"Rev\" focused #2";
         assert_eq!(query.to_string(), text);
         assert_eq!(Query::from("Revoke").to_string(), "element \"Revoke\"");
     }

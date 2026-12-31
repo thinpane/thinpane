@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use crate::{
-    App, Key, Progress, TIMEOUT,
+    App, Key, Progress,
     elements::{Area, Element, Elements, Query, State},
     screen_reader::{Act, ScreenReader},
 };
@@ -62,6 +62,14 @@ impl App {
             self.press_key(&[Key::Ctrl], Key::End);
         }
         self.commit(text);
+    }
+
+    /// Turns the wheel over an element, like [`App::turn_wheel`].
+    #[track_caller]
+    pub fn scroll_on(&mut self, query: impl Into<Query>, clicks: i32) {
+        let (x, y) = self.settle(&query.into());
+        self.move_mouse(x, y);
+        self.turn_wheel(clicks);
     }
 
     /// Waits until there's exactly one such element.
@@ -197,7 +205,7 @@ impl App {
     #[track_caller]
     fn look<T>(&mut self, mut find: impl FnMut(&Elements) -> Result<T, Problem>) -> T {
         let reader = self.start_screen_reader();
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         let mut ambiguous_since = None;
         let mut last = Elements::default();
         loop {
@@ -268,7 +276,7 @@ fn find<'a>(elements: &'a Elements, query: &Query) -> Result<&'a Element, Proble
         ref several => {
             let count = several.len();
             Err(Problem::Ambiguous(format!(
-                "there are {count} of {query}: say which with its role, a state or `nth`"
+                "there are {count} of {query}: say which with its role, a state or its number"
             )))
         }
     }

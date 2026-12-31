@@ -19,9 +19,12 @@
 
 pub mod bus;
 mod compositor;
+mod drive;
+mod drive_command;
 mod elements;
 mod find;
 mod input_method;
+mod key;
 mod measure;
 mod picture;
 mod screen_reader;
@@ -50,57 +53,23 @@ use smithay::{
 };
 
 use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, Window};
+pub use drive::{Options as DriveOptions, drive};
+pub use drive_command::drive_command;
 pub use elements::{Area, Element, Elements, Query, Role, State};
 pub use input_method::Typing;
+pub use key::Key;
 pub use measure::Measurement;
 use measure::Usage;
 pub use picture::Picture;
 use screen_reader::Desktop;
 pub use screen_reader::{Act, By, ScreenReader};
 
-/// How long the app has to do what a test waits for. Metro alone needs a good part of it
+/// How long the app has to do what a test waits for, unless that says otherwise. Metro alone needs a good part of it
 /// when it has nothing in its cache.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long a key is held before it repeats.
 const REPEAT_DELAY: Duration = Duration::from_secs(1);
-
-/// A key, with the code Linux gives it.
-#[derive(Clone, Copy)]
-pub enum Key {
-    Escape = 1,
-    One = 2,
-    Backspace = 14,
-    Tab = 15,
-    E = 18,
-    Y = 21,
-    Enter = 28,
-    Ctrl = 29,
-    A = 30,
-    K = 37,
-    Quote = 40,
-    Shift = 42,
-    Z = 44,
-    X = 45,
-    C = 46,
-    V = 47,
-    B = 48,
-    Slash = 53,
-    Space = 57,
-    F2 = 60,
-    F3 = 61,
-    F11 = 87,
-    Home = 102,
-    Up = 103,
-    PageUp = 104,
-    Left = 105,
-    Right = 106,
-    End = 107,
-    Down = 108,
-    PageDown = 109,
-    Delete = 111,
-    Menu = 127,
-}
 
 /// Where text goes from one app to another.
 #[derive(Debug, Clone, Copy)]
@@ -130,6 +99,7 @@ pub struct App {
     compositor: Compositor,
     /// Unless the test has a bus of its own.
     desktop: Option<Desktop>,
+    timeout: Duration,
     /// The one that runs.
     screen_reader: Option<ScreenReader>,
 }
@@ -198,14 +168,20 @@ impl App {
             display,
             compositor,
             desktop,
+            timeout: TIMEOUT,
             screen_reader: None,
         }
+    }
+
+    /// Changes how long the app has to do what's waited for. It's a minute at first.
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
     }
 
     /// Waits until the window shows a picture that meets a condition.
     #[track_caller]
     pub fn wait_for(&mut self, condition: impl Fn(&Picture) -> bool) -> Picture {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         let mut checked = 0;
         loop {
             if let Some(window) = self.compositor.find_window()
@@ -384,7 +360,7 @@ impl App {
     #[track_caller]
     pub fn wait_for_offer(&mut self, board: Board) -> String {
         let target = board.into();
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while !self.compositor.offers.contains(&target) {
             match self.run(deadline) {
                 Progress::Ran => {}
@@ -403,7 +379,7 @@ impl App {
             let _ = sender.send(text.read_to_string(&mut read).map(|_| read));
         });
         receiver
-            .recv_timeout(TIMEOUT)
+            .recv_timeout(self.timeout)
             .expect("the app doesn't say what it offers")
             .expect("it isn't a text")
     }
@@ -416,7 +392,7 @@ impl App {
     /// Runs the app until the mouse cursor has this name, or is hidden.
     #[track_caller]
     pub fn wait_for_cursor(&mut self, name: Option<&str>) {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while self.compositor.cursor != name {
             match self.run(deadline) {
                 Progress::Ran => {}
@@ -473,7 +449,7 @@ impl App {
     /// Runs the app until it tells the input method something that meets a condition.
     #[track_caller]
     pub fn wait_for_typing(&mut self, condition: impl Fn(&Typing) -> bool) -> Typing {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         loop {
             let typing = &self.compositor.input_method.typing;
             if condition(typing) {
@@ -493,7 +469,7 @@ impl App {
     /// it never is.
     #[track_caller]
     pub fn run_until(&mut self, mut is_done: impl FnMut() -> bool, message: impl Fn() -> String) {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while !is_done() {
             assert!(Instant::now() < deadline, "{}", message());
             // The app doesn't wake the test for what this waits for.
@@ -585,7 +561,7 @@ impl App {
     /// Waits until the app has closed the window.
     #[track_caller]
     pub fn wait_until_closed(&mut self) {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while self.compositor.find_window().is_some() {
             match self.run(deadline) {
                 Progress::Ran => {}
@@ -612,7 +588,7 @@ impl App {
     /// Waits until the window has a title.
     #[track_caller]
     pub fn wait_for_title(&mut self, title: &str) {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while self.title().as_deref() != Some(title) {
             match self.run(deadline) {
                 Progress::Ran => {}
@@ -714,6 +690,19 @@ impl App {
         );
     }
 
+    /// Waits until the window stays the same for a moment, but not long if it never does.
+    pub fn wait_until_still(&mut self) {
+        const MOMENT: Duration = Duration::from_millis(100);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let shown = self.frames();
+            self.run_for(MOMENT);
+            if self.frames() == shown {
+                break;
+            }
+        }
+    }
+
     /// Runs the app for a while.
     pub fn run_for(&mut self, duration: Duration) {
         let deadline = Instant::now() + duration;
@@ -722,7 +711,7 @@ impl App {
 
     #[track_caller]
     fn wait_for_window(&mut self, condition: impl Fn(&Window) -> bool, problem: &str) {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         while !self.compositor.find_window().is_some_and(&condition) {
             match self.run(deadline) {
                 Progress::Ran => {}
@@ -748,13 +737,26 @@ impl App {
     /// Waits for the app to end by itself.
     #[track_caller]
     pub fn wait_until_ended(mut self) -> ExitStatus {
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         loop {
             match self.run(deadline) {
                 Progress::Ran => {}
                 Progress::Exited => return self.process.wait().unwrap(),
                 Progress::TimedOut => panic!("the app is still running"),
             }
+        }
+    }
+
+    /// Closes the window, if there still is one, and gives the app some time to end. Only an
+    /// app that fails then is a problem.
+    #[track_caller]
+    pub(crate) fn finish(&mut self, time: Duration) {
+        if self.compositor.find_window().is_some() {
+            self.compositor.close_window();
+        }
+        self.run_for(time);
+        if let Some(status) = self.process.try_wait().unwrap() {
+            assert!(status.success(), "the app ended: {status}");
         }
     }
 

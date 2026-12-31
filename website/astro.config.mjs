@@ -25,6 +25,7 @@ export default defineConfig({
         'docs/native-code',
         'docs/files',
         'docs/svg',
+        'docs/testing',
         'docs/api',
         'docs/differences',
       ],
