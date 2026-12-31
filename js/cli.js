@@ -21,6 +21,10 @@ const USAGE = `Usage:
       elements                          prints what's in the windows
       elements list "Chats"             or only some of it
       click button "Send"               by what elements prints, or some of it: "Send"
+      right-click field "Message"
+      hover button "Send"               and leaves the mouse there
+      drag "Edge" by 50 0               to the right and down
+      drag "a.txt" to list "Files"
       type field "Message" "Hello"      or type "Hello" into what has the keyboard
       key ctrl+enter
       scroll list "Chats" 3             by clicks of the wheel, or -3 for up

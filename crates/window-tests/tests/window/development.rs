@@ -452,10 +452,11 @@ fn scripts_fail_with_errors_of_promises() {
     let error = drive(command, &options, script, &mut printed, &mut notes).unwrap_err();
     assert!(error.contains("the app doesn't catch an error"), "{error}");
     assert!(error.contains("Something is wrong"), "{error}");
-    assert!(
-        error.contains("at fail (crates/window-tests/app/driven.js:14:18)"),
-        "{error}"
-    );
+    let source = include_str!("../../app/driven.js");
+    let is_place = |line: &str| line.contains("throw new Error('Something is wrong')");
+    let line = source.lines().position(is_place).unwrap() + 1;
+    let place = format!("at fail (crates/window-tests/app/driven.js:{line}:18)");
+    assert!(error.contains(&place), "{error}");
 }
 
 #[test]

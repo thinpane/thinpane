@@ -26,6 +26,20 @@ const MENTIONED: usize = 5;
 /// How many a window can have to be printed when nothing else says what's there.
 const FEW: usize = 20;
 
+/// How a drag gets to its end. Going straight there would skip what apps do meanwhile.
+const DRAG_STEPS: i32 = 10;
+const DRAG_STEP_TIME: Duration = Duration::from_millis(10);
+
+/// What an element is needed for.
+#[derive(Clone, Copy, PartialEq)]
+enum Purpose {
+    Press,
+    /// Also works if it's disabled, to find out why.
+    Hover,
+    /// The end of a drag. It isn't scrolled into view, which could move the start.
+    Drop,
+}
+
 /// Why it can't go on yet.
 enum Problem {
     /// Nothing matches.
@@ -100,15 +114,67 @@ impl App {
     /// becomes the window that everything is about.
     #[track_caller]
     pub fn click_on(&mut self, query: impl Into<Query>) {
-        let (x, y) = self.settle(&query.into());
+        let (x, y) = self.settle(&query.into(), Purpose::Press);
         self.click(x, y);
+    }
+
+    /// The same with the right button.
+    #[track_caller]
+    pub fn right_click_on(&mut self, query: impl Into<Query>) {
+        let (x, y) = self.settle(&query.into(), Purpose::Press);
+        self.right_click(x, y);
+    }
+
+    /// Moves the mouse to the middle of an element, like [`App::click_on`], and leaves it there.
+    /// The element can be disabled.
+    #[track_caller]
+    pub fn hover_on(&mut self, query: impl Into<Query>) {
+        let (x, y) = self.settle(&query.into(), Purpose::Hover);
+        self.move_mouse(x, y);
+    }
+
+    /// Drags an element by its middle, this far to the right and down.
+    #[track_caller]
+    pub fn drag_by(&mut self, query: impl Into<Query>, x: i32, y: i32) {
+        let from = self.settle(&query.into(), Purpose::Press);
+        self.drag(from, (x, y));
+    }
+
+    /// Drags an element to another in the same window, by their middles. That one has to be in
+    /// view then.
+    #[track_caller]
+    pub fn drag_to(&mut self, query: impl Into<Query>, to: impl Into<Query>) {
+        let query = query.into();
+        self.settle(&query, Purpose::Press);
+        let window = self.compositor.current;
+        let to = self.settle(&to.into(), Purpose::Drop);
+        assert_eq!(
+            self.compositor.current, window,
+            "they're in different windows"
+        );
+        // It may have moved while waiting for the other.
+        let from = self.settle(&query, Purpose::Press);
+        let distance = |from: u32, to: u32| to as i32 - from as i32;
+        self.drag(from, (distance(from.0, to.0), distance(from.1, to.1)));
+    }
+
+    fn drag(&mut self, (from_x, from_y): (u32, u32), (x, y): (i32, i32)) {
+        self.move_mouse(from_x, from_y);
+        self.press();
+        self.run_for(DRAG_STEP_TIME);
+        for step in 1..=DRAG_STEPS {
+            let along = |from: u32, by: i32| from as i32 + by * step / DRAG_STEPS;
+            self.move_mouse_around(along(from_x, x), along(from_y, y));
+            self.run_for(DRAG_STEP_TIME);
+        }
+        self.release();
     }
 
     /// Clicks on a field, and types a text at the end of what's in it.
     #[track_caller]
     pub fn type_into(&mut self, query: impl Into<Query>, text: &str) {
         let query = query.into();
-        let (x, y) = self.settle(&query);
+        let (x, y) = self.settle(&query, Purpose::Press);
         self.click(x, y);
         // By what it is and not by the query, which can be about its state.
         let path = self.wait_for_element(&query).path;
@@ -150,9 +216,27 @@ impl App {
     /// Turns the wheel over an element, like [`App::turn_wheel`].
     #[track_caller]
     pub fn scroll_on(&mut self, query: impl Into<Query>, clicks: i32) {
-        let (x, y) = self.settle(&query.into());
+        let (x, y) = self.settle(&query.into(), Purpose::Press);
         self.move_mouse(x, y);
         self.turn_wheel(clicks);
+    }
+
+    /// The same, but waits until it's done, and returns whether that moved any element.
+    #[track_caller]
+    pub(crate) fn scroll_moves(&mut self, query: &Query, clicks: i32) -> bool {
+        let (x, y) = self.settle(query, Purpose::Press);
+        self.move_mouse(x, y);
+        // What the mouse does by being there isn't about scrolling.
+        self.wait_until_still();
+        let before = self.elements();
+        self.turn_wheel(clicks);
+        self.wait_until_still();
+        let after = self.elements();
+        let places = |elements: &Elements| {
+            let places = elements.iter().map(|one| (one.path.clone(), one.area));
+            places.collect::<Vec<_>>()
+        };
+        places(&before) != places(&after)
     }
 
     /// Waits until there's exactly one such element.
@@ -261,17 +345,17 @@ impl App {
         );
     }
 
-    /// Waits until an element can be clicked, and makes its window the current one. Returns
-    /// where it is.
+    /// Waits until an element can be used, and makes its window the current one. Returns where
+    /// it is.
     #[track_caller]
-    fn settle(&mut self, query: &Query) -> (u32, u32) {
+    fn settle(&mut self, query: &Query, purpose: Purpose) -> (u32, u32) {
         let reader = self.start_screen_reader();
         let scale = self.compositor.scale();
         let mut last: Option<(Element, Instant)> = None;
-        let mut has_scrolled = false;
+        let mut has_scrolled = purpose == Purpose::Drop;
         let (window, at) = self.look(|elements| {
             let element = find(elements, query)?;
-            if element.is(State::Disabled) {
+            if purpose == Purpose::Press && element.is(State::Disabled) {
                 last = None;
                 return Err(Problem::Other(format!("{query} is disabled")));
             }
@@ -301,7 +385,11 @@ impl App {
             }
             let window = elements.around(element).last();
             let window = window.map_or(element.area, |window| window.area);
-            let shown = element.area.intersect(&window);
+            let shown = if purpose == Purpose::Drop {
+                shown
+            } else {
+                element.area.intersect(&window)
+            };
             if shown.is_empty() {
                 return Err(Problem::Other(format!("{query} is out of view")));
             }

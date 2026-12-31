@@ -42,6 +42,11 @@ enum Step {
     /// All of them, or those with what's in them.
     Elements(Option<Query>),
     Click(Query),
+    RightClick(Query),
+    Hover(Query),
+    /// To the right and down.
+    DragBy(Query, i32, i32),
+    DragTo(Query, Query),
     /// Into something, or else what has the keyboard.
     Type(Option<Query>, String),
     Key(Vec<Key>, Key),
@@ -224,10 +229,18 @@ fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String>
                 .map_err(|error| error.to_string())?;
         }
         Step::Click(query) => app.click_on(query),
+        Step::RightClick(query) => app.right_click_on(query),
+        Step::Hover(query) => app.hover_on(query),
+        Step::DragBy(query, x, y) => app.drag_by(query, x, y),
+        Step::DragTo(query, to) => app.drag_to(query, to),
         Step::Type(Some(query), text) => app.type_into(query, &text),
         Step::Type(None, text) => app.type_text(&text),
         Step::Key(held, key) => app.press_key(&held, key),
-        Step::Scroll(query, clicks) => app.scroll_on(query, clicks),
+        Step::Scroll(query, clicks) => {
+            if !app.scroll_moves(&query, clicks) {
+                writeln!(output, "no element moved").map_err(|error| error.to_string())?;
+            }
+        }
         Step::Wait(query) => app.wait_until_there(query),
         Step::Gone(query) => app.wait_until_gone(query),
         Step::Screenshot(path) => {
@@ -293,14 +306,17 @@ fn unicode(rest: &mut Peekable<Chars>) -> Option<char> {
 }
 
 fn parse(line: &str) -> Result<Step, String> {
-    const COMMANDS: &str =
-        "the commands are elements, click, type, key, scroll, wait, gone and screenshot";
+    const COMMANDS: &str = "the commands are elements, click, right-click, hover, drag, type, \
+                            key, scroll, wait, gone and screenshot";
     let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
     match command {
         "elements" if rest.is_empty() => Ok(Step::Elements(None)),
         "elements" => Ok(Step::Elements(Some(parse_query(&split(rest)?)?))),
         "click" => Ok(Step::Click(parse_query(&split(rest)?)?)),
+        "right-click" => Ok(Step::RightClick(parse_query(&split(rest)?)?)),
+        "hover" => Ok(Step::Hover(parse_query(&split(rest)?)?)),
+        "drag" => parse_drag(&split(rest)?),
         "wait" => Ok(Step::Wait(parse_query(&split(rest)?)?)),
         "gone" => Ok(Step::Gone(parse_query(&split(rest)?)?)),
         "type" => {
@@ -337,6 +353,23 @@ fn parse(line: &str) -> Result<Step, String> {
             [] => Err("say where to save it, like out.png".to_owned()),
         },
         _ => Err(COMMANDS.to_owned()),
+    }
+}
+
+fn parse_drag(tokens: &[Token]) -> Result<Step, String> {
+    const WHERE: &str = "say where to, like drag \"Edge\" by 50 0, which is to the right and down, \
+                         or drag \"a.txt\" to list \"Files\"";
+    let is_where =
+        |token: &Token| matches!(token, Token::Word(word) if word == "to" || word == "by");
+    let at = tokens.iter().position(is_where).ok_or(WHERE)?;
+    let query = parse_query(&tokens[..at])?;
+    match (&tokens[at], &tokens[at + 1..]) {
+        (Token::Word(word), to) if word == "to" => Ok(Step::DragTo(query, parse_query(to)?)),
+        (_, [Token::Word(x), Token::Word(y)]) => {
+            let [x, y] = [x, y].map(|far| far.parse().map_err(|_| WHERE));
+            Ok(Step::DragBy(query, x?, y?))
+        }
+        _ => Err(WHERE.to_owned()),
     }
 }
 
@@ -488,6 +521,15 @@ mod tests {
             parse("type field \"To\" \"Bob\""),
             Ok(Step::Type(Some(Role::Field.named("To")), "Bob".to_owned()))
         );
+        let edge = || Role::Separator.named("Edge");
+        assert_eq!(
+            parse("drag separator \"Edge\" by -50 0"),
+            Ok(Step::DragBy(edge(), -50, 0))
+        );
+        assert_eq!(
+            parse("drag separator \"Edge\" to list \"to\" #2"),
+            Ok(Step::DragTo(edge(), Role::List.named("to").nth(1)))
+        );
         assert_eq!(
             parse("key Ctrl+Shift+a"),
             Ok(Step::Key(vec![Key::Ctrl, Key::Shift], Key::A))
@@ -512,6 +554,10 @@ mod tests {
             ("click \"Send\" #0", "the first one is #1"),
             ("type field \"To\" Bob", "in quotes"),
             ("scroll list", "how many clicks"),
+            ("drag \"Edge\"", "say where to"),
+            ("drag \"Edge\" by 50", "say where to"),
+            ("drag \"Edge\" by a b", "say where to"),
+            ("drag \"Edge\" to", "say which element"),
             ("key ctrl+return", "there's no key \"return\""),
         ] {
             let error = parse(line).unwrap_err();

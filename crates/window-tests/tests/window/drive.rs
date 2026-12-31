@@ -157,6 +157,64 @@ wait field "Message" with "Hello"
 }
 
 #[test]
+fn uses_the_mouse() {
+    let script = r#"
+hover button "Save"
+wait "Nothing to save"
+right-click button "More"
+wait "Button 2"
+gone "Nothing to save"
+drag "Edge at 50" by 60 0
+wait "Edge at 110"
+drag separator by -30 5
+wait "Edge at 20"
+drag "a.txt" to list "Files"
+wait "Lifted and dropped"
+right-click field "Message"
+wait menu item "Paste"
+key escape
+gone menu
+"#;
+    let (result, printed) = drive("Mouse", script);
+    assert_eq!(result, Ok(()));
+    assert_eq!(printed, "");
+    // It can't scroll into view what it drags to.
+    let error = drive("Mouse", "drag \"a.txt\" to \"Four\"").0.unwrap_err();
+    assert!(error.contains("\"Four\""), "{error}");
+}
+
+#[test]
+fn leaves_the_mouse_between_scripts() {
+    let session = Session::open("Mouse", Duration::from_mins(1));
+    assert_eq!(session.run("hover \"Save\"").0, Ok(()));
+    thread::sleep(Duration::from_millis(500));
+    let (result, printed, _) = session.run("elements text \"Nothing to save\"");
+    assert_eq!(result, Ok(()));
+    assert_eq!(printed, "text \"Nothing to save\"\n");
+    assert_eq!(session.ask(&Request::Stop).0, Some(Ok(())));
+}
+
+#[test]
+fn says_when_nothing_scrolls() {
+    let scrolled = |script: &str| {
+        let (result, printed) = drive("Mouse", script);
+        assert_eq!(result, Ok(()));
+        printed
+    };
+    assert_eq!(
+        scrolled("scroll list \"Rows\" 1\nscroll list \"Rows\" -1"),
+        ""
+    );
+    let nothing = "no element moved\n";
+    assert_eq!(scrolled("scroll field \"Message\" 3"), nothing);
+    // At the end.
+    assert_eq!(
+        scrolled("scroll list \"Rows\" 9\nscroll list \"Rows\" 1"),
+        nothing
+    );
+}
+
+#[test]
 fn waits_until_there_are_any() {
     let script = "wait button \"Save\"\nwait slider";
     assert_eq!(drive("Described", script).0, Ok(()));

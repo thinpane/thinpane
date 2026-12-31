@@ -53,9 +53,13 @@ at the end.
 | `elements` | Prints everything in the windows, each below what it's in. |
 | `elements list "Chats"` | Prints only some of it: all that match, with what's in them. |
 | `click button "Send"` | Clicks in the middle of something. |
+| `right-click field "Message"` | The same with the right button. The menu of a field is among the elements then. |
+| `hover button "Send"` | Leaves the mouse on something, which can be disabled, to see its tooltip. |
+| `drag "Edge" by 50 0` | Drags something by its middle, this far to the right and down. |
+| `drag "a.txt" to list "Files"` | Drags something to the middle of something else, which has to be in view. |
 | `type field "Message" "Hello"` | Clicks on a field, and types at the end of what's in it. Without a field, it types into what has the keyboard. |
 | `key ctrl+enter` | Presses a key, while others are held. |
-| `scroll list "Chats" 3` | Turns the wheel over something, by this many clicks. `-3` scrolls up. |
+| `scroll list "Chats" 3` | Turns the wheel over something, by this many clicks. `-3` scrolls up. It says if no element moved. |
 | `wait text containing "Sent"` | Waits until there is any. |
 | `gone button "Stop"` | Waits until there's none. |
 | `screenshot out.png` | Saves what the window with the keyboard shows. That's the last one that opened or was clicked. |
@@ -113,6 +117,9 @@ fn sends_messages() {
 }
 ```
 
-When something isn't there, tests print everything that is. Tests also fail when the app doesn't catch an error, unless they call `app.allow_errors()`.
+`hover_on`, `right_click_on`, `drag_by`, `drag_to` and `scroll_on` do the same as in scripts.
+
+When something isn't there, tests print everything that is. They also fail when the app doesn't
+catch an error, unless they call `app.allow_errors()`.
 
 The app needs its bundle first, which `npx thinpane bundle target/debug/index.bundle` makes.

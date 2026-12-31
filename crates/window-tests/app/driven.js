@@ -1,7 +1,17 @@
 // What scripts of `thinpane drive` use.
 
-import {useState} from 'react';
-import {AppRegistry, BackHandler, Button, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useRef, useState} from 'react';
+import {
+  AppRegistry,
+  BackHandler,
+  Button,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {Window} from 'thinpane';
 
 import {styles} from './styles';
@@ -111,6 +121,58 @@ function Covered() {
   );
 }
 
+// Says what the mouse does.
+function Mouse() {
+  const [last, setLast] = useState('Nothing');
+  const [width, setWidth] = useState(50);
+  const [tip, setTip] = useState(null);
+  const start = useRef(null);
+  const press = event => setLast(`Button ${event.nativeEvent.button}`);
+  return (
+    <View style={{flex: 1, backgroundColor: '#ffffff'}}>
+      <Text>{last}</Text>
+      <View
+        role="button"
+        aria-disabled
+        aria-label="Save"
+        onPointerEnter={() => setTip('Nothing to save')}
+        onPointerLeave={() => setTip(null)}
+        style={{height: 20}}
+      />
+      {tip && <Text>{tip}</Text>}
+      <View role="button" aria-label="More" onPointerDown={press} style={{height: 20}} />
+      <View
+        role="separator"
+        aria-label={`Edge at ${width}`}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={event => (start.current = event.nativeEvent.pageX)}
+        onResponderMove={event => setWidth(50 + event.nativeEvent.pageX - start.current)}
+        style={{marginLeft: width, width: 10, height: 20}}
+      />
+      <View
+        role="listitem"
+        aria-label="a.txt"
+        onPointerDown={() => setLast('Lifted')}
+        style={{height: 20}}
+      />
+      <View
+        role="list"
+        aria-label="Files"
+        onPointerUp={() => setLast(before => `${before} and dropped`)}
+        style={{height: 40}}
+      />
+      <ScrollView role="list" accessibilityLabel="Rows" style={{height: 40, flexGrow: 0}}>
+        {['One', 'Two', 'Three', 'Four'].map(name => (
+          <Text key={name} style={{height: 20}}>
+            {name}
+          </Text>
+        ))}
+      </ScrollView>
+      <TextInput aria-label="Message" />
+    </View>
+  );
+}
+
 // Ends a moment after it's pressed.
 function Ending() {
   const end = () => {
@@ -129,4 +191,5 @@ AppRegistry.registerComponent('FailingLater', () => FailingLater);
 AppRegistry.registerComponent('Described', () => Described);
 AppRegistry.registerComponent('TwoWindows', () => TwoWindows);
 AppRegistry.registerComponent('Covered', () => Covered);
+AppRegistry.registerComponent('Mouse', () => Mouse);
 AppRegistry.registerComponent('Ending', () => Ending);
