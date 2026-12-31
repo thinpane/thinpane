@@ -22,7 +22,7 @@ impl OpenWindow {
             };
             let size = self.size();
             self.menu = Some(Menu::new(text, at, size, offer, self.runtime.text(), look));
-            self.pointer.reset_cursor(&self.window);
+            self.pointer.reset_cursor(&*self.window);
         }
         self.report_text();
     }

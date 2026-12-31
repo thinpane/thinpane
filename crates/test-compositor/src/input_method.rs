@@ -37,6 +37,9 @@ pub struct InputMethod {
 
 impl InputMethod {
     pub fn focus(&mut self, window: Option<&WlSurface>, last: Option<&WlSurface>) {
+        // Each window has to turn it on again.
+        self.pending.is_enabled = false;
+        self.typing.is_enabled = false;
         if let Some(app) = &self.app {
             if let Some(last) = last {
                 app.leave(last);

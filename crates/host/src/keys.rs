@@ -2,7 +2,7 @@
 
 use runtime::Modifiers;
 use text::{Deletion, Motion};
-use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+use winit::keyboard::{Key, NamedKey, PhysicalKey};
 
 use crate::shortcuts::Press;
 
@@ -105,7 +105,7 @@ impl Edit {
             Key::Character(_) if types_with_mod('z') && shift => Self::Redo,
             Key::Character(_) if types_with_mod('z') => Self::Undo,
             Key::Character(_) if types_with_mod('y') && !shift && !IS_MAC => Self::Redo,
-            Key::Character(_) | Key::Named(NamedKey::Space) if types => Self::Type(text?.into()),
+            Key::Character(_) if types => Self::Type(text?.into()),
             _ => return None,
         })
     }
@@ -119,15 +119,12 @@ impl Edit {
     }
 }
 
-// The names are the web's, which React Native uses too.
+// The names are the web's, which React Native uses too, and winit.
 
 /// What a key types, or its name.
 pub fn key(key: &Key) -> String {
     match key {
         Key::Character(text) => text.to_string(),
-        Key::Named(NamedKey::Space) => " ".to_owned(),
-        Key::Named(NamedKey::Super) => "Meta".to_owned(),
-        // The rest have the web's names.
         Key::Named(named) => format!("{named:?}"),
         Key::Dead(_) => "Dead".to_owned(),
         Key::Unidentified(_) => "Unidentified".to_owned(),
@@ -137,8 +134,6 @@ pub fn key(key: &Key) -> String {
 /// Where a key is, as the name of the one that's there on an American keyboard.
 pub fn code(key: PhysicalKey) -> String {
     match key {
-        PhysicalKey::Code(KeyCode::SuperLeft) => "MetaLeft".to_owned(),
-        PhysicalKey::Code(KeyCode::SuperRight) => "MetaRight".to_owned(),
         PhysicalKey::Code(code) => format!("{code:?}"),
         PhysicalKey::Unidentified(_) => String::new(),
     }
@@ -146,7 +141,7 @@ pub fn code(key: PhysicalKey) -> String {
 
 #[cfg(test)]
 mod tests {
-    use winit::keyboard::NativeKeyCode;
+    use winit::keyboard::{KeyCode, NativeKeyCode};
 
     use super::*;
 
@@ -177,7 +172,7 @@ mod tests {
         assert_eq!(edit(&a, ctrl, Some("a")), Some(Edit::SelectAll));
         assert_eq!(edit(&a, alt, Some("a")), None);
         assert_eq!(edit(&Key::Character("b".into()), ctrl, Some("b")), None);
-        let space = Key::Named(NamedKey::Space);
+        let space = Key::Character(" ".into());
         assert_eq!(edit(&space, none, Some(" ")), Some(Edit::Type(" ".into())));
 
         let ctrl_shift = Modifiers {
@@ -218,11 +213,11 @@ mod tests {
     #[test]
     fn uses_the_names_of_the_web() {
         assert_eq!(key(&Key::Character("K".into())), "K");
-        assert_eq!(key(&Key::Named(NamedKey::Space)), " ");
+        assert_eq!(key(&Key::Character(" ".into())), " ");
         assert_eq!(key(&Key::Named(NamedKey::ArrowUp)), "ArrowUp");
-        assert_eq!(key(&Key::Named(NamedKey::Super)), "Meta");
+        assert_eq!(key(&Key::Named(NamedKey::Meta)), "Meta");
         assert_eq!(code(PhysicalKey::Code(KeyCode::KeyK)), "KeyK");
         assert_eq!(code(PhysicalKey::Code(KeyCode::Digit1)), "Digit1");
-        assert_eq!(code(PhysicalKey::Code(KeyCode::SuperLeft)), "MetaLeft");
+        assert_eq!(code(PhysicalKey::Code(KeyCode::MetaLeft)), "MetaLeft");
     }
 }

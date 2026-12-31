@@ -2,9 +2,9 @@
 
 use kurbo::Point;
 #[cfg(target_os = "macos")]
-use winit::platform::macos::WindowAttributesExtMacOS;
+use winit::platform::macos::WindowAttributesMacOS;
 #[cfg(target_os = "windows")]
-use winit::platform::windows::WindowAttributesExtWindows;
+use winit::platform::windows::WindowAttributesWindows;
 use winit::{
     dpi::LogicalPosition,
     window::{Window, WindowAttributes},
@@ -29,20 +29,24 @@ pub enum TitleBarPress {
 /// Opens the window without the system's title bar.
 pub fn hide(attributes: WindowAttributes) -> WindowAttributes {
     #[cfg(target_os = "macos")]
-    return attributes
-        .with_titlebar_transparent(true)
-        .with_title_hidden(true)
-        .with_fullsize_content_view(true);
+    return attributes.with_platform_attributes(Box::new(
+        WindowAttributesMacOS::default()
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true)
+            .with_fullsize_content_view(true),
+    ));
     #[cfg(target_os = "windows")]
     return attributes
         .with_decorations(false)
-        .with_undecorated_shadow(true);
+        .with_platform_attributes(Box::new(
+            WindowAttributesWindows::default().with_undecorated_shadow(true),
+        ));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     attributes.with_decorations(false)
 }
 
 /// Shows or hides the system's title bar.
-pub fn show(window: &Window, is_shown: bool) {
+pub fn show(window: &dyn Window, is_shown: bool) {
     // There, the window can always be moved and closed.
     if !cfg!(target_os = "macos") {
         window.set_decorations(is_shown);
@@ -99,7 +103,8 @@ impl OpenWindow {
             && let Some(position) = self.pointer.position()
         {
             let Point { x, y } = position + self.surroundings.origin();
-            self.window.show_window_menu(LogicalPosition::new(x, y));
+            self.window
+                .show_window_menu(LogicalPosition::new(x, y).into());
         }
     }
 }

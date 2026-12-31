@@ -23,14 +23,14 @@ use winit::{
     application::ApplicationHandler,
     error::EventLoopError,
     event::{StartCause, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     window::{Window, WindowId},
 };
 
 use crate::{
     App, TitleBar, appearance,
     clipboard::{Board, Clipboard},
-    delegate::{HostDelegate, Wake},
+    delegate::{HostDelegate, Proxy, Wake},
     development::DevServer,
     direction,
     image_loader::{Change, ImageLoader},
@@ -60,8 +60,8 @@ pub fn run(
 ) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
-    let event_loop = EventLoop::with_user_event().build()?;
-    let proxy = event_loop.create_proxy();
+    let mut event_loop = EventLoop::new()?;
+    let (proxy, wakes) = Proxy::new(event_loop.create_proxy());
     // All are asked for at the same time.
     let font_scale = text_size::follow(proxy.clone());
     let buttons = window_buttons::follow(proxy.clone());
@@ -76,7 +76,8 @@ pub fn run(
         .as_ref()
         .filter(|_| cfg!(debug_assertions))
         .map(|server| server.debugger(app));
-    event_loop.run_app(&mut Host {
+    // The windows in it have to go before the event loop they belong to.
+    let mut host = Host {
         app,
         fonts,
         script,
@@ -84,12 +85,17 @@ pub fn run(
         server,
         debugger,
         proxy,
+        wakes,
         preferences,
         font_scale: font_scale(),
         buttons: buttons(),
         running: None,
         ending: None,
-    })
+    };
+    event_loop
+        .run_on_demand_ext()
+        .expect("desktops have it")
+        .run_app_on_demand(&mut host)
 }
 
 struct Host<'a> {
@@ -102,7 +108,8 @@ struct Host<'a> {
     server: Option<DevServer>,
     /// In development mode, and only in debug builds.
     debugger: Option<Debugger>,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
+    wakes: Receiver<Wake>,
     preferences: Preferences,
     /// How much larger than usual the user wants text.
     font_scale: f32,
@@ -175,7 +182,7 @@ struct StartedApp {
 
 impl Host<'_> {
     /// Without a script, there's a window but no app.
-    fn open(&self, event_loop: &ActiveEventLoop, script: Option<&[u8]>) -> RunningApp {
+    fn open(&self, event_loop: &dyn ActiveEventLoop, script: Option<&[u8]>) -> RunningApp {
         let (window, accessibility) = window::create(
             event_loop,
             self.app,
@@ -185,7 +192,7 @@ impl Host<'_> {
         );
         let clipboard = Rc::new(Clipboard::new(event_loop.owned_display_handle()));
         // The app starts on its own thread while the renderer does on this one.
-        let app = self.start_app(script, clipboard, &window);
+        let app = self.start_app(script, clipboard, &*window);
         self.show_app(app, WindowParts::new(window, accessibility))
     }
 
@@ -277,7 +284,7 @@ impl Host<'_> {
         &self,
         script: Option<&[u8]>,
         clipboard: Rc<Clipboard>,
-        window: &Window,
+        window: &dyn Window,
     ) -> StartedApp {
         let (direction, i18n_manager) = direction::start(self.app.id);
         let size = window::size(window, self.app.title_bar == TitleBar::Custom);
@@ -340,8 +347,7 @@ impl Host<'_> {
                 Change::Progress => Wake::ImageProgress,
                 Change::Done => Wake::ImageDone,
             };
-            // It fails only once the event loop is gone, when nothing is shown.
-            let _ = proxy.send_event(wake);
+            proxy.send(wake);
         });
         StartedApp {
             failure,
@@ -358,7 +364,7 @@ impl Host<'_> {
     }
 
     /// Shows why there's no app, until there's a script again.
-    fn show_problem(&mut self, event_loop: &ActiveEventLoop, problem: String) {
+    fn show_problem(&mut self, event_loop: &dyn ActiveEventLoop, problem: String) {
         self.show(event_loop, None).main.show_problem(problem);
         if let Some(server) = &mut self.server {
             server.retry();
@@ -366,7 +372,7 @@ impl Host<'_> {
     }
 
     /// Shows the app in its main window, which may have to open first.
-    fn show(&mut self, event_loop: &ActiveEventLoop, script: Option<&[u8]>) -> &mut RunningApp {
+    fn show(&mut self, event_loop: &dyn ActiveEventLoop, script: Option<&[u8]>) -> &mut RunningApp {
         let running = match self.running.take() {
             Some(running) => self.reload(running, script),
             None => self.open(event_loop, script),
@@ -375,7 +381,7 @@ impl Host<'_> {
     }
 
     /// Does what the app wants of its windows.
-    fn handle_window_requests(&mut self, event_loop: &ActiveEventLoop) {
+    fn handle_window_requests(&mut self, event_loop: &dyn ActiveEventLoop) {
         while let Some(app) = &mut self.running
             && let Ok((root, request)) = app.window_requests.try_recv()
         {
@@ -395,7 +401,7 @@ impl Host<'_> {
     }
 
     /// Closes the windows, and lets the app finish what it does, like saving something.
-    fn end(&mut self, event_loop: &ActiveEventLoop) {
+    fn end(&mut self, event_loop: &dyn ActiveEventLoop) {
         let Some(app) = self.running.take() else {
             return;
         };
@@ -427,7 +433,7 @@ impl Host<'_> {
     /// Opens another window, for the app to put something in.
     fn open_window(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &dyn ActiveEventLoop,
         root: i32,
         title: Option<&str>,
         shape: WindowShape,
@@ -451,8 +457,8 @@ impl Host<'_> {
             self.proxy.clone(),
         );
         let metrics = window::metrics(
-            &window,
-            window::size(&window, shape.has_custom_title_bar),
+            &*window,
+            window::size(&*window, shape.has_custom_title_bar),
             self.font_scale,
             app.main.direction(),
         );
@@ -470,127 +476,9 @@ impl Host<'_> {
             self.proxy.clone(),
         ));
     }
-}
 
-impl RunningApp {
-    fn windows(&mut self) -> impl Iterator<Item = &mut OpenWindow> {
-        iter::once(&mut self.main).chain(&mut self.others)
-    }
-
-    /// The one whose root view has this tag, unless it's closed.
-    fn window(&mut self, root: i32) -> Option<&mut OpenWindow> {
-        self.windows().find(|window| window.root() == root)
-    }
-
-    fn close_window(&mut self, root: i32) {
-        let index = self.others.iter().position(|window| window.root() == root);
-        if let Some(index) = index {
-            self.others.remove(index).leave_app();
-            self.runtime.close_window(root);
-            if root == self.paced_by {
-                self.paced_by = ROOT_TAG;
-                self.request_frame();
-            }
-        }
-    }
-
-    /// Tells the app what changed for all its windows together.
-    fn report_windows(&mut self) {
-        let mut known = Known {
-            is_visible: false,
-            is_focused: false,
-            is_assisted: false,
-        };
-        for window in self.windows() {
-            known.is_visible |= window.is_shown();
-            known.is_focused |= window.is_focused();
-            known.is_assisted |= window.is_assisted();
-        }
-        let last = mem::replace(&mut self.known, known);
-        if known.is_visible != last.is_visible {
-            self.runtime.set_visible(known.is_visible);
-        }
-        if known.is_focused != last.is_focused {
-            self.runtime.set_focused(known.is_focused);
-        }
-        if known.is_assisted != last.is_assisted {
-            self.runtime.set_assisted(known.is_assisted);
-        }
-    }
-
-    /// For what doesn't say which window it's in.
-    fn request_frame(&mut self) {
-        if let Some(window) = self.window(self.paced_by) {
-            window.request_frame();
-        }
-        if matches!(self.awaited, Awaited::Nothing) {
-            self.awaited = Awaited::Frame(Instant::now());
-        }
-    }
-
-    /// Asks the other windows for the frame if it's late, and returns when it would be.
-    fn check_frame(&mut self) -> Option<Instant> {
-        let Awaited::Frame(since) = self.awaited else {
-            return None;
-        };
-        if self.others.is_empty() {
-            return None;
-        }
-        let end = since + FRAME_PATIENCE;
-        if Instant::now() < end {
-            return Some(end);
-        }
-        self.awaited = Awaited::FrameOfAny;
-        self.windows().for_each(|window| window.request_redraw());
-        None
-    }
-
-    /// Has screen readers say something, which listen to the window with the keyboard.
-    fn announce(&mut self, text: &str, is_urgent: bool) {
-        let focused = self.others.iter_mut().find(|window| window.is_focused());
-        focused.unwrap_or(&mut self.main).announce(text, is_urgent);
-    }
-
-    fn find_image(&mut self, request: ImageRequest) {
-        match request {
-            ImageRequest::Size(source, promise) => {
-                self.images
-                    .measure(source, move |size| promise.settle(size));
-            }
-            ImageRequest::Prefetch(source, promise) => {
-                self.images
-                    .prefetch(source, move |is_kept| promise.settle(is_kept));
-            }
-            ImageRequest::Query(uris, promise) => {
-                self.images
-                    .query(uris, move |images| promise.resolve(images));
-            }
-        }
-    }
-}
-
-fn use_clipboard(clipboard: &Clipboard, request: ClipboardRequest) {
-    match request {
-        ClipboardRequest::Write(text) => clipboard.write(Board::Clipboard, text),
-        ClipboardRequest::Share(text) => clipboard.write(Board::Selection, text),
-        ClipboardRequest::Read(promise) => {
-            let answer = move |text: String| promise.resolve(&text);
-            clipboard.read(Board::Clipboard, answer);
-        }
-    }
-}
-
-impl ApplicationHandler<Wake> for Host<'_> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.running.is_none()
-            && self.ending.is_none()
-            && let Some(script) = &self.script
-        {
-            self.running = Some(self.open(event_loop, Some(script)));
-        }
-    }
-
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
+    /// Does what another thread asked for.
+    fn wake(&mut self, event_loop: &dyn ActiveEventLoop, wake: Wake) {
         if let Some(app) = &self.ending {
             match wake {
                 Wake::Finished => event_loop.exit(),
@@ -714,8 +602,134 @@ impl ApplicationHandler<Wake> for Host<'_> {
             }
         }
     }
+}
 
-    fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+impl RunningApp {
+    fn windows(&mut self) -> impl Iterator<Item = &mut OpenWindow> {
+        iter::once(&mut self.main).chain(&mut self.others)
+    }
+
+    /// The one whose root view has this tag, unless it's closed.
+    fn window(&mut self, root: i32) -> Option<&mut OpenWindow> {
+        self.windows().find(|window| window.root() == root)
+    }
+
+    fn close_window(&mut self, root: i32) {
+        let index = self.others.iter().position(|window| window.root() == root);
+        if let Some(index) = index {
+            self.others.remove(index).leave_app();
+            self.runtime.close_window(root);
+            if root == self.paced_by {
+                self.paced_by = ROOT_TAG;
+                self.request_frame();
+            }
+        }
+    }
+
+    /// Tells the app what changed for all its windows together.
+    fn report_windows(&mut self) {
+        let mut known = Known {
+            is_visible: false,
+            is_focused: false,
+            is_assisted: false,
+        };
+        for window in self.windows() {
+            known.is_visible |= window.is_shown();
+            known.is_focused |= window.is_focused();
+            known.is_assisted |= window.is_assisted();
+        }
+        let last = mem::replace(&mut self.known, known);
+        if known.is_visible != last.is_visible {
+            self.runtime.set_visible(known.is_visible);
+        }
+        if known.is_focused != last.is_focused {
+            self.runtime.set_focused(known.is_focused);
+        }
+        if known.is_assisted != last.is_assisted {
+            self.runtime.set_assisted(known.is_assisted);
+        }
+    }
+
+    /// For what doesn't say which window it's in.
+    fn request_frame(&mut self) {
+        if let Some(window) = self.window(self.paced_by) {
+            window.request_frame();
+        }
+        if matches!(self.awaited, Awaited::Nothing) {
+            self.awaited = Awaited::Frame(Instant::now());
+        }
+    }
+
+    /// Asks the other windows for the frame if it's late, and returns when it would be.
+    fn check_frame(&mut self) -> Option<Instant> {
+        let Awaited::Frame(since) = self.awaited else {
+            return None;
+        };
+        if self.others.is_empty() {
+            return None;
+        }
+        let end = since + FRAME_PATIENCE;
+        if Instant::now() < end {
+            return Some(end);
+        }
+        self.awaited = Awaited::FrameOfAny;
+        self.windows().for_each(|window| window.request_redraw());
+        None
+    }
+
+    /// Has screen readers say something, which listen to the window with the keyboard.
+    fn announce(&mut self, text: &str, is_urgent: bool) {
+        let focused = self.others.iter_mut().find(|window| window.is_focused());
+        focused.unwrap_or(&mut self.main).announce(text, is_urgent);
+    }
+
+    fn find_image(&mut self, request: ImageRequest) {
+        match request {
+            ImageRequest::Size(source, promise) => {
+                self.images
+                    .measure(source, move |size| promise.settle(size));
+            }
+            ImageRequest::Prefetch(source, promise) => {
+                self.images
+                    .prefetch(source, move |is_kept| promise.settle(is_kept));
+            }
+            ImageRequest::Query(uris, promise) => {
+                self.images
+                    .query(uris, move |images| promise.resolve(images));
+            }
+        }
+    }
+}
+
+fn use_clipboard(clipboard: &Clipboard, request: ClipboardRequest) {
+    match request {
+        ClipboardRequest::Write(text) => clipboard.write(Board::Clipboard, text),
+        ClipboardRequest::Share(text) => clipboard.write(Board::Selection, text),
+        ClipboardRequest::Read(promise) => {
+            let answer = move |text: String| promise.resolve(&text);
+            clipboard.read(Board::Clipboard, answer);
+        }
+    }
+}
+
+impl ApplicationHandler for Host<'_> {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if self.running.is_none()
+            && self.ending.is_none()
+            && let Some(script) = &self.script
+        {
+            self.running = Some(self.open(event_loop, Some(script)));
+        }
+    }
+
+    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        // What's asked for meanwhile comes the next time, so that windows get their turn.
+        for wake in self.wakes.try_iter().collect::<Vec<_>>() {
+            self.wake(event_loop, wake);
+        }
+    }
+
+    fn window_event(&mut self, _: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(app) = &mut self.running else {
             return;
         };
@@ -727,7 +741,7 @@ impl ApplicationHandler<Wake> for Host<'_> {
         window.tell_assistance(&event);
         match event {
             WindowEvent::CloseRequested => {
-                let _ = self.proxy.send_event(Wake::CloseRequested(window.root()));
+                self.proxy.send(Wake::CloseRequested(window.root()));
             }
             WindowEvent::RedrawRequested => {
                 // Its size may be the same as before, and then this is all that Wayland
@@ -752,13 +766,13 @@ impl ApplicationHandler<Wake> for Host<'_> {
         }
     }
 
-    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+    fn new_events(&mut self, _: &dyn ActiveEventLoop, cause: StartCause) {
         if let (StartCause::ResumeTimeReached { .. }, Some(app)) = (cause, &mut self.running) {
             app.windows().for_each(|window| window.redraw_if_due());
         }
     }
 
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         if let Some(app) = &self.ending {
             if Instant::now() >= app.deadline {
                 event_loop.exit();
@@ -773,11 +787,5 @@ impl ApplicationHandler<Wake> for Host<'_> {
             changes.chain(frame).min()
         });
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
-    }
-
-    fn exiting(&mut self, _: &ActiveEventLoop) {
-        // The windows have to go before the event loop they belong to.
-        self.running = None;
-        self.ending = None;
     }
 }

@@ -11,11 +11,10 @@ use network::{Client, Event, Request, Sending};
 use runtime::{Debugger, DebuggerEvent, StackFrame};
 use serde::{Deserialize, Serialize};
 use url::Url;
-use winit::event_loop::EventLoopProxy;
 
 use crate::{
     App,
-    delegate::{Wake, describe, for_terminal, without_colors},
+    delegate::{Proxy, Wake, describe, for_terminal, without_colors},
     uncaught,
 };
 
@@ -32,7 +31,7 @@ pub fn url() -> Option<Url> {
 pub struct DevServer {
     client: Arc<Client>,
     url: Url,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
     loading: Option<Sending>,
     /// Whether a file changed since the script was asked for.
     is_edited: bool,
@@ -41,7 +40,7 @@ pub struct DevServer {
 }
 
 impl DevServer {
-    pub fn new(url: Url, proxy: EventLoopProxy<Wake>) -> Self {
+    pub fn new(url: Url, proxy: Proxy) -> Self {
         let client = Arc::new(Client::default());
         let messages = url.join("/messages").expect("it's a valid path");
         let messages = client.send(Request::get(messages), {
@@ -51,7 +50,7 @@ impl DevServer {
                     return;
                 };
                 for message in messages {
-                    let _ = proxy.send_event(match message {
+                    proxy.send(match message {
                         b'e' => Wake::Edited,
                         _ => Wake::Reload,
                     });
@@ -75,7 +74,7 @@ impl DevServer {
         let on_response = move |response| {
             let problem = match response {
                 Ok(Response { status: 200, data }) => {
-                    let _ = proxy.send_event(Wake::Script(data));
+                    proxy.send(Wake::Script(data));
                     return;
                 }
                 Ok(Response { data, .. }) => serde_json::from_slice(&data)
@@ -86,7 +85,7 @@ impl DevServer {
             let problem = problem.replace(&*folder.to_string_lossy(), "");
             let plain = without_colors(&problem);
             uncaught::report(&plain);
-            let _ = proxy.send_event(Wake::NoScript(plain));
+            proxy.send(Wake::NoScript(plain));
             eprintln!("error: {}", for_terminal(problem));
         };
         // Only the last one matters.
@@ -122,7 +121,7 @@ impl DevServer {
             .append_pair("app", app.id);
         let proxy = self.proxy.clone();
         Debugger::new(&url, app.id, app.title, move |event| {
-            let _ = proxy.send_event(match event {
+            proxy.send(match event {
                 DebuggerEvent::Paused(is_paused) => Wake::Paused(is_paused),
                 DebuggerEvent::Reload => Wake::Reload,
             });

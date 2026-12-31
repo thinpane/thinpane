@@ -72,14 +72,15 @@ pub fn window() -> Option<Window> {
 }
 
 /// Only for who runs the app, on the thread with its windows.
-pub fn set_window<W>(window: &Arc<W>)
-where
-    W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
-{
+///
+/// The window is open for as long as `alive` is.
+pub fn set_window(
+    window: &(impl HasWindowHandle + HasDisplayHandle),
+    alive: Arc<dyn Any + Send + Sync>,
+) {
     let (Ok(handle), Ok(display)) = (window.window_handle(), window.display_handle()) else {
         return;
     };
-    let alive: Arc<dyn Any + Send + Sync> = window.clone();
     *WINDOW.lock().unwrap() = Some(KnownWindow {
         window: handle.as_raw(),
         display: display.as_raw(),

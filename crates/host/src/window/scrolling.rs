@@ -12,8 +12,9 @@ use crate::{swipe::Swipe, tree::Throw};
 /// How far an arrow key scrolls, in logical pixels.
 pub(super) const SCROLL_STEP: f64 = 50.0;
 
-/// How far one click of a mouse wheel does. On Windows, that's as in Chromium.
-const WHEEL_STEP: f64 = if cfg!(windows) { 100.0 } else { 50.0 };
+/// How far one click of a mouse wheel does. Windows counts lines instead, usually three for each,
+/// and they're as high as in Chromium.
+const WHEEL_STEP: f64 = if cfg!(windows) { 100.0 / 3.0 } else { 50.0 };
 
 impl OpenWindow {
     pub(super) fn scroll(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
@@ -25,6 +26,7 @@ impl OpenWindow {
                 let delta = delta.to_logical::<f64>(self.window.scale_factor());
                 (Vec2::new(delta.x, delta.y), true)
             }
+            _ => return,
         };
         let is_pull = is_drag && self.move_pull(delta, phase);
         if is_pull || self.menu.is_some() {

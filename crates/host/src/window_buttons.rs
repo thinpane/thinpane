@@ -7,9 +7,8 @@ use std::{
 
 use native::{Emitter, Module};
 use serde::{Serialize, Serializer};
-use winit::event_loop::EventLoopProxy;
 
-use crate::delegate::Wake;
+use crate::delegate::{Proxy, Wake};
 
 /// One that windows have in their title bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,7 +49,7 @@ impl Default for Buttons {
 /// Returns those that GNOME has, and wakes the main thread when that changes. Other desktops
 /// don't have the setting.
 #[cfg(target_os = "linux")]
-pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
+pub fn follow(proxy: Proxy) -> impl FnOnce() -> Buttons {
     use std::{sync::mpsc::channel, thread, time::Duration};
 
     use crate::settings;
@@ -66,7 +65,7 @@ pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
             if let Ok(layout) = <&str>::try_from(value) {
                 let buttons = parse(layout);
                 let _ = sender.send(buttons);
-                let _ = proxy.send_event(Wake::WindowButtons(buttons));
+                proxy.send(Wake::WindowButtons(buttons));
             }
         });
     });
@@ -75,7 +74,7 @@ pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
 
 /// Elsewhere, they're always the same.
 #[cfg(not(target_os = "linux"))]
-pub fn follow(_: EventLoopProxy<Wake>) -> impl FnOnce() -> Buttons {
+pub fn follow(_: Proxy) -> impl FnOnce() -> Buttons {
     || {
         if cfg!(target_os = "macos") {
             // The system's own are there, even in title bars that apps draw.

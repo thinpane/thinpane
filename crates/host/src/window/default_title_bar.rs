@@ -8,14 +8,14 @@ use runtime::{ColorScheme, TextContext};
 use text::{Style, TextLayout};
 use winit::{
     dpi::LogicalSize,
-    event::{MouseButton, TouchPhase},
+    event::{FingerId, MouseButton, TouchPhase},
     window::Window,
 };
 
 use super::{OpenWindow, WindowShape};
 use crate::{
     delegate::Wake,
-    fingers::{DOUBLE_TAP_DISTANCE, FingerId},
+    fingers::DOUBLE_TAP_DISTANCE,
     input::{Clicks, DOUBLE_CLICK_DISTANCE, DRAG_DISTANCE, Frame},
     window_buttons::{Button, Buttons},
 };
@@ -99,17 +99,17 @@ pub struct DefaultTitleBar {
 }
 
 /// Makes a window that was just made larger by the title bar.
-pub fn make_room(window: &Window, shape: WindowShape) {
+pub fn make_room(window: &dyn Window, shape: WindowShape) {
     let height = HEIGHT as f32;
     let asked = LogicalSize::new(shape.width, shape.height);
-    let size: LogicalSize<f32> = window.inner_size().to_logical(window.scale_factor());
+    let size: LogicalSize<f32> = window.surface_size().to_logical(window.scale_factor());
     // Otherwise the system has chosen it.
     if size.cast::<u32>() == asked.cast::<u32>() {
         let size = LogicalSize::new(shape.width, shape.height + height);
-        let _ = window.request_inner_size(size);
+        let _ = window.request_surface_size(size.into());
     }
     let min_size = LogicalSize::new(shape.min_width, shape.min_height + height);
-    window.set_min_inner_size(Some(min_size));
+    window.set_min_surface_size(Some(min_size.into()));
 }
 
 impl DefaultTitleBar {
@@ -387,7 +387,7 @@ impl OpenWindow {
             Button::Minimize => self.window.set_minimized(true),
             Button::Maximize => self.window.set_maximized(!self.window.is_maximized()),
             Button::Close => {
-                let _ = self.proxy.send_event(Wake::CloseRequested(self.root()));
+                self.proxy.send(Wake::CloseRequested(self.root()));
             }
         }
     }

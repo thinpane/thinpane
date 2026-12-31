@@ -7,7 +7,6 @@ use runtime::{KeyPress, Modifiers};
 use winit::{
     event::{ElementState, KeyEvent},
     keyboard::{Key, NamedKey},
-    platform::modifier_supplement::KeyEventExtModifierSupplement,
 };
 
 use super::{OpenWindow, scrolling::SCROLL_STEP};
@@ -22,16 +21,14 @@ impl OpenWindow {
         if let Some(menu) = &mut self.menu {
             // The app doesn't hear of its release either.
             self.shortcut_keys.insert(event.physical_key, None);
-            if let Key::Named(key) = event.logical_key {
-                let pressed = menu.press_key(key);
-                self.use_menu(pressed);
-            }
+            let pressed = menu.press_key(&event.logical_key);
+            self.use_menu(pressed);
             return;
         }
         self.input_method.forget_kept();
         let press = Press {
             logical: &event.logical_key,
-            unmodified: &event.key_without_modifiers(),
+            unmodified: &event.key_without_modifiers,
             physical: event.physical_key,
             modifiers: self.pointer.modifiers(),
         };
@@ -62,27 +59,24 @@ impl OpenWindow {
         if ctrl || alt || meta {
             return;
         }
-        let Key::Named(key) = event.logical_key else {
-            return;
-        };
         let focused = self.tree.focused();
-        match (key, focused) {
-            (NamedKey::Tab, _) => {
+        match (event.logical_key.as_ref(), focused) {
+            (Key::Named(NamedKey::Tab), _) => {
                 let root = self.root();
                 self.tree.order(|| self.runtime.reading_order(root));
                 self.tree.move_focus(shift);
                 self.report_text();
             }
-            (NamedKey::ContextMenu, _) => self.open_menu_at_cursor(),
-            (NamedKey::F10, _) if shift => self.open_menu_at_cursor(),
-            (NamedKey::Enter | NamedKey::Space, Some(tag))
+            (Key::Named(NamedKey::ContextMenu), _) => self.open_menu_at_cursor(),
+            (Key::Named(NamedKey::F10), _) if shift => self.open_menu_at_cursor(),
+            (Key::Named(NamedKey::Enter) | Key::Character(" "), Some(tag))
                 if self.tree.focused_field().is_none() =>
             {
                 if !event.repeat {
                     self.runtime.press(tag);
                 }
             }
-            _ => {
+            (key, _) => {
                 if let Some(scroll) = key_scroll(key, shift)
                     && self.tree.scroll_with_key(scroll, Instant::now())
                 {
@@ -155,8 +149,13 @@ impl OpenWindow {
 }
 
 /// How a key scrolls, if it does.
-fn key_scroll(key: NamedKey, shift: bool) -> Option<KeyScroll> {
+fn key_scroll(key: Key<&str>, shift: bool) -> Option<KeyScroll> {
     let by = |x, y| KeyScroll::By(Vec2::new(x, y) * SCROLL_STEP);
+    let Key::Named(key) = key else {
+        return (key == Key::Character(" ")).then_some(KeyScroll::Page {
+            is_backwards: shift,
+        });
+    };
     Some(match key {
         NamedKey::ArrowUp => by(0.0, -1.0),
         NamedKey::ArrowDown => by(0.0, 1.0),
@@ -165,9 +164,6 @@ fn key_scroll(key: NamedKey, shift: bool) -> Option<KeyScroll> {
         NamedKey::PageUp => KeyScroll::Page { is_backwards: true },
         NamedKey::PageDown => KeyScroll::Page {
             is_backwards: false,
-        },
-        NamedKey::Space => KeyScroll::Page {
-            is_backwards: shift,
         },
         NamedKey::Home => KeyScroll::All { is_backwards: true },
         NamedKey::End => KeyScroll::All {

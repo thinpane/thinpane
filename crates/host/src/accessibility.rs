@@ -15,13 +15,12 @@ use kurbo::Rect;
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::WindowEvent,
-    event_loop::EventLoopProxy,
     raw_window_handle::HasWindowHandle,
     window::Window,
 };
 
 use crate::{
-    delegate::Wake,
+    delegate::{Proxy, Wake},
     menu::Menu,
     tree::{ROOT, ViewTree},
 };
@@ -43,7 +42,7 @@ type Told = Mutex<HashMap<NodeId, Node>>;
 
 impl Accessibility {
     /// The window must not have been shown yet. Its root view has the tag `root`.
-    pub fn new(window: &Window, root: i32, proxy: EventLoopProxy<Wake>) -> Self {
+    pub fn new(window: &dyn Window, root: i32, proxy: Proxy) -> Self {
         let told = Arc::<Told>::default();
         let start = Start {
             told: Arc::clone(&told),
@@ -68,16 +67,17 @@ impl Accessibility {
     }
 
     /// Has to be called with all events, before anything else is done with them.
-    pub fn handle(&mut self, window: &Window, event: &WindowEvent) {
+    pub fn handle(&mut self, window: &dyn Window, event: &WindowEvent) {
         match event {
             WindowEvent::Focused(is_focused) => self.adapter.set_focus(*is_focused),
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            WindowEvent::Moved(_) | WindowEvent::SurfaceResized(_) => {
                 // Wayland doesn't tell where windows are.
                 let outer = window.outer_position().unwrap_or_default();
-                let inner = window.inner_position().unwrap_or_default();
+                let surface = window.surface_position();
+                let inner = PhysicalPosition::new(outer.x + surface.x, outer.y + surface.y);
                 self.adapter.set_window_bounds(
                     bounds(outer, window.outer_size()),
-                    bounds(inner, window.inner_size()),
+                    bounds(inner, window.surface_size()),
                 );
             }
             _ => {}
@@ -172,14 +172,14 @@ fn bounds(position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> accesskit
 struct Start {
     told: Arc<Told>,
     root: i32,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
 }
 
 impl ActivationHandler for Start {
     /// The views are on the main thread, which is asked to describe them.
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.told.lock().unwrap().clear();
-        let _ = self.proxy.send_event(Wake::Accessibility(self.root));
+        self.proxy.send(Wake::Accessibility(self.root));
         None
     }
 }
@@ -187,23 +187,23 @@ impl ActivationHandler for Start {
 struct Stop {
     told: Arc<Told>,
     root: i32,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
 }
 
 impl DeactivationHandler for Stop {
     fn deactivate_accessibility(&mut self) {
         *self.told.lock().unwrap() = HashMap::new();
-        let _ = self.proxy.send_event(Wake::Accessibility(self.root));
+        self.proxy.send(Wake::Accessibility(self.root));
     }
 }
 
 struct Act {
     root: i32,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
 }
 
 impl ActionHandler for Act {
     fn do_action(&mut self, request: ActionRequest) {
-        let _ = self.proxy.send_event(Wake::Assist(self.root, request));
+        self.proxy.send(Wake::Assist(self.root, request));
     }
 }

@@ -9,7 +9,7 @@ use kurbo::{Affine, Point, Rect, RoundedRect, Size, Stroke, Vec2};
 use peniko::{Color, Fill};
 use runtime::TextContext;
 use text::{Style, TextLayout};
-use winit::keyboard::NamedKey;
+use winit::keyboard::{Key, NamedKey};
 
 use crate::{keys::Edit, words::WORDS};
 
@@ -195,17 +195,17 @@ impl Menu {
         Rect::new(inside.x0, y, inside.x1, y + self.row)
     }
 
-    pub fn press_key(&mut self, key: NamedKey) -> Pressed {
-        match key {
-            NamedKey::ArrowDown => self.highlight_next(false),
-            NamedKey::ArrowUp => self.highlight_next(true),
-            NamedKey::Home => self.highlight_first(),
-            NamedKey::End => {
+    pub fn press_key(&mut self, key: &Key) -> Pressed {
+        match key.as_ref() {
+            Key::Named(NamedKey::ArrowDown) => self.highlight_next(false),
+            Key::Named(NamedKey::ArrowUp) => self.highlight_next(true),
+            Key::Named(NamedKey::Home) => self.highlight_first(),
+            Key::Named(NamedKey::End) => {
                 self.highlighted = None;
                 self.highlight_next(true);
             }
-            NamedKey::Escape => return Pressed::Close,
-            NamedKey::Enter | NamedKey::Space => {
+            Key::Named(NamedKey::Escape) => return Pressed::Close,
+            Key::Named(NamedKey::Enter) | Key::Character(" ") => {
                 if let Some(index) = self.highlighted {
                     return Pressed::Pick(self.items[index].edit.clone());
                 }

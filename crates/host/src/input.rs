@@ -3,8 +3,9 @@ use std::time::{Duration, Instant};
 use kurbo::Point;
 use runtime::{Cursor, Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
 use winit::{
+    cursor::CursorIcon,
     event::MouseButton,
-    window::{CursorIcon, ResizeDirection, Window},
+    window::{ResizeDirection, Window},
 };
 
 use crate::tree::{Target, ViewTree};
@@ -86,7 +87,7 @@ impl Pointer {
     }
 
     /// Makes it look like the view under it wants.
-    pub fn update_cursor(&mut self, window: &Window) {
+    pub fn update_cursor(&mut self, window: &dyn Window) {
         let cursor = match self.frame {
             Some(Frame::Edge(edge)) => resize_cursor(edge),
             Some(Frame::TitleBar) => Cursor::Default,
@@ -94,14 +95,14 @@ impl Pointer {
         };
         if self.shown_cursor.replace(cursor) != Some(cursor) {
             if let Some(icon) = icon(cursor) {
-                window.set_cursor(icon);
+                window.set_cursor(icon.into());
             }
             window.set_cursor_visible(cursor != Cursor::None);
         }
     }
 
     /// Makes it look as usual, whatever is under it.
-    pub fn reset_cursor(&mut self, window: &Window) {
+    pub fn reset_cursor(&mut self, window: &dyn Window) {
         self.target = None;
         self.frame = None;
         self.update_cursor(window);
@@ -340,7 +341,7 @@ fn number(button: MouseButton) -> Option<(i32, i32)> {
         MouseButton::Right => Some((2, 2)),
         MouseButton::Back => Some((3, 8)),
         MouseButton::Forward => Some((4, 16)),
-        MouseButton::Other(_) => None,
+        _ => None,
     }
 }
 

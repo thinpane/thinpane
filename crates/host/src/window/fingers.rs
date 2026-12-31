@@ -5,31 +5,26 @@ use std::time::Instant;
 use kurbo::{Point, Vec2};
 use runtime::ScrollPhase;
 use text::Unit;
-use winit::event::{Touch, TouchPhase};
+use winit::event::{FingerId, TouchPhase};
 
 use super::{OpenWindow, title_bar::TitleBarPress};
-use crate::{
-    fingers::{FingerId, Lifted},
-    menu::Pressed,
-};
+use crate::{fingers::Lifted, menu::Pressed};
 
 /// Where the menu opens, for the finger not to hide it.
 const BELOW_FINGER: Vec2 = Vec2::new(0.0, 16.0);
 
 impl OpenWindow {
-    pub(super) fn handle_finger(&mut self, touch: &Touch) {
-        let position = self.position(touch.location);
-        let id = (touch.device_id, touch.id);
+    pub(super) fn handle_finger(&mut self, id: FingerId, phase: TouchPhase, position: Point) {
         // Those that were down before it opened aren't for it.
         if self.menu.is_some() && !self.fingers.contains(id) {
-            self.use_menu_with_finger(touch.phase, position);
+            self.use_menu_with_finger(phase, position);
             return;
         }
-        if self.touch_default_title_bar(id, touch.phase, position) {
+        if self.touch_default_title_bar(id, phase, position) {
             return;
         }
         let modifiers = self.pointer.modifiers();
-        match touch.phase {
+        match phase {
             TouchPhase::Started => {
                 // Systems only let the mouse move windows.
                 self.title_bar_press = TitleBarPress::None;
@@ -97,7 +92,7 @@ impl OpenWindow {
         self.report_swipe_end(tag, thrown.as_slice());
     }
 
-    fn cancel_finger(&mut self, id: FingerId) {
+    pub(super) fn cancel_finger(&mut self, id: FingerId) {
         let (tree, runtime) = (&self.tree, &self.runtime);
         let modifiers = self.pointer.modifiers();
         if let Some(tag) = self.fingers.cancel(id, modifiers, tree, runtime) {

@@ -15,6 +15,7 @@ mod title_bar;
 
 use std::{
     collections::HashMap,
+    num::NonZero,
     rc::Rc,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -32,13 +33,14 @@ use runtime::{
     WindowRequest, WindowShape, WindowState,
 };
 #[cfg(target_os = "linux")]
-use winit::platform::wayland::WindowAttributesExtWayland;
+use winit::platform::wayland::WindowAttributesWayland;
 use winit::{
     dpi::{LogicalSize, PhysicalPosition},
-    event::{ElementState, TouchPhase, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoopProxy},
+    event::{ButtonSource, ElementState, PointerKind, PointerSource, TouchPhase, WindowEvent},
+    event_loop::ActiveEventLoop,
     keyboard::PhysicalKey,
-    window::{Fullscreen, UserAttentionType, Window, WindowId},
+    monitor::Fullscreen,
+    window::{UserAttentionType, Window, WindowAttributes, WindowId},
 };
 
 use closing::{Answer, Closing};
@@ -53,7 +55,7 @@ use crate::{
     appearance,
     blink::Blink,
     clipboard::Clipboard,
-    delegate::{Place, Wake},
+    delegate::{Place, Proxy},
     downloads::Progress,
     fingers::Fingers,
     frames::Frames,
@@ -118,11 +120,11 @@ pub struct OpenWindow {
     clipboard: Rc<Clipboard>,
     /// While it's open, the mouse and the keyboard are only for it.
     menu: Option<Menu>,
-    proxy: EventLoopProxy<Wake>,
+    proxy: Proxy,
     /// What the menu, our title bar and the background look like.
     color_scheme: ColorScheme,
     background: Background,
-    window: Arc<Window>,
+    window: Arc<dyn Window>,
 }
 
 /// What stays when the app in a window starts again.
@@ -134,7 +136,7 @@ pub struct WindowParts {
     is_occluded: bool,
     is_focused: bool,
     input_method: InputMethod,
-    window: Arc<Window>,
+    window: Arc<dyn Window>,
 }
 
 /// What a window has of its app.
@@ -147,8 +149,8 @@ pub struct AppParts {
 
 impl WindowParts {
     /// A window that was just made.
-    pub fn new(window: Arc<Window>, accessibility: Accessibility) -> Self {
-        let size = window.inner_size();
+    pub fn new(window: Arc<dyn Window>, accessibility: Accessibility) -> Self {
+        let size = window.surface_size();
         let mut config = RendererConfig::default();
         if MAY_DRAW_FRAME {
             config.base_color = Some(Color::TRANSPARENT);
@@ -156,7 +158,12 @@ impl WindowParts {
         }
         let mut renderer = SkiaWindowRenderer::with_options(config);
         // On desktop this finishes before returning.
-        renderer.resume(window.clone(), size.width, size.height, || {});
+        renderer.resume(
+            Arc::new(Arc::clone(&window)),
+            size.width,
+            size.height,
+            || {},
+        );
         assert!(renderer.complete_resume(), "the renderer didn't start");
         Self {
             pointer: Pointer::default(),
@@ -170,8 +177,8 @@ impl WindowParts {
         }
     }
 
-    pub fn window(&self) -> &Window {
-        &self.window
+    pub fn window(&self) -> &dyn Window {
+        &*self.window
     }
 }
 
@@ -190,12 +197,12 @@ pub struct Opening<'a> {
 
 /// Makes a window for an app, without anything in it.
 pub fn create(
-    event_loop: &ActiveEventLoop,
+    event_loop: &dyn ActiveEventLoop,
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] app: &App,
     opening: &Opening,
     preferences: &Preferences,
-    proxy: EventLoopProxy<Wake>,
-) -> (Arc<Window>, Accessibility) {
+    proxy: Proxy,
+) -> (Arc<dyn Window>, Accessibility) {
     let WindowShape {
         width,
         height,
@@ -204,10 +211,10 @@ pub fn create(
         has_custom_title_bar,
     } = opening.shape;
     let theme = appearance::theme(preferences.color_scheme, opening.color_scheme);
-    let attributes = Window::default_attributes()
+    let attributes = WindowAttributes::default()
         .with_title(opening.title)
-        .with_inner_size(LogicalSize::new(width, height))
-        .with_min_inner_size(LogicalSize::new(min_width, min_height))
+        .with_surface_size(LogicalSize::new(width, height))
+        .with_min_surface_size(LogicalSize::new(min_width, min_height))
         .with_theme(theme)
         // Assistive tools have to know of it before it's shown.
         .with_visible(false);
@@ -218,21 +225,24 @@ pub fn create(
     };
     // How the desktop finds the app's name and icon.
     #[cfg(target_os = "linux")]
-    let attributes = WindowAttributesExtWayland::with_name(attributes, app.id, app.id)
-        .with_client_side_decorations(false);
+    let attributes = attributes.with_platform_attributes(Box::new(
+        WindowAttributesWayland::default()
+            .with_name(app.id, app.id)
+            .with_client_side_decorations(false),
+    ));
     let window = event_loop
         .create_window(attributes)
         .expect("failed to create a window");
+    let window = Arc::<dyn Window>::from(window);
     // The renderer has to start with the size that the window keeps.
-    let surroundings = surroundings(&window, has_custom_title_bar, false);
+    let surroundings = surroundings(&*window, has_custom_title_bar, false);
     if surroundings.title_bar() > 0.0 {
-        default_title_bar::make_room(&window, opening.shape);
+        default_title_bar::make_room(&*window, opening.shape);
     }
-    surroundings.apply(&window);
-    let accessibility = Accessibility::new(&window, opening.root, proxy);
+    surroundings.apply(&*window);
+    let accessibility = Accessibility::new(&*window, opening.root, proxy);
     window.set_visible(true);
-    let window = Arc::new(window);
-    native::set_window(&window);
+    native::set_window(&window, window.clone());
     (window, accessibility)
 }
 
@@ -243,15 +253,15 @@ impl OpenWindow {
         app: AppParts,
         parts: WindowParts,
         preferences: &Preferences,
-        proxy: EventLoopProxy<Wake>,
+        proxy: Proxy,
     ) -> Self {
         let mut tree = ViewTree::new(opening.root);
         tree.reduces_motion = preferences.reduced_motion;
         let has_custom_title_bar = opening.shape.has_custom_title_bar;
         // The last app may not have started.
-        title_bar::show(&parts.window, !has_custom_title_bar);
-        let surroundings = surroundings(&parts.window, has_custom_title_bar, parts.is_focused);
-        surroundings.apply(&parts.window);
+        title_bar::show(&*parts.window, !has_custom_title_bar);
+        let surroundings = surroundings(&*parts.window, has_custom_title_bar, parts.is_focused);
+        surroundings.apply(&*parts.window);
         parts.window.request_redraw();
         let window = Self {
             runtime: app.runtime,
@@ -289,14 +299,14 @@ impl OpenWindow {
             background: opening.background,
             window: parts.window,
         };
-        surroundings.let_through(&window.window, window.size());
+        surroundings.let_through(&*window.window, window.size());
         window
     }
 
     /// Takes the app out of it, to put another one in.
     pub fn into_parts(self, title: &str, preferences: &Preferences) -> WindowParts {
         let mut input_method = self.input_method;
-        input_method.set_field(&self.window, None, None);
+        input_method.set_field(&*self.window, None, None);
         self.window.set_title(title);
         self.window
             .set_theme(appearance::theme(preferences.color_scheme, None));
@@ -333,7 +343,7 @@ impl OpenWindow {
 
     /// Whether some of it can be seen, as far as the system tells.
     pub fn is_shown(&self) -> bool {
-        let size = self.window.inner_size();
+        let size = self.window.surface_size();
         let is_minimized = size.width == 0 || size.height == 0;
         !self.is_occluded && !is_minimized
     }
@@ -356,7 +366,7 @@ impl OpenWindow {
         self.problem = Some(problem);
         self.update_surroundings();
         // The app has none to move or close the window with.
-        title_bar::show(&self.window, true);
+        title_bar::show(&*self.window, true);
     }
 
     pub fn has_problem(&self) -> bool {
@@ -489,17 +499,18 @@ impl OpenWindow {
 
     /// Has to be called with all events, before anything else is done with them.
     pub fn tell_assistance(&mut self, event: &WindowEvent) {
-        self.accessibility.handle(&self.window, event);
+        self.accessibility.handle(&*self.window, event);
     }
 
     /// Whether an event is a press that lets JavaScript go on, as the app can't hear of it.
     pub fn resumes(&self, event: &WindowEvent) -> bool {
         self.paused.is_some()
             && match event {
-                WindowEvent::MouseInput { state, .. } => {
-                    *state == ElementState::Pressed && !self.is_on_title_bar()
-                }
-                WindowEvent::Touch(touch) => touch.phase == TouchPhase::Started,
+                WindowEvent::PointerButton {
+                    state: ElementState::Pressed,
+                    button,
+                    ..
+                } => matches!(button, ButtonSource::Touch { .. }) || !self.is_on_title_bar(),
                 _ => false,
             }
     }
@@ -507,7 +518,7 @@ impl OpenWindow {
     /// Does what the user wants with an event that's only about the window.
     pub fn handle(&mut self, event: WindowEvent, font_scale: f32) {
         match event {
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.resize(font_scale)
             }
             WindowEvent::Moved(_) => self.report_metrics(font_scale),
@@ -520,26 +531,58 @@ impl OpenWindow {
                     self.window.request_redraw();
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::PointerButton {
+                state,
+                position,
+                button: ButtonSource::Touch { finger_id, .. },
+                ..
+            } => {
+                let phase = match state {
+                    ElementState::Pressed => TouchPhase::Started,
+                    ElementState::Released => TouchPhase::Ended,
+                };
+                self.handle_finger(finger_id, phase, self.position(position));
+            }
+            WindowEvent::PointerMoved {
+                position,
+                source: PointerSource::Touch { finger_id, .. },
+                ..
+            } => self.handle_finger(finger_id, TouchPhase::Moved, self.position(position)),
+            // It's there once it presses.
+            WindowEvent::PointerEntered {
+                kind: PointerKind::Touch(_),
+                ..
+            } => {}
+            // It does so after it was lifted too, when there's nothing left to cancel.
+            WindowEvent::PointerLeft {
+                kind: PointerKind::Touch(finger_id),
+                ..
+            } => self.cancel_finger(finger_id),
+            // Pens are like the mouse.
+            WindowEvent::PointerEntered { position, .. }
+            | WindowEvent::PointerMoved { position, .. } => {
                 self.mouse_moved(self.position(position));
             }
-            WindowEvent::CursorLeft { .. } => self.mouse_left(),
+            WindowEvent::PointerLeft { .. } => self.mouse_left(),
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 self.pointer.set_modifiers(Modifiers {
                     ctrl: state.control_key(),
                     shift: state.shift_key(),
                     alt: state.alt_key(),
-                    meta: state.super_key(),
+                    meta: state.meta_key(),
                 });
             }
             // The app can't hear of it now.
-            WindowEvent::MouseInput { .. } if self.paused.is_some() && !self.is_on_title_bar() => {}
-            WindowEvent::MouseInput { state, button, .. } => match state {
-                ElementState::Pressed => self.press_mouse(button),
-                ElementState::Released => self.release_mouse(button),
-            },
-            WindowEvent::Touch(touch) => self.handle_finger(&touch),
+            WindowEvent::PointerButton { .. }
+                if self.paused.is_some() && !self.is_on_title_bar() => {}
+            WindowEvent::PointerButton { state, button, .. } => {
+                match (button.mouse_button(), state) {
+                    (Some(button), ElementState::Pressed) => self.press_mouse(button),
+                    (Some(button), ElementState::Released) => self.release_mouse(button),
+                    (None, _) => {}
+                }
+            }
             WindowEvent::KeyboardInput {
                 event,
                 // Those only repeat what was already pressed.
@@ -559,7 +602,7 @@ impl OpenWindow {
                 }
                 self.is_focused = is_focused;
                 if is_focused {
-                    native::set_window(&self.window);
+                    native::set_window(&self.window, self.window.clone());
                 }
                 self.update_surroundings();
                 self.report_metrics(font_scale);
@@ -586,7 +629,7 @@ impl OpenWindow {
         self.frames.forget();
         self.report_state();
         self.report_metrics(font_scale);
-        self.surroundings.let_through(&self.window, self.size());
+        self.surroundings.let_through(&*self.window, self.size());
         self.find_frame();
         self.window.request_redraw();
     }
@@ -595,7 +638,7 @@ impl OpenWindow {
     /// moved to one.
     pub fn report_metrics(&mut self, font_scale: f32) {
         let direction = self.metrics.direction;
-        let metrics = metrics(&self.window, self.size(), font_scale, direction);
+        let metrics = metrics(&*self.window, self.size(), font_scale, direction);
         // A minimized window on Windows has no size. The app keeps its layout.
         if metrics != self.metrics && metrics.width > 0.0 && metrics.height > 0.0 {
             self.metrics = metrics;
@@ -620,11 +663,11 @@ impl OpenWindow {
     /// Has to be called when what they depend on may have changed.
     fn update_surroundings(&mut self) {
         let has_custom_title_bar = self.has_custom_title_bar && self.problem.is_none();
-        let surroundings = surroundings(&self.window, has_custom_title_bar, self.is_focused);
+        let surroundings = surroundings(&*self.window, has_custom_title_bar, self.is_focused);
         if surroundings != self.surroundings {
             self.surroundings = surroundings;
-            surroundings.apply(&self.window);
-            surroundings.let_through(&self.window, self.size());
+            surroundings.apply(&*self.window);
+            surroundings.let_through(&*self.window, self.size());
             self.frames.forget();
             self.window.request_redraw();
         }
@@ -642,7 +685,8 @@ impl OpenWindow {
     /// The app's, in logical pixels.
     fn size(&self) -> Size {
         let scale = self.window.scale_factor();
-        self.surroundings.app_size(self.window.inner_size(), scale)
+        self.surroundings
+            .app_size(self.window.surface_size(), scale)
     }
 
     /// Where something is in the app, from where it is in its surface.
@@ -655,7 +699,7 @@ impl OpenWindow {
     /// `runs_app` is whether animations and what else waits for a frame run with those of
     /// this window.
     pub fn draw(&mut self, images: &mut ImageLoader, runs_app: bool) {
-        let physical = self.window.inner_size();
+        let physical = self.window.surface_size();
         if physical.width == 0 || physical.height == 0 {
             return;
         }
@@ -698,13 +742,13 @@ impl OpenWindow {
         self.update_input_method();
         if let Some(area) = self.tree.cursor_area() {
             let area = area + self.surroundings.origin();
-            self.input_method.set_area(&self.window, area);
+            self.input_method.set_area(&*self.window, area);
         }
         let cursor = self.tree.cursor().filter(|_| self.is_focused);
         self.tree.shows_cursor = self.blink.update(cursor, now);
         if self.menu.is_none() && !self.tree.is_dragging_scrollbar() {
             self.pointer.follow_views(&self.tree, &self.runtime);
-            self.pointer.update_cursor(&self.window);
+            self.pointer.update_cursor(&*self.window);
             self.tree
                 .hover_scrollbar(self.pointer.target(), self.pointer.position());
         }
@@ -763,8 +807,9 @@ impl OpenWindow {
     /// How long the screen shows each frame.
     fn frame_interval(&self) -> Duration {
         let monitor = self.window.current_monitor();
-        let rate = monitor.and_then(|monitor| monitor.refresh_rate_millihertz());
-        let rate = rate.filter(|rate| *rate > 0).unwrap_or(60_000);
+        let rate =
+            monitor.and_then(|monitor| monitor.current_video_mode()?.refresh_rate_millihertz());
+        let rate = rate.map_or(60_000, NonZero::get);
         Duration::from_secs(1000) / rate
     }
 
@@ -867,7 +912,7 @@ fn draw_app(
 }
 
 /// What should be around the app, as far as that's up to us.
-fn surroundings(window: &Window, has_custom_title_bar: bool, is_focused: bool) -> Surroundings {
+fn surroundings(window: &dyn Window, has_custom_title_bar: bool, is_focused: bool) -> Surroundings {
     if !MAY_DRAW_FRAME || window.is_decorated() || window.fullscreen().is_some() {
         return Surroundings::default();
     }
@@ -884,14 +929,14 @@ fn surroundings(window: &Window, has_custom_title_bar: bool, is_focused: bool) -
 }
 
 /// How large an app is that hasn't been put in its window yet, in logical pixels.
-pub fn size(window: &Window, has_custom_title_bar: bool) -> Size {
+pub fn size(window: &dyn Window, has_custom_title_bar: bool) -> Size {
     let surroundings = surroundings(window, has_custom_title_bar, false);
-    surroundings.app_size(window.inner_size(), window.scale_factor())
+    surroundings.app_size(window.surface_size(), window.scale_factor())
 }
 
 /// `size` is the app's, in logical pixels.
 pub fn metrics(
-    window: &Window,
+    window: &dyn Window,
     size: Size,
     font_scale: f32,
     direction: LayoutDirection,
@@ -902,7 +947,8 @@ pub fn metrics(
     let screen = window
         .current_monitor()
         .or_else(|| window.available_monitors().next())
-        .map_or(size, |monitor| monitor.size().to_logical(scale));
+        .and_then(|monitor| monitor.current_video_mode())
+        .map_or(size, |mode| mode.size().to_logical(scale));
     WindowMetrics {
         width: size.width,
         height: size.height,

@@ -1,13 +1,11 @@
 //! Follows how large the user wants text.
 
-use winit::event_loop::EventLoopProxy;
-
-use crate::delegate::Wake;
+use crate::delegate::{Proxy, Wake};
 
 /// Returns how much larger than usual it should be, and wakes the main thread when that
 /// changes.
 #[cfg(any(target_os = "linux", windows))]
-pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> f32 {
+pub fn follow(proxy: Proxy) -> impl FnOnce() -> f32 {
     use std::{sync::mpsc::channel, thread, time::Duration};
 
     /// How long the window waits for it, as for the other settings.
@@ -18,7 +16,7 @@ pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> f32 {
         // Other desktops than GNOME may not have it. Then text has its usual size.
         let _ = system::watch(|scale| {
             let _ = sender.send(scale);
-            let _ = proxy.send_event(Wake::TextSize(scale));
+            proxy.send(Wake::TextSize(scale));
         });
     });
     move || first.recv_timeout(TIMEOUT).unwrap_or(1.0)
@@ -26,7 +24,7 @@ pub fn follow(proxy: EventLoopProxy<Wake>) -> impl FnOnce() -> f32 {
 
 /// Not supported yet, so text always has its usual size.
 #[cfg(not(any(target_os = "linux", windows)))]
-pub fn follow(_: EventLoopProxy<Wake>) -> impl FnOnce() -> f32 {
+pub fn follow(_: Proxy) -> impl FnOnce() -> f32 {
     || 1.0
 }
 

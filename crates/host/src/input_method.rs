@@ -4,7 +4,9 @@
 use kurbo::Rect;
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
-    window::{ImePurpose, Window},
+    window::{
+        ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData, Window,
+    },
 };
 
 #[derive(Default)]
@@ -26,20 +28,32 @@ pub struct Field {
 impl InputMethod {
     /// Tells it which `TextInput` has the focus. If a text was left unfinished, it
     /// starts again.
-    pub fn set_field(&mut self, window: &Window, field: Option<Field>, unfinished: Option<String>) {
+    pub fn set_field(
+        &mut self,
+        window: &dyn Window,
+        field: Option<Field>,
+        unfinished: Option<String>,
+    ) {
         if self.field == field && unfinished.is_none() {
             return;
         }
         if self.field.is_some() {
-            window.set_ime_allowed(false);
+            request(window, ImeRequest::Disable);
         }
         if let Some(field) = field {
-            window.set_ime_purpose(if field.is_secret {
+            let purpose = if field.is_secret {
                 ImePurpose::Password
             } else {
                 ImePurpose::Normal
-            });
-            window.set_ime_allowed(true);
+            };
+            let capabilities = ImeCapabilities::new()
+                .with_hint_and_purpose()
+                .with_cursor_area();
+            // Where the cursor is follows.
+            let data = at(Rect::ZERO).with_hint_and_purpose(ImeHint::NONE, purpose);
+            let start = ImeEnableRequest::new(capabilities, data);
+            let start = start.expect("the data is for what it can do");
+            request(window, ImeRequest::Enable(start));
         }
         self.field = field;
         self.area = None;
@@ -49,12 +63,9 @@ impl InputMethod {
     }
 
     /// Tells it where the cursor is in the window, to show suggestions next to it.
-    pub fn set_area(&mut self, window: &Window, area: Rect) {
+    pub fn set_area(&mut self, window: &dyn Window, area: Rect) {
         if self.field.is_some() && self.area.replace(area) != Some(area) {
-            window.set_ime_cursor_area(
-                LogicalPosition::new(area.x0, area.y0),
-                LogicalSize::new(area.width(), area.height()),
-            );
+            request(window, ImeRequest::Update(at(area)));
         }
     }
 
@@ -72,5 +83,18 @@ impl InputMethod {
     /// themselves when they have to stop, and it would be there twice.
     pub fn is_kept(&mut self, text: &str) -> bool {
         self.kept.take().as_deref() == Some(text)
+    }
+}
+
+fn at(area: Rect) -> ImeRequestData {
+    ImeRequestData::default().with_cursor_area(
+        LogicalPosition::new(area.x0, area.y0).into(),
+        LogicalSize::new(area.width(), area.height()).into(),
+    )
+}
+
+fn request(window: &dyn Window, request: ImeRequest) {
+    if let Err(error) = window.request_ime_update(request) {
+        eprintln!("warning: failed to use the input method: {error}");
     }
 }

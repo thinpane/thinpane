@@ -44,14 +44,14 @@ pub struct Shortcut {
 #[derive(Debug, PartialEq)]
 enum ShortcutKey {
     Named(NamedKey),
-    /// A lowercase letter or a digit.
+    /// A lowercase letter, a digit or a space.
     Letter(char),
     /// Which modifiers it takes to type it depends on the keyboard.
     Symbol(char),
 }
 
 /// Their names are those of the web.
-const NAMED: [NamedKey; 27] = [
+const NAMED: [NamedKey; 26] = [
     NamedKey::ArrowDown,
     NamedKey::ArrowLeft,
     NamedKey::ArrowRight,
@@ -77,7 +77,6 @@ const NAMED: [NamedKey; 27] = [
     NamedKey::Insert,
     NamedKey::PageDown,
     NamedKey::PageUp,
-    NamedKey::Space,
     NamedKey::Tab,
 ];
 
@@ -140,6 +139,9 @@ impl ShortcutKey {
             if !character.is_whitespace() && !character.is_control() {
                 return Ok(Self::Symbol(character));
             }
+        }
+        if name == "Space" {
+            return Ok(Self::Letter(' '));
         }
         NAMED
             .into_iter()

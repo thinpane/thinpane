@@ -41,8 +41,7 @@ sys-locale = "0.3.2"
 text = { path = "../text" }
 unicode-segmentation = "1.14"
 url = "2.5.9"
-winit = { version = "0.30.13", default-features = false, features = [
-    "rwh_06",
+winit = { version = "0.31.0-beta.5", default-features = false, features = [
     "wayland",
     "wayland-dlopen",
 ] }

@@ -111,7 +111,7 @@ impl OpenWindow {
         let (root, proxy) = (self.root(), self.proxy.clone());
         self.clipboard.read(board, move |text| {
             if !text.is_empty() {
-                let _ = proxy.send_event(Wake::Paste(root, place, text));
+                proxy.send(Wake::Paste(root, place, text));
             }
         });
     }
@@ -151,6 +151,8 @@ impl OpenWindow {
                     self.tree.commit(&text);
                 }
             }
+            // It isn't told what's there, which it has to know for that.
+            Ime::DeleteSurrounding { .. } => return,
             // The window may have lost the keyboard.
             Ime::Disabled => self.tree.interrupt_composing(),
         }
@@ -161,7 +163,8 @@ impl OpenWindow {
     pub(super) fn update_input_method(&mut self) {
         let unfinished = self.tree.take_interrupted();
         let field = self.tree.typing_field().filter(|_| self.menu.is_none());
-        self.input_method.set_field(&self.window, field, unfinished);
+        self.input_method
+            .set_field(&*self.window, field, unfinished);
     }
 
     /// Has to be called after a `TextInput` or the focus may have changed.

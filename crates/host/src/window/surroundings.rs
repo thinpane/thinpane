@@ -65,7 +65,7 @@ pub struct Surroundings {
 impl Surroundings {
     /// The shadow that a window should have when it's up to us.
     #[cfg(target_os = "linux")]
-    pub fn of(window: &Window, is_focused: bool) -> Self {
+    pub fn of(window: &dyn Window, is_focused: bool) -> Self {
         let tiled = window.tiled_edges().expect("it's a Wayland window");
         let margin = |is_tiled| if is_tiled { 0 } else { MARGIN };
         Self {
@@ -79,7 +79,7 @@ impl Surroundings {
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn of(_: &Window, _: bool) -> Self {
+    pub fn of(_: &dyn Window, _: bool) -> Self {
         Self::default()
     }
 
@@ -98,7 +98,7 @@ impl Surroundings {
 
     /// Makes room for them. The window keeps its size.
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
-    pub fn apply(self, window: &Window) {
+    pub fn apply(self, window: &dyn Window) {
         #[cfg(target_os = "linux")]
         {
             window.set_content_margin(self.left, self.top, self.right, self.bottom);
@@ -109,7 +109,7 @@ impl Surroundings {
     /// Lets the mouse and fingers through where there's only the shadow. Has to be called
     /// when the window's size has changed.
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
-    pub fn let_through(self, window: &Window, size: Size) {
+    pub fn let_through(self, window: &dyn Window, size: Size) {
         #[cfg(target_os = "linux")]
         {
             let grip = |margin: u32| margin.min(GRIP) as i32;

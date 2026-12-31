@@ -5,9 +5,12 @@ use std::{sync::mpsc::channel, time::Duration};
 use mundy::{AccentColor, Contrast, Interest, ReducedMotion, Subscription};
 use peniko::Color;
 use runtime::{ColorScheme, Preferences};
-use winit::{event_loop::EventLoopProxy, window::Theme};
+use winit::window::Theme;
 
-use crate::{Background, delegate::Wake};
+use crate::{
+    Background,
+    delegate::{Proxy, Wake},
+};
 
 /// How long the window waits to know them. They're known in a few milliseconds,
 /// unless the desktop is still starting, and the app follows them later as well.
@@ -18,7 +21,7 @@ const ACCENT_COLOR: u32 = 0xff1c_71d8;
 
 /// Returns the preferences, and wakes the main thread when they change for as long as the
 /// subscription is kept. It has to be called on the main thread.
-pub fn follow_preferences(proxy: EventLoopProxy<Wake>) -> (Preferences, Subscription) {
+pub fn follow_preferences(proxy: Proxy) -> (Preferences, Subscription) {
     let (sender, first) = channel();
     let interest = Interest::ColorScheme
         | Interest::Contrast
@@ -38,7 +41,7 @@ pub fn follow_preferences(proxy: EventLoopProxy<Wake>) -> (Preferences, Subscrip
         };
         // Only the first is waited for. Telling the app twice changes nothing.
         let _ = sender.send(preferences);
-        let _ = proxy.send_event(Wake::Preferences(preferences));
+        proxy.send(Wake::Preferences(preferences));
     });
     let preferences = first.recv_timeout(TIMEOUT).unwrap_or(Preferences {
         color_scheme: ColorScheme::Light,

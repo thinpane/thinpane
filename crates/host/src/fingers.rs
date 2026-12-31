@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Point, Vec2};
 use runtime::{Modifiers, PointerAction, PointerEvent, Runtime, Touch, TouchPhase};
-use winit::event::DeviceId;
+use winit::event::FingerId;
 
 use crate::{
     input::{Clicks, MAIN, pointer_event, touch},
@@ -21,9 +21,6 @@ pub const DOUBLE_TAP_DISTANCE: f64 = 20.0;
 
 /// How long a finger has to stay for the menu of a text.
 const HOLD_TIME: Duration = Duration::from_millis(500);
-
-/// What the system calls a finger.
-pub type FingerId = (DeviceId, u64);
 
 /// Those that press something in the app, or scroll it.
 #[derive(Default)]

@@ -99,7 +99,7 @@ impl OpenWindow {
         self.pointer.place(position);
         self.find_frame();
         self.pointer.report_position(&self.tree, &self.runtime);
-        self.pointer.update_cursor(&self.window);
+        self.pointer.update_cursor(&*self.window);
         self.touch_scrollbars();
     }
 

@@ -3,7 +3,10 @@ use std::{
     fmt::Write as _,
     io::{self, IsTerminal},
     path::Path,
-    sync::{Arc, Mutex, OnceLock, mpsc::Sender},
+    sync::{
+        Arc, Mutex, OnceLock,
+        mpsc::{Receiver, Sender, channel},
+    },
 };
 
 use accesskit::ActionRequest;
@@ -75,6 +78,27 @@ pub enum Wake {
     Script(Vec<u8>),
 }
 
+/// Asks things of the main thread, from any other.
+#[derive(Clone)]
+pub struct Proxy {
+    wakes: Sender<Wake>,
+    event_loop: EventLoopProxy,
+}
+
+impl Proxy {
+    /// Also returns where what's asked comes, whenever the event loop says that it woke up.
+    pub fn new(event_loop: EventLoopProxy) -> (Self, Receiver<Wake>) {
+        let (wakes, received) = channel();
+        (Self { wakes, event_loop }, received)
+    }
+
+    pub fn send(&self, wake: Wake) {
+        // It fails only once the event loop is gone, when nothing is shown.
+        let _ = self.wakes.send(wake);
+        self.event_loop.wake_up();
+    }
+}
+
 /// Where to paste.
 #[derive(Debug, Clone, Copy)]
 pub enum Place {
@@ -85,7 +109,7 @@ pub enum Place {
 }
 
 pub struct HostDelegate {
-    pub proxy: EventLoopProxy<Wake>,
+    pub proxy: Proxy,
     /// In development mode.
     pub sources: Option<Sources>,
     pub shortcuts: Arc<Mutex<Shortcuts>>,
@@ -159,34 +183,33 @@ impl Delegate for HostDelegate {
         {
             let failure = without_colors(&format!("{message}\n\n{text}"));
             let _ = self.failure.set(failure);
-            let _ = self.proxy.send_event(Wake::Failed);
+            self.proxy.send(Wake::Failed);
         }
         eprint!("{}", for_terminal(text));
     }
 
     fn transaction_ready(&self, window: i32) {
-        // It fails only once the event loop is gone, when nothing is shown.
-        let _ = self.proxy.send_event(Wake::Changed(window));
+        self.proxy.send(Wake::Changed(window));
     }
 
     fn frame_requested(&self) {
-        let _ = self.proxy.send_event(Wake::Frame);
+        self.proxy.send(Wake::Frame);
     }
 
     fn finished(&self) {
-        let _ = self.proxy.send_event(Wake::Finished);
+        self.proxy.send(Wake::Finished);
     }
 
     fn image_requested(&self, request: ImageRequest) {
-        let _ = self.proxy.send_event(Wake::Image(request));
+        self.proxy.send(Wake::Image(request));
     }
 
     fn color_scheme_chosen(&self, color_scheme: Option<ColorScheme>) {
-        let _ = self.proxy.send_event(Wake::ColorSchemeChosen(color_scheme));
+        self.proxy.send(Wake::ColorSchemeChosen(color_scheme));
     }
 
     fn clipboard_requested(&self, request: ClipboardRequest) {
-        let _ = self.proxy.send_event(Wake::Clipboard(request));
+        self.proxy.send(Wake::Clipboard(request));
     }
 
     fn link_requested(&self, request: LinkRequest) {
@@ -194,17 +217,15 @@ impl Delegate for HostDelegate {
     }
 
     fn announcement_requested(&self, text: String, is_urgent: bool) {
-        let _ = self
-            .proxy
-            .send_event(Wake::Announcement { text, is_urgent });
+        self.proxy.send(Wake::Announcement { text, is_urgent });
     }
 
     fn reload_requested(&self) {
-        let _ = self.proxy.send_event(Wake::Reload);
+        self.proxy.send(Wake::Reload);
     }
 
     fn errors_requested(&self) {
-        let _ = self.proxy.send_event(Wake::Errors);
+        self.proxy.send(Wake::Errors);
     }
 
     fn add_shortcut(
@@ -228,7 +249,7 @@ impl Delegate for HostDelegate {
 
     fn window_requested(&self, window: i32, request: WindowRequest) {
         let _ = self.window_requests.send((window, request));
-        let _ = self.proxy.send_event(Wake::Windows);
+        self.proxy.send(Wake::Windows);
     }
 }
 
