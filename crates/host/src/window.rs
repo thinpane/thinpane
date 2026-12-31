@@ -54,7 +54,6 @@ use crate::{
     accessibility::Accessibility,
     appearance,
     blink::Blink,
-    clipboard::Clipboard,
     delegate::{Place, Proxy},
     downloads::Progress,
     fingers::Fingers,
@@ -116,8 +115,6 @@ pub struct OpenWindow {
     /// When something in it changes by itself.
     next_change: Option<Instant>,
     input_method: InputMethod,
-    /// The app's.
-    clipboard: Rc<Clipboard>,
     /// While it's open, the mouse and the keyboard are only for it.
     menu: Option<Menu>,
     proxy: Proxy,
@@ -142,7 +139,6 @@ pub struct WindowParts {
 /// What a window has of its app.
 pub struct AppParts {
     pub runtime: Rc<Runtime>,
-    pub clipboard: Rc<Clipboard>,
     pub shortcuts: Arc<Mutex<Shortcuts>>,
     pub metrics: WindowMetrics,
 }
@@ -292,7 +288,6 @@ impl OpenWindow {
             frames: Frames::default(),
             next_change: None,
             input_method: parts.input_method,
-            clipboard: app.clipboard,
             menu: None,
             proxy,
             color_scheme: opening.color_scheme.unwrap_or(preferences.color_scheme),

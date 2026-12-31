@@ -47,14 +47,10 @@ winit = { version = "0.31.0-beta.5", default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-smithay-clipboard = "0.7.3"
 zbus = { version = "5.19", default-features = false, features = [
     "blocking-api",
     "tokio",
 ] }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-arboard = { version = "3.7.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["UI_ViewManagement"] }

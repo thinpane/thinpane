@@ -130,6 +130,11 @@ fn keeps_running_while_another_app_hangs() {
     press(&mut app, &[Key::V]);
     app.wait_for(has_length(1));
 
+    // Whoever waits for the text gets an answer in the end.
+    app.offer_nothing(Board::Clipboard);
+    app.click(100, 180);
+    app.wait_for(has_length(0));
+
     // Neither does it keep the app from closing.
     app.offer_nothing(Board::Clipboard);
     press(&mut app, &[Key::V]);

@@ -14,8 +14,7 @@ use cache::Cache;
 use native::Native;
 use network::Client;
 use runtime::{
-    ClipboardRequest, ColorScheme, Debugger, ImageRequest, Preferences, ROOT_TAG, Runtime,
-    WindowRequest, WindowShape,
+    ColorScheme, Debugger, ImageRequest, Preferences, ROOT_TAG, Runtime, WindowRequest, WindowShape,
 };
 use text::FontFile;
 use url::Url;
@@ -29,7 +28,7 @@ use winit::{
 
 use crate::{
     App, TitleBar, appearance,
-    clipboard::{Board, Clipboard},
+    clipboard::Clipboard,
     delegate::{HostDelegate, Proxy, Wake},
     development::DevServer,
     direction,
@@ -86,6 +85,7 @@ pub fn run(
         debugger,
         proxy,
         wakes,
+        clipboard: Clipboard::default(),
         preferences,
         font_scale: font_scale(),
         buttons: buttons(),
@@ -110,6 +110,7 @@ struct Host<'a> {
     debugger: Option<Debugger>,
     proxy: Proxy,
     wakes: Receiver<Wake>,
+    clipboard: Clipboard,
     preferences: Preferences,
     /// How much larger than usual the user wants text.
     font_scale: f32,
@@ -122,8 +123,6 @@ struct Host<'a> {
 
 /// An app without windows, which finishes what it does.
 struct EndingApp {
-    /// What it copies has to last.
-    clipboard: Rc<Clipboard>,
     /// Stops when it's dropped.
     _runtime: Rc<Runtime>,
     /// When it ends even if it hasn't finished.
@@ -135,7 +134,6 @@ struct RunningApp {
     failure: Arc<OnceLock<String>>,
     images: ImageLoader,
     buttons: Reporter,
-    clipboard: Rc<Clipboard>,
     shortcuts: Arc<Mutex<Shortcuts>>,
     /// The app's choice, if it doesn't follow the system.
     color_scheme: Option<ColorScheme>,
@@ -190,9 +188,8 @@ impl Host<'_> {
             &self.preferences,
             self.proxy.clone(),
         );
-        let clipboard = Rc::new(Clipboard::new(event_loop.owned_display_handle()));
         // The app starts on its own thread while the renderer does on this one.
-        let app = self.start_app(script, clipboard, &*window);
+        let app = self.start_app(script, &*window);
         self.show_app(app, WindowParts::new(window, accessibility))
     }
 
@@ -227,7 +224,6 @@ impl Host<'_> {
     fn reload(&self, running: RunningApp, script: Option<&[u8]>) -> RunningApp {
         let RunningApp {
             images,
-            clipboard,
             runtime,
             main,
             others,
@@ -237,7 +233,7 @@ impl Host<'_> {
         let window = main.into_parts(self.app.title, &self.preferences);
         // This ends the old app.
         drop((runtime, images));
-        let app = self.start_app(script, clipboard, window.window());
+        let app = self.start_app(script, window.window());
         let mut running = self.show_app(app, window);
         running.main.report_state();
         running
@@ -256,7 +252,6 @@ impl Host<'_> {
             failure,
             images,
             buttons,
-            clipboard: Rc::clone(&parts.clipboard),
             shortcuts: Arc::clone(&parts.shortcuts),
             color_scheme: None,
             window_requests,
@@ -280,12 +275,7 @@ impl Host<'_> {
         }
     }
 
-    fn start_app(
-        &self,
-        script: Option<&[u8]>,
-        clipboard: Rc<Clipboard>,
-        window: &dyn Window,
-    ) -> StartedApp {
+    fn start_app(&self, script: Option<&[u8]>, window: &dyn Window) -> StartedApp {
         let (direction, i18n_manager) = direction::start(self.app.id);
         let size = window::size(window, self.app.title_bar == TitleBar::Custom);
         let metrics = window::metrics(window, size, self.font_scale, direction);
@@ -356,7 +346,6 @@ impl Host<'_> {
             window_requests,
             parts: AppParts {
                 runtime: Rc::new(runtime),
-                clipboard,
                 shortcuts,
                 metrics,
             },
@@ -410,12 +399,7 @@ impl Host<'_> {
             event_loop.exit();
             return;
         }
-        let RunningApp {
-            clipboard,
-            runtime,
-            known,
-            ..
-        } = app;
+        let RunningApp { runtime, known, .. } = app;
         if known.is_visible {
             runtime.set_visible(false);
         }
@@ -424,7 +408,6 @@ impl Host<'_> {
         }
         runtime.finish();
         self.ending = Some(EndingApp {
-            clipboard,
             _runtime: runtime,
             deadline: Instant::now() + END_PATIENCE,
         });
@@ -467,7 +450,6 @@ impl Host<'_> {
             &opening,
             AppParts {
                 runtime: Rc::clone(&app.runtime),
-                clipboard: Rc::clone(&app.clipboard),
                 shortcuts: Arc::clone(&app.shortcuts),
                 metrics,
             },
@@ -479,10 +461,10 @@ impl Host<'_> {
 
     /// Does what another thread asked for.
     fn wake(&mut self, event_loop: &dyn ActiveEventLoop, wake: Wake) {
-        if let Some(app) = &self.ending {
+        if self.ending.is_some() {
             match wake {
                 Wake::Finished => event_loop.exit(),
-                Wake::Clipboard(request) => use_clipboard(&app.clipboard, request),
+                Wake::Clipboard(request) => self.clipboard.handle(event_loop, request),
                 _ => {}
             }
             return;
@@ -521,6 +503,7 @@ impl Host<'_> {
                 }
             }
             (Wake::Windows, _) => self.handle_window_requests(event_loop),
+            (Wake::Clipboard(request), _) => self.clipboard.handle(event_loop, request),
             (Wake::Finished, _) | (_, None) => {}
             (Wake::Failed, Some(app)) => {
                 // It may have been the last app's.
@@ -571,7 +554,6 @@ impl Host<'_> {
                     window.assist(&request);
                 }
             }
-            (Wake::Clipboard(request), Some(app)) => use_clipboard(&app.clipboard, request),
             (Wake::Paste(root, place, text), Some(app)) => {
                 if let Some(window) = app.window(root) {
                     window.paste_text(place, &text);
@@ -701,17 +683,6 @@ impl RunningApp {
     }
 }
 
-fn use_clipboard(clipboard: &Clipboard, request: ClipboardRequest) {
-    match request {
-        ClipboardRequest::Write(text) => clipboard.write(Board::Clipboard, text),
-        ClipboardRequest::Share(text) => clipboard.write(Board::Selection, text),
-        ClipboardRequest::Read(promise) => {
-            let answer = move |text: String| promise.resolve(&text);
-            clipboard.read(Board::Clipboard, answer);
-        }
-    }
-}
-
 impl ApplicationHandler for Host<'_> {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.running.is_none()
@@ -730,6 +701,10 @@ impl ApplicationHandler for Host<'_> {
     }
 
     fn window_event(&mut self, _: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let WindowEvent::DataTransferReceived { serial, value, .. } = &event {
+            self.clipboard.receive(*serial, &**value);
+            return;
+        }
         let Some(app) = &mut self.running else {
             return;
         };
@@ -773,11 +748,13 @@ impl ApplicationHandler for Host<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let paste = self.clipboard.check_time();
         if let Some(app) = &self.ending {
             if Instant::now() >= app.deadline {
                 event_loop.exit();
             }
-            event_loop.set_control_flow(ControlFlow::WaitUntil(app.deadline));
+            let next = paste.map_or(app.deadline, |paste| paste.min(app.deadline));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(next));
             return;
         }
         let next = self.running.as_mut().and_then(|app| {
@@ -786,6 +763,7 @@ impl ApplicationHandler for Host<'_> {
             let changes = app.windows().filter_map(OpenWindow::check_time);
             changes.chain(frame).min()
         });
+        let next = next.into_iter().chain(paste).min();
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

@@ -1,5 +1,7 @@
 //! Selecting and changing text, with the mouse, keys and input methods.
 
+#[cfg(target_os = "linux")]
+use std::thread;
 use std::time::Instant;
 
 use kurbo::Point;
@@ -7,8 +9,10 @@ use text::Unit;
 use winit::event::Ime;
 
 use super::{OpenWindow, title_bar::TitleBarPress};
+#[cfg(target_os = "linux")]
+use crate::settings;
 use crate::{
-    clipboard::Board,
+    clipboard::{Board, Request},
     delegate::{Place, Wake},
     keys::Edit,
     tree::Target,
@@ -87,7 +91,7 @@ impl OpenWindow {
             }
             Edit::Paste => {
                 if let Some(tag) = self.tree.focused_field() {
-                    self.paste(Board::Clipboard, Place::Field(tag));
+                    self.paste(Place::Field(tag));
                 }
                 None
             }
@@ -101,19 +105,41 @@ impl OpenWindow {
             }
         };
         if let Some(text) = copied {
-            self.clipboard.write(Board::Clipboard, text);
+            self.write(Board::Clipboard, text);
         }
         true
     }
 
+    fn write(&self, board: Board, text: String) {
+        self.proxy
+            .send(Wake::Clipboard(Request::Write(board, text)));
+    }
+
+    pub(super) fn paste(&self, place: Place) {
+        self.proxy.send(self.paste_from(Board::Clipboard, place));
+    }
+
+    /// Pastes what's selected, in this app or another, if the desktop wants that.
+    #[cfg(target_os = "linux")]
+    pub(super) fn paste_selection(&self, place: Place) {
+        let (paste, proxy) = (self.paste_from(Board::Selection, place), self.proxy.clone());
+        // The desktop may take a while to say it.
+        thread::spawn(move || {
+            if settings::pastes_selection() {
+                proxy.send(paste);
+            }
+        });
+    }
+
     /// Asks for the text, which comes with [`Wake::Paste`].
-    pub(super) fn paste(&self, board: Board, place: Place) {
+    fn paste_from(&self, board: Board, place: Place) -> Wake {
         let (root, proxy) = (self.root(), self.proxy.clone());
-        self.clipboard.read(board, move |text| {
+        let done = move |text: String| {
             if !text.is_empty() {
                 proxy.send(Wake::Paste(root, place, text));
             }
-        });
+        };
+        Wake::Clipboard(Request::Read(board, Box::new(done)))
     }
 
     /// Lets the middle mouse button paste what's selected.
@@ -128,7 +154,7 @@ impl OpenWindow {
             self.runtime
                 .copy_rows(list, &rows, board == Board::Selection);
         } else if let Some(text) = self.tree.selected_text() {
-            self.clipboard.write(board, text);
+            self.write(board, text);
         }
     }
 

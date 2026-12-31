@@ -7,7 +7,7 @@ use text::Unit;
 use winit::event::MouseButton;
 
 use super::{OpenWindow, title_bar::TitleBarPress};
-use crate::{clipboard::Board, delegate::Place};
+use crate::delegate::Place;
 
 impl OpenWindow {
     pub(super) fn mouse_moved(&mut self, position: Point) {
@@ -62,8 +62,9 @@ impl OpenWindow {
         let Some(position) = self.pointer.position() else {
             return;
         };
-        if button == MouseButton::Middle && cfg!(target_os = "linux") {
-            self.paste(Board::Selection, Place::Point(position));
+        #[cfg(target_os = "linux")]
+        if button == MouseButton::Middle {
+            self.paste_selection(Place::Point(position));
         }
         if button == MouseButton::Right && self.tree.press_for_menu(position, Unit::Character) {
             self.open_menu(position);

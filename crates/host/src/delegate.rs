@@ -18,6 +18,7 @@ use runtime::{
 use winit::event_loop::EventLoopProxy;
 
 use crate::{
+    clipboard::{self, Board},
     development::Sources,
     links,
     shortcuts::{Shortcut, Shortcuts},
@@ -44,7 +45,7 @@ pub enum Wake {
     WindowButtons(Buttons),
     /// The app wants to look light or dark, or like the system again.
     ColorSchemeChosen(Option<ColorScheme>),
-    Clipboard(ClipboardRequest),
+    Clipboard(clipboard::Request),
     /// The text that a window asked for to paste it.
     Paste(i32, Place, String),
     /// An assistive tool wants to know what's in a window, or doesn't any more.
@@ -209,7 +210,14 @@ impl Delegate for HostDelegate {
     }
 
     fn clipboard_requested(&self, request: ClipboardRequest) {
-        self.proxy.send(Wake::Clipboard(request));
+        self.proxy.send(Wake::Clipboard(match request {
+            ClipboardRequest::Write(text) => clipboard::Request::Write(Board::Clipboard, text),
+            ClipboardRequest::Share(text) => clipboard::Request::Write(Board::Selection, text),
+            ClipboardRequest::Read(promise) => clipboard::Request::Read(
+                Board::Clipboard,
+                Box::new(move |text| promise.resolve(&text)),
+            ),
+        }));
     }
 
     fn link_requested(&self, request: LinkRequest) {

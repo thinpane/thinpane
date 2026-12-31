@@ -1,21 +1,18 @@
 //! What's copied and pasted, also between apps.
 
 use std::{
-    convert::Infallible,
-    sync::mpsc::{Receiver, Sender, channel},
-    thread,
-    time::Duration,
+    sync::{Arc, Weak},
+    time::{Duration, Instant},
 };
 
-use winit::event_loop::OwnedDisplayHandle;
+use winit::{
+    data_transfer::{DataTransferSendBuilder, TypeHint, TypedData},
+    error::{FetchError, TransferError},
+    event_loop::{ActiveEventLoop, AsyncRequestSerial},
+};
 
-#[cfg(target_os = "linux")]
-use linux::serve;
-#[cfg(not(target_os = "linux"))]
-use others::serve;
-
-/// How long closing the app waits for the last changes to be done.
-const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long another app has to say what it copied.
+const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Board {
@@ -25,218 +22,124 @@ pub enum Board {
     Selection,
 }
 
-/// Uses a thread of its own, because other apps can take long to say what they copied.
-pub struct Clipboard {
-    /// Always there until it's dropped.
-    requests: Option<Sender<Request>>,
-    /// Fails once the thread ended.
-    end: Receiver<Infallible>,
+pub enum Request {
+    Write(Board, String),
+    Read(Board, Done),
 }
 
-enum Request {
-    Write(Board, String),
-    Read(Board, Box<dyn FnOnce(String) + Send>),
+/// Gets the text that was read, which is empty if there's none.
+pub type Done = Box<dyn FnOnce(String) + Send>;
+
+#[derive(Default)]
+pub struct Clipboard {
+    /// What the app wrote last on each board, until another app writes there.
+    written: [Weak<String>; 2],
+    reads: Vec<Read>,
+}
+
+/// A text that another app was asked for.
+struct Read {
+    serial: AsyncRequestSerial,
+    done: Done,
+    deadline: Instant,
 }
 
 impl Clipboard {
-    pub fn new(display: OwnedDisplayHandle) -> Self {
-        let (requests, received) = channel();
-        let (ended, end) = channel();
-        thread::spawn(move || {
-            serve(display, &received);
-            drop(ended);
-        });
-        Self {
-            requests: Some(requests),
-            end,
-        }
-    }
-
-    pub fn write(&self, board: Board, text: String) {
-        self.send(Request::Write(board, text));
-    }
-
-    /// Calls `done` on another thread, with an empty text if there's none.
-    pub fn read(&self, board: Board, done: impl FnOnce(String) + Send + 'static) {
-        self.send(Request::Read(board, Box::new(done)));
-    }
-
-    fn send(&self, request: Request) {
-        if let Some(requests) = &self.requests {
-            let _ = requests.send(request);
-        }
-    }
-}
-
-impl Drop for Clipboard {
-    fn drop(&mut self) {
-        self.requests = None;
-        let _ = self.end.recv_timeout(EXIT_TIMEOUT);
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod linux {
-    use std::{
-        sync::mpsc::{Receiver, channel},
-        thread,
-        time::{Duration, Instant},
-    };
-
-    use winit::{
-        event_loop::OwnedDisplayHandle,
-        raw_window_handle::{HasDisplayHandle, RawDisplayHandle},
-    };
-    use zbus::{blocking::connection::Builder, zvariant::OwnedValue};
-
-    use super::{Board, Request};
-
-    const SETTINGS_TIMEOUT: Duration = Duration::from_millis(500);
-
-    /// How long another app has to say what it copied.
-    const READ_TIMEOUT: Duration = Duration::from_secs(3);
-
-    /// After this long, it may never answer.
-    const SLOW_READ_TIME: Duration = Duration::from_millis(200);
-
-    /// How long the desktop gets to pass on what was written. Until it has, which it
-    /// doesn't say, reading gives what was there before.
-    const WRITE_TIME: Duration = Duration::from_millis(50);
-
-    struct Clipboard {
-        clipboard: smithay_clipboard::Clipboard,
-        last_write: Option<Instant>,
-        /// Has to be dropped after the clipboard that uses it.
-        display: OwnedDisplayHandle,
-    }
-
-    pub fn serve(display: OwnedDisplayHandle, requests: &Receiver<Request>) {
-        let mut clipboard = Clipboard::new(display);
-        for request in requests {
-            match request {
-                Request::Write(board, text) => clipboard.write(board, text),
-                Request::Read(Board::Selection, done) if !pastes_selection() => {
-                    done(String::new());
-                }
-                Request::Read(board, done) => {
-                    let text;
-                    (clipboard, text) = clipboard.read(board);
-                    done(text);
+    pub fn handle(&mut self, event_loop: &dyn ActiveEventLoop, request: Request) {
+        match request {
+            Request::Write(board, text) => {
+                if let Err(error) = self.write(event_loop, board, text) {
+                    eprintln!("warning: failed to copy: {error}");
                 }
             }
+            Request::Read(board, done) => self.read(event_loop, board, done),
         }
     }
 
-    impl Clipboard {
-        fn new(display: OwnedDisplayHandle) -> Self {
-            let Ok(RawDisplayHandle::Wayland(handle)) =
-                display.display_handle().map(|handle| handle.as_raw())
-            else {
-                unreachable!("Linux apps only run on Wayland");
-            };
-            // SAFETY: the display is kept until the clipboard is gone.
-            let clipboard = unsafe { smithay_clipboard::Clipboard::new(handle.display.as_ptr()) };
-            Self {
-                clipboard,
-                last_write: None,
-                display,
-            }
-        }
-
-        fn write(&mut self, board: Board, text: String) {
-            match board {
-                Board::Clipboard => self.clipboard.store(text),
-                Board::Selection => self.clipboard.store_primary(text),
-            }
-            self.last_write = Some(Instant::now());
-        }
-
-        /// Gives up after some time, since the other app may never answer.
-        fn read(self, board: Board) -> (Self, String) {
-            if let Some(time) = self.last_write {
-                thread::sleep(WRITE_TIME.saturating_sub(time.elapsed()));
-            }
-            let display = self.display.clone();
-            let (sender, receiver) = channel();
-            thread::spawn(move || {
-                let text = match board {
-                    Board::Clipboard => self.clipboard.load(),
-                    Board::Selection => self.clipboard.load_primary(),
-                };
-                // It fails too if there's something else than text.
-                let _ = sender.send((self, text.unwrap_or_default()));
-            });
-            if let Ok(answer) = receiver.recv_timeout(SLOW_READ_TIME) {
-                return answer;
-            }
-            // One that waits can't do anything else. The next can only copy once it has
-            // heard of the keyboard, so it can't be made as late as when it's needed.
-            let next = Self::new(display);
-            receiver.recv_timeout(READ_TIMEOUT).unwrap_or_else(|_| {
-                eprintln!("warning: failed to paste: the app that copied doesn't answer");
-                (next, String::new())
-            })
+    fn write(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        board: Board,
+        text: String,
+    ) -> Result<(), TransferError> {
+        let text = Arc::new(text);
+        self.written[board as usize] = Arc::downgrade(&text);
+        // It's dropped once another app writes something.
+        let data = DataTransferSendBuilder::new(text)
+            .with_type(TypeHint::Plaintext, |text, _| Some(String::clone(text)))
+            .build();
+        match board {
+            Board::Clipboard => event_loop.set_clipboard(data),
+            Board::Selection => match event_loop.primary_selection_ext() {
+                Some(selection) => selection.set_primary_selection(data),
+                None => Ok(()),
+            },
         }
     }
 
-    /// Whether the middle mouse button pastes. GNOME has a setting for it, and other
-    /// desktops always do.
-    fn pastes_selection() -> bool {
-        let read = || -> zbus::Result<bool> {
-            let bus = Builder::session()?
-                .method_timeout(SETTINGS_TIMEOUT)
-                .build()?;
-            let reply = bus.call_method(
-                Some("org.freedesktop.portal.Desktop"),
-                "/org/freedesktop/portal/desktop",
-                Some("org.freedesktop.portal.Settings"),
-                "ReadOne",
-                &("org.gnome.desktop.interface", "gtk-enable-primary-paste"),
-            )?;
-            let value: OwnedValue = reply.body().deserialize()?;
-            Ok(bool::try_from(value)?)
-        };
-        read().unwrap_or(true)
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-mod others {
-    use std::sync::mpsc::Receiver;
-
-    use winit::event_loop::OwnedDisplayHandle;
-
-    use super::{Board, Request};
-
-    pub fn serve(_: OwnedDisplayHandle, requests: &Receiver<Request>) {
-        let mut clipboard = match arboard::Clipboard::new() {
-            Ok(clipboard) => clipboard,
+    fn read(&mut self, event_loop: &dyn ActiveEventLoop, board: Board, done: Done) {
+        // Wayland gives what was there before until it has passed on what was written.
+        if cfg!(target_os = "linux")
+            && let Some(text) = self.written[board as usize].upgrade()
+        {
+            done(String::clone(&text));
+            return;
+        }
+        match ask(event_loop, board) {
+            Ok(Some(serial)) => self.reads.push(Read {
+                serial,
+                done,
+                deadline: Instant::now() + READ_TIMEOUT,
+            }),
+            // There's nothing, or something else than text.
+            Ok(None) | Err(FetchError::TransferType) => done(String::new()),
             Err(error) => {
-                eprintln!("warning: failed to open the clipboard: {error}");
-                // Whoever waits for a text has to get an answer.
-                for request in requests {
-                    if let Request::Read(_, done) = request {
-                        done(String::new());
-                    }
-                }
-                return;
-            }
-        };
-        for request in requests {
-            match request {
-                // Only Linux has it.
-                Request::Write(Board::Selection, _) => {}
-                Request::Read(Board::Selection, done) => done(String::new()),
-                Request::Write(Board::Clipboard, text) => {
-                    if let Err(error) = clipboard.set_text(text) {
-                        eprintln!("warning: failed to copy: {error}");
-                    }
-                }
-                // It also fails if there's something else than text.
-                Request::Read(Board::Clipboard, done) => {
-                    done(clipboard.get_text().unwrap_or_default())
-                }
+                eprintln!("warning: failed to paste: {error}");
+                done(String::new());
             }
         }
     }
+
+    /// Takes what the event loop got from another app.
+    pub fn receive(&mut self, serial: AsyncRequestSerial, data: &dyn TypedData) {
+        // It may be too late.
+        let Some(index) = self.reads.iter().position(|read| read.serial == serial) else {
+            return;
+        };
+        let text = data.try_as_string().unwrap_or_else(|error| {
+            eprintln!("warning: failed to paste: {error}");
+            String::new()
+        });
+        (self.reads.swap_remove(index).done)(text);
+    }
+
+    /// Gives up on apps that don't answer, and returns when it has to be called again.
+    pub fn check_time(&mut self) -> Option<Instant> {
+        let now = Instant::now();
+        for read in self.reads.extract_if(.., |read| read.deadline <= now) {
+            eprintln!("warning: failed to paste: the app that copied doesn't answer");
+            (read.done)(String::new());
+        }
+        self.reads.iter().map(|read| read.deadline).min()
+    }
+}
+
+/// Asks for the text on a board, if there's something.
+fn ask(
+    event_loop: &dyn ActiveEventLoop,
+    board: Board,
+) -> Result<Option<AsyncRequestSerial>, FetchError> {
+    let id = match board {
+        Board::Clipboard => event_loop.clipboard(),
+        Board::Selection => event_loop
+            .primary_selection_ext()
+            .map_or(Ok(None), |selection| selection.primary_selection()),
+    };
+    let id = id.map_err(|error| match error {
+        TransferError::Os(error) => FetchError::Os(error),
+        // Without a clipboard, there's nothing to paste.
+        _ => FetchError::TransferType,
+    })?;
+    id.map(|id| event_loop.fetch_data_transfer(id, &TypeHint::Plaintext))
+        .transpose()
 }
