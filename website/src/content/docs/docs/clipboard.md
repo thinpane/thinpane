@@ -122,9 +122,11 @@ import {TextInput} from 'react-native';
 - Each file is a `File`, which `fetch` can send, and which `arrayBuffer`, `bytes` and `text` read.
   One from a file manager stays on the disk until then, so reading fails if it's gone. A folder
   can't be read.
+- Files from the disk also have a `uri` with their address, and can be added to a `FormData`. An
+  image that was copied has none.
 
 React Native doesn't have these yet. They're from
-[a proposal](https://github.com/react/react-native/pull/60764), so they may still change.
+[a proposal](https://github.com/react/react-native/pull/60764), so they may still change. `uri` is ours.
 
 ## When it fails
 

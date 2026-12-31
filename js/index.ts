@@ -82,8 +82,10 @@ declare module 'react-native' {
     readonly dataTransfer: {
       /** Always has `Files`. */
       readonly types: readonly string[];
-      /** What was dropped, without folders. It's empty until then. */
-      readonly files: readonly File[];
+      /** The files that were dropped. It's empty until then, like `directories`. */
+      readonly files: readonly (File & {readonly uri: string})[];
+      /** The folders that were dropped, which only we have. */
+      readonly directories: readonly {readonly name: string; readonly uri: string}[];
     };
   }>;
 
@@ -105,7 +107,8 @@ declare module 'react-native' {
   interface TextInputDataTransfer {
     /** Has `text/plain` if there's text, and `Files` if there are files. */
     readonly types: readonly string[];
-    readonly files: readonly File[];
+    /** Those on the disk have a `uri`, which only we have. An image that was copied hasn't. */
+    readonly files: readonly (File & {readonly uri?: string})[];
     /** Only for `text/plain`. It's empty for the others, and if there's no text. */
     getData(format: string): string;
   }

@@ -54,7 +54,7 @@ impl Checker {
     #[track_caller]
     fn hears_drop(&mut self, target: &str, x: u32, y: u32) {
         self.hears(&[&format!(
-            "{target} got true a note.txt text/plain 2 é at {x}.5 {y}.5 true"
+            "{target} got true a note.txt text/plain 2 é true at {x}.5 {y}.5 true"
         )]);
     }
 }
@@ -123,7 +123,7 @@ fn drops_files_where_views_are() {
 }
 
 #[test]
-fn only_takes_files() {
+fn only_takes_files_and_folders() {
     let mut checker = Checker::open("others");
     let link = b"https://example.com/a.txt\r\n";
     let drags: [&[(&str, &[u8])]; 2] = [&[(TEXT, b"a")], &[(TEXT, link), (FILES, link)]];
@@ -143,15 +143,16 @@ fn only_takes_files() {
         checker.app.release();
     }
 
-    // Folders are left out.
-    let folder = checker.note.rsplit_once('/').unwrap().0;
+    let folder = checker.note.rsplit_once('/').unwrap().0.to_owned();
     let addresses = format!("{folder}\r\n{}\r\n", checker.note);
     checker.app.start_drag(&[(FILES, addresses.as_bytes())]);
     checker.app.move_mouse(150, 100);
     checker.hears(&["outer entered [Files] 0"]);
     checker.app.wait_until_it_takes_drag(true);
     checker.app.release();
-    checker.hears_drop("outer", 150, 100);
+    checker.hears(&[&format!(
+        "outer got others {folder}/, true a note.txt text/plain 2 é true at 150.5 100.5 true"
+    )]);
 }
 
 #[test]

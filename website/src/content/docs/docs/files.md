@@ -106,7 +106,8 @@ export default function App() {
       onDragLeave={() => setIsOver(false)}
       onDrop={({nativeEvent: {dataTransfer}}) => {
         setIsOver(false);
-        setNames(dataTransfer.files.map(file => file.name));
+        const {files, directories} = dataTransfer;
+        setNames([...directories, ...files].map(({name}) => name));
       }}
       style={{flex: 1, padding: 20, backgroundColor: isOver ? 'gold' : 'white'}}>
       <Text>{names.join(', ') || 'Drop files here'}</Text>
@@ -116,17 +117,20 @@ export default function App() {
 ```
 
 - Each file is JavaScript's `File`, as when it's
-  [pasted](/docs/clipboard/#pasting-in-a-text-field), and not the one of the package. `files` is
-  empty until the drop.
+  [pasted](/docs/clipboard/#pasting-in-a-text-field), and not the one of the package.
+- Folders are in `directories`, each with a `name` and a `uri`. On the web they'd be in `files`.
+- The `uri` of a file or folder is its address on the disk, which the package's `File` and
+  `Directory` take, like `new Directory(directories[0].uri)`.
+- `files` and `directories` are empty until the drop.
 - If several views around the mouse have `onDrop`, only the innermost one is told. Moving over
   what's in it changes nothing.
 - After a drop, there's no `onDragLeave`.
 - `pageX` and `pageY` say where the mouse is in the window.
-- Folders are left out, so `files` is empty if there's nothing else. Text, links and images from
-  web pages can't be dropped.
+- Text, links and images from web pages can't be dropped.
 
 React Native doesn't have these. The names are those of
-[react-native-macos](https://github.com/microsoft/react-native-macos) and the web.
+[react-native-macos](https://github.com/microsoft/react-native-macos) and the web, except for
+`directories`.
 
 ## What's missing
 

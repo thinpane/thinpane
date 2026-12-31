@@ -18,11 +18,17 @@ function Dropping() {
         const files = await Promise.all(
           dataTransfer.files.map(async file => {
             const isFile = file instanceof File && file.lastModified > 0;
-            return `${isFile} ${file.name} ${file.type} ${file.size} ${await file.text()}`;
+            const form = new FormData();
+            form.append('file', file);
+            const [{uri}] = form.getParts();
+            const isOnDisk = uri === file.uri && uri.endsWith('/a%20note.txt');
+            const content = await file.text();
+            return `${isFile} ${file.name} ${file.type} ${file.size} ${content} ${isOnDisk}`;
           }),
         );
+        const folders = dataTransfer.directories.map(({name, uri}) => `${name} ${uri}`);
         const isSame = clientX === pageX && clientY === pageY;
-        hear(`${name} got ${files.join(', ')} at ${pageX} ${pageY} ${isSame}`);
+        hear(`${name} got ${[...folders, ...files].join(', ')} at ${pageX} ${pageY} ${isSame}`);
       },
     };
   };

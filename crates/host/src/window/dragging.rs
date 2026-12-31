@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use kurbo::Point;
 use native::clipboard::Format;
-use runtime::{DragAction, DragEvent, FileBlob};
+use runtime::{DragAction, DragEvent};
 use winit::{
     data_transfer::{DataTransferId, TypedData},
     dpi::PhysicalPosition,
@@ -113,13 +113,17 @@ impl OpenWindow {
         let (blobs, proxy) = (self.runtime.blobs().clone(), self.proxy.clone());
         // The disk may be slow.
         self.reading.run(move || {
-            let files = paths
-                .into_iter()
-                .filter(|path| !path.is_dir())
-                .filter_map(|path| files::add(path, &blobs))
-                .collect();
-            let event = drag_event(DragAction::Drop, target, drag.position, files);
-            proxy.send(Wake::Dropped(event));
+            let (directories, paths): (Vec<_>, Vec<_>) =
+                paths.into_iter().partition(|path| path.is_dir());
+            let files = paths.into_iter();
+            let directories = directories.iter();
+            proxy.send(Wake::Dropped(DragEvent {
+                files: files.filter_map(|path| files::add(path, &blobs)).collect(),
+                directories: directories
+                    .filter_map(|path| files::directory(path))
+                    .collect(),
+                ..drag_event(DragAction::Drop, target, drag.position)
+            }));
         });
     }
 
@@ -168,23 +172,18 @@ impl OpenWindow {
     }
 
     fn report_drag(&self, action: DragAction, target: i32, position: Option<Point>) {
-        self.runtime
-            .drag(&drag_event(action, target, position, Vec::new()));
+        self.runtime.drag(&drag_event(action, target, position));
     }
 }
 
-fn drag_event(
-    action: DragAction,
-    target: i32,
-    position: Option<Point>,
-    files: Vec<FileBlob>,
-) -> DragEvent {
+fn drag_event(action: DragAction, target: i32, position: Option<Point>) -> DragEvent {
     let position = position.unwrap_or_default();
     DragEvent {
         action,
         target,
         x: position.x as f32,
         y: position.y as f32,
-        files,
+        files: Vec::new(),
+        directories: Vec::new(),
     }
 }

@@ -135,7 +135,7 @@ index fd8fd9919d6d2d66e31c22ca95e7b7c197763182..3c740e882b7e2a0e77f492d9cb94665f
      adjustsFontSizeToFit: true,
      minimumFontScale: true,
 diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
-index 8db8192da372b765210cc0218124f0dd58081a57..273b5090b98f6c8a4895fdddde9206bacea1f81f 100644
+index 8db8192da372b765210cc0218124f0dd58081a57..359602aeb05ae2c8a5e9089f9ac980404789dad0 100644
 --- a/Libraries/Components/TextInput/TextInput.js
 +++ b/Libraries/Components/TextInput/TextInput.js
 @@ -45,11 +45,14 @@ import type {
@@ -253,7 +253,7 @@ index 8db8192da372b765210cc0218124f0dd58081a57..273b5090b98f6c8a4895fdddde9206ba
            /* $FlowFixMe[prop-missing] the types for AndroidTextInput don't match
             * up exactly with the props for TextInput. This will need to get fixed
             */
-@@ -685,6 +713,69 @@ function InternalTextInput(props: TextInputProps): React.Node {
+@@ -685,6 +713,74 @@ function InternalTextInput(props: TextInputProps): React.Node {
    return <TextAncestorContext value={true}>{textInput}</TextAncestorContext>;
  }
  
@@ -291,12 +291,17 @@ index 8db8192da372b765210cc0218124f0dd58081a57..273b5090b98f6c8a4895fdddde9206ba
 +  }
 +}
 +
-+function createFile(data: BlobData): File {
++function createFile({uri, ...data}: BlobData): File {
 +  const BlobManager = require('../../Blob/BlobManager').default;
 +  const FileClass = require('../../Blob/File').default;
 +  const blob = BlobManager.createFromOptions(data);
 +  const file: File = Object.create(FileClass.prototype);
 +  file.data = blob.data;
++  if (uri != null) {
++    // `FormData` sends it from there.
++    // $FlowFixMe[prop-missing]
++    file.uri = uri;
++  }
 +  return file;
 +}
 +
@@ -611,10 +616,10 @@ index 0433d2b80b315f78c0f02a18fdc11eaccadb647f..579e9041504d87a30d4b49aec0ce7308
  
  } // namespace facebook::react
 diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
-index 7da2622926dcb85968d0d8f17a2ec57098117bdd..4e8ba8c11476514ceff36e4991b2f88e96edc54f 100644
+index 7da2622926dcb85968d0d8f17a2ec57098117bdd..b7547c3ff634053679aa707e8f4fbc9886ed4f39 100644
 --- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
 +++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
-@@ -175,6 +175,49 @@ void TextInputEventEmitter::onKeyPress(
+@@ -175,6 +175,53 @@ void TextInputEventEmitter::onKeyPress(
    });
  }
  
@@ -641,6 +646,10 @@ index 7da2622926dcb85968d0d8f17a2ec57098117bdd..4e8ba8c11476514ceff36e4991b2f88e
 +      fileObject.setProperty(
 +          runtime, "name", jsi::String::createFromUtf8(runtime, file.name));
 +      fileObject.setProperty(runtime, "lastModified", file.lastModified);
++      if (!file.uri.empty()) {
++        fileObject.setProperty(
++            runtime, "uri", jsi::String::createFromUtf8(runtime, file.uri));
++      }
 +      files.setValueAtIndex(runtime, i, std::move(fileObject));
 +    }
 +
@@ -665,7 +674,7 @@ index 7da2622926dcb85968d0d8f17a2ec57098117bdd..4e8ba8c11476514ceff36e4991b2f88e
    dispatchEvent("scroll", [textInputMetrics](jsi::Runtime& runtime) {
      return textInputMetricsScrollPayload(runtime, textInputMetrics);
 diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
-index 77e11f7934e6124418515c05305553497861b72d..5c902c907c50347de032462cec979452e1d5a232 100644
+index 77e11f7934e6124418515c05305553497861b72d..c767356dd3b9d4e199d082fb648d8850ec9c50c9 100644
 --- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
 +++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
 @@ -12,6 +12,10 @@
@@ -679,7 +688,7 @@ index 77e11f7934e6124418515c05305553497861b72d..5c902c907c50347de032462cec979452
  namespace facebook::react {
  
  class TextInputEventEmitter : public ViewEventEmitter {
-@@ -38,6 +42,21 @@ class TextInputEventEmitter : public ViewEventEmitter {
+@@ -38,6 +42,23 @@ class TextInputEventEmitter : public ViewEventEmitter {
      int eventCount;
    };
  
@@ -689,6 +698,8 @@ index 77e11f7934e6124418515c05305553497861b72d..5c902c907c50347de032462cec979452
 +    std::string type;
 +    std::string name;
 +    double lastModified{0};
++    // Empty for what is not a file on the disk.
++    std::string uri;
 +  };
 +
 +  struct PasteMetrics {
@@ -701,7 +712,7 @@ index 77e11f7934e6124418515c05305553497861b72d..5c902c907c50347de032462cec979452
    void onFocus(const Metrics &textInputMetrics) const;
    void onBlur(const Metrics &textInputMetrics) const;
    void onChange(const Metrics &textInputMetrics) const;
-@@ -47,6 +66,7 @@ class TextInputEventEmitter : public ViewEventEmitter {
+@@ -47,6 +68,7 @@ class TextInputEventEmitter : public ViewEventEmitter {
    void onSubmitEditing(const Metrics &textInputMetrics) const;
    void onKeyPress(const KeyPressMetrics &keyPressMetrics) const;
    void onScroll(const Metrics &textInputMetrics) const;

@@ -253,6 +253,10 @@ FileMaker makeFiles(const SharedBlobs& blobs, const rust::Vec<FileBlob>& files) 
                            .getProperty(runtime, "prototype");
       auto made = jsi::Object::create(runtime, prototype);
       made.setProperty(runtime, "data", std::move(data));
+      if (!file.uri.empty()) {
+        // `FormData` sends it from there.
+        made.setProperty(runtime, "uri", toJs(runtime, file.uri));
+      }
       array.setValueAtIndex(runtime, index, std::move(made));
     }
     return array;

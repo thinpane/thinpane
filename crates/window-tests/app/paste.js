@@ -20,7 +20,8 @@ function Pasting() {
     for (const file of files) {
       const isFile = file instanceof File && file.lastModified > 0;
       const content = file.type === 'text/plain' ? await read(file) : `${file.size} bytes`;
-      hear(`${isFile} ${file.name} ${file.type}: ${content}`);
+      const place = file.uri ? decodeURI(file.uri).split('/').at(-1) : 'nowhere';
+      hear(`${isFile} ${file.name} ${file.type} ${place}: ${content}`);
     }
     if (files.length > 0) {
       setImage(URL.createObjectURL(files.at(-1)));

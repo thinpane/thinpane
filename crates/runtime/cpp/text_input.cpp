@@ -243,6 +243,7 @@ void reportPaste(const react::ShadowView& view, const Paste& paste) {
         .type = std::string(file.kind),
         .name = std::string(file.name),
         .lastModified = file.last_modified,
+        .uri = std::string(file.uri),
     });
   }
   static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter).onPaste(metrics);

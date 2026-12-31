@@ -75,7 +75,10 @@ fn gives_apps_pasted_images() {
     let mut checker = Checker::open();
     checker.app.offer_data("image/png", PNG);
     checker.paste_in("Files");
-    checker.hears(&[r#"pasted "" [Files]"#, "true image.png image/png: 72 bytes"]);
+    checker.hears(&[
+        r#"pasted "" [Files]"#,
+        "true image.png image/png nowhere: 72 bytes",
+    ]);
     checker
         .app
         .wait_for(|picture| picture.pixel(20, 140) == RED);
@@ -112,8 +115,8 @@ fn gives_apps_pasted_files() {
     checker.paste_in("Files");
     checker.hears(&[
         r#"pasted "" [Files]"#,
-        "true a note.txt text/plain: é",
-        "true b.png image/png: 72 bytes",
+        "true a note.txt text/plain a note.txt: é",
+        "true b.png image/png b.png: 72 bytes",
     ]);
     checker
         .app

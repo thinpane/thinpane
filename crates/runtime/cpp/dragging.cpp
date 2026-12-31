@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "js_strings.h"
 #include "runtime/src/bridge.rs.h"
 
 namespace host {
@@ -22,17 +23,30 @@ const char* toName(DragAction action) {
   }
 }
 
+jsi::Array toArray(jsi::Runtime& runtime, const rust::Vec<Directory>& directories) {
+  jsi::Array array(runtime, directories.size());
+  for (size_t index = 0; index < directories.size(); index++) {
+    jsi::Object directory(runtime);
+    directory.setProperty(runtime, "name", toJs(runtime, directories[index].name));
+    directory.setProperty(runtime, "uri", toJs(runtime, directories[index].uri));
+    array.setValueAtIndex(runtime, index, std::move(directory));
+  }
+  return array;
+}
+
 } // namespace
 
 void reportDrag(const react::EventEmitter& emitter, const DragEvent& event, FileMaker files) {
   emitter.dispatchEvent(
       toName(event.action),
-      [x = event.x, y = event.y, files = std::move(files)](jsi::Runtime& runtime) {
-        // These are like on the web.
+      [x = event.x, y = event.y, files = std::move(files), directories = event.directories](
+          jsi::Runtime& runtime) {
+        // These are like on the web, except for `directories`.
         jsi::Object transfer(runtime);
         transfer.setProperty(
             runtime, "types", jsi::Array::createWithElements(runtime, "Files"));
         transfer.setProperty(runtime, "files", files(runtime));
+        transfer.setProperty(runtime, "directories", toArray(runtime, directories));
         jsi::Object payload(runtime);
         payload.setProperty(runtime, "clientX", x);
         payload.setProperty(runtime, "clientY", y);

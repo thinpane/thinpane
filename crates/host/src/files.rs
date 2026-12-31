@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use runtime::{Blobs, FileBlob};
+use runtime::{Blobs, Directory, FileBlob};
 use url::Url;
 
 /// Where the files are that another app gave the addresses of. Others are left out.
@@ -27,6 +27,7 @@ pub fn kind(path: &Path) -> &'static str {
 pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     let kind = kind(&path).to_owned();
+    let uri = Url::from_file_path(&path).ok()?.into();
     let modified = fs::metadata(&path).and_then(|metadata| metadata.modified());
     let (blob_id, size) = blobs.add_file(path);
     Some(FileBlob {
@@ -35,6 +36,15 @@ pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
         kind,
         name,
         last_modified: modified.map_or(0.0, to_js),
+        uri,
+    })
+}
+
+pub fn directory(path: &Path) -> Option<Directory> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    Some(Directory {
+        name: name.to_string_lossy().into_owned(),
+        uri: Url::from_directory_path(path).ok()?.into(),
     })
 }
 

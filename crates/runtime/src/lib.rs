@@ -36,8 +36,8 @@ pub use delegate::{
 };
 pub use ffi::{
     Accessibility, AccessibilityAction, Background, BlendMode, BorderStyle, BoxShadow, CacheMode,
-    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, DragAction, DragEvent,
-    EdgeColors, Edges, FileBlob, Filter, FilterKind, Frame, Gradient, GradientDirection,
+    CachedImage, ColorScheme, ColorStop, CornerRadii, CornerRadius, Cursor, Directory, DragAction,
+    DragEvent, EdgeColors, Edges, FileBlob, Filter, FilterKind, Frame, Gradient, GradientDirection,
     HttpHeader, Image, ImageSource, JsError, KeyPress, LayoutDirection, Length, LiveRegion,
     ModalAnimation, Modifiers, Offset, OptionalNumber, Outline, Paste, PointerAction, PointerEvent,
     PointerEvents, Preferences, RadialSize, Repeat, ResizeMode, ScrollPhase, Scrolling,

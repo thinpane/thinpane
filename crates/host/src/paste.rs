@@ -58,6 +58,7 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
             // Browsers call it that too.
             name: format!("image.{extension}"),
             last_modified: files::to_js(SystemTime::now()),
+            uri: String::new(),
         });
     }
     Ok(paste)
