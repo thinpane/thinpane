@@ -11,7 +11,8 @@ declare module 'react-native' {
     readonly backdropFilter?: Style['filter'];
     /** What the mouse looks like over the view. */
     // React Native's C++ takes all of these, but its types only have two. This replaces them,
-    // which TypeScript only allows with `skipLibCheck`, until they're in React Native.
+    // which TypeScript only allows with `skipLibCheck`, until they're in React Native:
+    // https://github.com/react-native-community/discussions-and-proposals/issues/1049
     readonly cursor?:
       | 'auto'
       | 'alias'
