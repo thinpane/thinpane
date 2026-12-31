@@ -10,7 +10,7 @@ publish.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 png = "0.18.1"
-rustix = { version = "1", features = ["event", "fs", "process"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
 smithay = { version = "0.7.1", default-features = false, features = [
     "renderer_gl",
     "wayland_frontend",

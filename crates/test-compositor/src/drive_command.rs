@@ -1,15 +1,45 @@
-//! What `thinpane drive` runs, with its options, `--` and the command that starts the app. The
-//! script is its standard input.
+//! What `thinpane drive` runs. Its first arguments are the program and the script that are
+//! `thinpane` itself, and the others are those of the user.
 
 use std::{
     env,
-    io::{self, Read},
+    io::{self, IsTerminal, Read},
+    os::fd::{AsFd, OwnedFd},
     panic,
-    process::{Command, ExitCode},
+    process::{Command, ExitCode, Stdio},
     time::Duration,
 };
 
-use crate::drive::{Options, drive};
+use rustix::process::setsid;
+
+use crate::{
+    drive::{Options, drive},
+    session::{Address, Request, keep_open},
+};
+
+/// How long an app stays open without scripts.
+const IDLE_TIME: Duration = Duration::from_secs(30 * 60);
+
+/// The first argument of the process that keeps the app open. Its standard input is where it's
+/// asked for things.
+const KEEP_OPEN: &str = "keep-open";
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    Start,
+    Stop,
+    /// Does what these lines say, or else the standard input.
+    Run(Vec<String>),
+}
+
+#[derive(Debug, PartialEq)]
+struct Arguments {
+    action: Action,
+    size: Option<(i32, i32)>,
+    timeout: Duration,
+    /// What starts the app, if it isn't `thinpane start`.
+    command: Option<Vec<String>>,
+}
 
 /// All that the program does.
 pub fn drive_command() -> ExitCode {
@@ -25,47 +55,233 @@ pub fn drive_command() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let mut options = Options {
-        size: None,
-        timeout: Duration::from_secs(10),
+    let mut given = env::args().skip(1).peekable();
+    let is_keeper = given.next_if(|first| first == KEEP_OPEN).is_some();
+    let thinpane: Vec<_> = given.by_ref().take(2).collect();
+    let all: Vec<_> = given.collect();
+    let arguments = parse(&all)?;
+    let options = Options {
+        size: arguments.size,
+        timeout: arguments.timeout,
     };
-    let mut arguments = env::args().skip(1);
-    loop {
-        let name = arguments.next().ok_or("there's no command after --")?;
-        if name == "--" {
-            break;
+    let command = || {
+        let own = || thinpane.iter().cloned().chain(["start".to_owned()]);
+        let words = arguments.command.clone();
+        let mut words = words.unwrap_or_else(|| own().collect()).into_iter();
+        let mut command = Command::new(words.next().expect("it's checked"));
+        command
+            .args(words)
+            // React Native's C++ warns each time an app starts and ends.
+            .env("GLOG_minloglevel", "2");
+        command
+    };
+    let to_text = |error: io::Error| error.to_string();
+    if is_keeper {
+        // It goes on when the terminal closes.
+        let _ = setsid();
+        let listener = io::stdin().as_fd().try_clone_to_owned().map_err(to_text)?;
+        return keep_open(&listener.into(), command(), &options, IDLE_TIME).map_err(to_text);
+    }
+
+    let address = Address::of_current_folder().map_err(to_text)?;
+    let ask = |request| {
+        let answer = address.ask(&request, &mut io::stdout(), &mut io::stderr());
+        answer.map_err(|error| format!("the open app can't be asked: {error}"))
+    };
+    match arguments.action {
+        Action::Start => {
+            let listener = match address.listen().map_err(to_text)? {
+                Some(listener) => listener,
+                None => {
+                    ask(Request::Replace)?.transpose()?;
+                    let listener = address.listen().map_err(to_text)?;
+                    listener.ok_or("another app was opened meanwhile")?
+                }
+            };
+            // Nobody else can ask before this one, who sees the app start.
+            Command::new(env::current_exe().map_err(to_text)?)
+                .arg(KEEP_OPEN)
+                .args(&thinpane)
+                .args(&all)
+                .stdin(OwnedFd::from(listener))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(to_text)?;
+            ask(Request::Run {
+                script: "elements".to_owned(),
+                timeout: options.timeout,
+            })?
+            .ok_or("what keeps the app open can't start")??;
+            eprintln!(
+                "\nThe app stays open for `thinpane drive`, until `thinpane drive stop` or {} \
+                 minutes without a script.",
+                IDLE_TIME.as_secs() / 60
+            );
+            Ok(())
         }
-        let value = arguments.next().unwrap_or_default();
-        match name.as_str() {
-            "--size" => {
-                let size = parse_size(&value).ok_or("--size is like 1100x720")?;
-                options.size = Some(size);
+        Action::Stop => {
+            if ask(Request::Stop)?.transpose()?.is_none() {
+                eprintln!("No app was open in this folder.");
             }
-            "--timeout" => {
-                let seconds = value.parse().ok().filter(|&seconds: &u64| seconds > 0);
-                let seconds = seconds.ok_or("--timeout is a number of seconds")?;
-                options.timeout = Duration::from_secs(seconds);
+            Ok(())
+        }
+        Action::Run(lines) => {
+            let script = if lines.is_empty() {
+                read_script()?
+            } else {
+                lines.join("\n")
+            };
+            let request = Request::Run {
+                script: script.clone(),
+                timeout: options.timeout,
+            };
+            let starts_differently = arguments.size.is_some() || arguments.command.is_some();
+            if !starts_differently {
+                if let Some(result) = ask(request)? {
+                    return result;
+                }
+            } else if address.listen().map_err(to_text)?.is_none() {
+                return Err(
+                    "--size and a command only matter when the app opens, and it's already open: \
+                     `thinpane drive stop` closes it"
+                        .to_owned(),
+                );
             }
-            _ => return Err(format!("there's no option {name}")),
+            eprintln!(
+                "Opening the app for this script only: `thinpane drive start` keeps it open.\n"
+            );
+            let mut command = command();
+            // What the script prints is all that others may have to read.
+            command.stdout(io::stderr());
+            drive(command, &options, &script, &mut io::stdout())
         }
     }
-    let mut command = Command::new(arguments.next().ok_or("there's no command after --")?);
-    command
-        .args(arguments)
-        // What the script prints is all that others may have to read.
-        .stdout(io::stderr())
-        // React Native's C++ warns each time an app starts and ends.
-        .env("GLOG_minloglevel", "2");
+}
 
+fn read_script() -> Result<String, String> {
+    const NOTHING: &str = "there's nothing to do: pass lines like elements or 'click \"Send\"', or \
+                           a script as the standard input. See `thinpane drive --help`";
+    // It would wait for the user to write one.
+    if io::stdin().is_terminal() {
+        return Err(NOTHING.to_owned());
+    }
     let mut script = String::new();
     io::stdin()
         .read_to_string(&mut script)
         .map_err(|error| format!("the script can't be read: {error}"))?;
-    drive(command, &options, &script, &mut io::stdout())
+    if script.trim().is_empty() {
+        return Err(NOTHING.to_owned());
+    }
+    Ok(script)
+}
+
+fn parse(arguments: &[String]) -> Result<Arguments, String> {
+    let mut parsed = Arguments {
+        action: Action::Run(Vec::new()),
+        size: None,
+        timeout: Duration::from_secs(10),
+        command: None,
+    };
+    let mut words = Vec::new();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--" => {
+                let command: Vec<_> = arguments.by_ref().cloned().collect();
+                if command.is_empty() {
+                    return Err("there's no command after --".to_owned());
+                }
+                parsed.command = Some(command);
+            }
+            "--size" => {
+                let size = arguments.next().and_then(|size| parse_size(size));
+                parsed.size = Some(size.ok_or("--size is like 1100x720")?);
+            }
+            "--timeout" => {
+                let seconds = arguments.next().and_then(|seconds| seconds.parse().ok());
+                let seconds = seconds.filter(|&seconds: &u64| (1..=86400).contains(&seconds));
+                parsed.timeout =
+                    Duration::from_secs(seconds.ok_or("--timeout is a number of seconds")?);
+            }
+            option if option.starts_with('-') => return Err(format!("there's no option {option}")),
+            _ => words.push(argument.clone()),
+        }
+    }
+    parsed.action = match words.first().map(String::as_str) {
+        Some(action @ ("start" | "stop")) => {
+            if words.len() > 1 {
+                return Err(format!("{action} is on its own, without other commands"));
+            }
+            if action == "start" {
+                Action::Start
+            } else {
+                Action::Stop
+            }
+        }
+        // The shell takes the quotes, and splits what isn't in any.
+        Some(command @ ("click" | "type" | "key" | "scroll" | "wait" | "gone" | "screenshot")) => {
+            return Err(format!(
+                "each line has to be in quotes, like 'click \"Send\"', but {command} is alone"
+            ));
+        }
+        _ => Action::Run(words),
+    };
+    if parsed.action == Action::Stop && (parsed.size.is_some() || parsed.command.is_some()) {
+        return Err("stop only closes the app, and takes nothing else".to_owned());
+    }
+    Ok(parsed)
 }
 
 fn parse_size(text: &str) -> Option<(i32, i32)> {
     let (width, height) = text.split_once('x')?;
     let size = (width.parse().ok()?, height.parse().ok()?);
     (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_all(arguments: &[&str]) -> Result<Arguments, String> {
+        let arguments: Vec<_> = arguments.iter().map(ToString::to_string).collect();
+        parse(&arguments)
+    }
+
+    #[test]
+    fn understands_arguments() {
+        let given = ["start", "--size", "300x200", "--", "app", "--size", "--"];
+        let command = ["app", "--size", "--"].map(ToOwned::to_owned).to_vec();
+        assert_eq!(
+            parse_all(&given),
+            Ok(Arguments {
+                action: Action::Start,
+                size: Some((300, 200)),
+                timeout: Duration::from_secs(10),
+                command: Some(command),
+            })
+        );
+        let lines = ["click \"Send\"", "elements"];
+        let parsed = parse_all(&[lines[0], "--timeout", "3", lines[1]]).unwrap();
+        assert_eq!(parsed.timeout, Duration::from_secs(3));
+        let lines = lines.map(ToOwned::to_owned).to_vec();
+        assert_eq!(parsed.action, Action::Run(lines));
+        assert_eq!(parse_all(&["stop"]).unwrap().action, Action::Stop);
+    }
+
+    #[test]
+    fn says_what_is_wrong() {
+        for (arguments, problem) in [
+            (&["--size", "9"][..], "--size is like"),
+            (&["--timeout"], "--timeout is a number"),
+            (&["--loud"], "there's no option --loud"),
+            (&["elements", "--"], "there's no command after --"),
+            (&["click", "Send"], "each line has to be in quotes"),
+            (&["start", "elements"], "start is on its own"),
+            (&["stop", "--size", "9x9"], "stop only closes"),
+        ] {
+            let error = parse_all(arguments).unwrap_err();
+            assert!(error.contains(problem), "{arguments:?}: {error}");
+        }
+    }
 }

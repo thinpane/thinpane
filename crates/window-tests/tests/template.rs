@@ -4,7 +4,6 @@
 
 use std::{
     env, fs,
-    io::Write,
     path::Path,
     process::{Command, Stdio},
 };
@@ -115,21 +114,29 @@ fn opens() {
     assert_eq!(window.id().as_deref(), Some("com.example.some-app"));
     assert!(window.close().success());
 
-    let mut driver = Command::new("npx")
-        .current_dir(&app)
-        .args(["thinpane", "drive"])
-        .env("CARGO_TARGET_DIR", &target)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let script = "click button \"Pressed 0 times\"\nwait \"Pressed 1 times\"\nelements\n";
-    let mut input = driver.stdin.take().unwrap();
-    input.write_all(script.as_bytes()).unwrap();
-    drop(input);
-    let driven = driver.wait_with_output().unwrap();
-    assert!(driven.status.success());
-    let printed = String::from_utf8(driven.stdout).unwrap();
-    assert!(printed.contains("button \"Pressed 1 times\""), "{printed}");
+    let drive = |arguments: &[&str]| {
+        let driven = Command::new("npx")
+            .current_dir(&app)
+            .args(["thinpane", "drive"])
+            .args(arguments)
+            .env("CARGO_TARGET_DIR", &target)
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(driven.status.success(), "{arguments:?} failed");
+        String::from_utf8(driven.stdout).unwrap()
+    };
+    // In one go, and in an app that stays open.
+    let once = drive(&["click \"Pressed 0 times\"", "elements"]);
+    assert!(once.contains("button \"Pressed 1 times\""), "{once}");
+    let started = drive(&["start"]);
+    assert!(started.contains("button \"Pressed 0 times\""), "{started}");
+    drive(&["click \"Pressed 0 times\""]);
+    // It follows edits, and keeps its state.
+    let source = fs::read_to_string(app.join("App.tsx")).unwrap();
+    let edited = source.replace("Hello from React Native", "Hello again");
+    fs::write(app.join("App.tsx"), edited).unwrap();
+    drive(&["wait \"Hello again\"", "wait \"Pressed 1 times\""]);
+    drive(&["stop"]);
     fs::remove_dir_all(&folder).unwrap();
 }

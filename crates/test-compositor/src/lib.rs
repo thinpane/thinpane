@@ -29,13 +29,17 @@ mod key;
 mod measure;
 mod picture;
 mod screen_reader;
+mod session;
 
 use std::{
     env,
     io::{self, Read},
     mem,
     os::unix::process::CommandExt,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     process::{Child, Command, ExitStatus},
     sync::{Arc, mpsc::channel},
     thread,
@@ -66,6 +70,7 @@ use measure::Usage;
 pub use picture::Picture;
 use screen_reader::Desktop;
 pub use screen_reader::{Act, By, ScreenReader};
+pub use session::{Address, Request, keep_open};
 
 /// How long the app has to do what a test waits for, unless that says otherwise. Metro alone needs a good part of it
 /// when it has nothing in its cache.
@@ -791,32 +796,64 @@ impl App {
         // It fails once the app has closed the connection, which the wait below
         // notices.
         let _ = self.display.flush_clients();
-
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= deadline {
             return Progress::TimedOut;
         }
-        let left = Timespec::try_from(left).unwrap();
-        let mut fds = [
-            PollFd::new(&self.process_fd, PollFlags::IN),
-            PollFd::new(&self.display, PollFlags::IN),
-        ];
-        match poll(&mut fds, Some(&left)) {
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => panic!("failed to wait for the app: {error}"),
-        }
+        let [has_ended, _] =
+            wait_for_any([self.process_fd.as_fd(), self.display.as_fd()], deadline);
         if let Some(errors) = self.errors.next()
             && !self.allows_errors
         {
             panic!("the app doesn't catch an error:\n{errors}");
         }
-        if !fds[0].revents().is_empty() {
+        if has_ended {
             return Progress::Exited;
         }
+        self.dispatch();
+        Progress::Ran
+    }
+
+    fn dispatch(&mut self) {
         self.display
             .dispatch_clients(&mut self.compositor)
             .expect("failed to handle the app's requests");
-        Progress::Ran
+    }
+
+    /// Keeps the app open until something else can be read, and returns false if that's never.
+    /// The app isn't told to draw meanwhile, like behind other windows. Its errors are left
+    /// out, as it prints them too.
+    pub(crate) fn rest(&mut self, other: &impl AsFd, deadline: Instant) -> bool {
+        self.compositor.is_paced = true;
+        let is_readable = loop {
+            let _ = self.display.flush_clients();
+            let is_readable = if self.ended().is_some() {
+                let [is_readable] = wait_for_any([other.as_fd()], deadline);
+                is_readable
+            } else {
+                let app = [self.process_fd.as_fd(), self.display.as_fd()];
+                let [is_readable, has_ended, has_requests] =
+                    wait_for_any([other.as_fd(), app[0], app[1]], deadline);
+                if has_requests && !has_ended {
+                    self.dispatch();
+                }
+                is_readable
+            };
+            if is_readable {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+        };
+        self.errors.next();
+        self.compositor.is_paced = false;
+        self.compositor.next_frame();
+        is_readable
+    }
+
+    /// How the app ended, if it has.
+    pub(crate) fn ended(&mut self) -> Option<ExitStatus> {
+        self.process.try_wait().expect("it's our own process")
     }
 }
 
@@ -828,6 +865,18 @@ impl Drop for App {
             let _ = self.process.wait();
         }
     }
+}
+
+/// Waits until something can be read from any of these, and returns from which.
+fn wait_for_any<const N: usize>(fds: [BorrowedFd; N], deadline: Instant) -> [bool; N] {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let left = Timespec::try_from(left).unwrap();
+    let mut fds = fds.map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN));
+    match poll(&mut fds, Some(&left)) {
+        Ok(_) | Err(Errno::INTR) => {}
+        Err(error) => panic!("failed to wait for the app: {error}"),
+    }
+    fds.map(|fd| !fd.revents().is_empty())
 }
 
 enum Progress {

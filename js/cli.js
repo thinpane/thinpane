@@ -12,10 +12,12 @@ const USAGE = `Usage:
     \`cargo run\` by default.
   thinpane bundle <output> [<entry>]
     Bundles the app into one file, with its images next to it.
-  thinpane drive [--size <width>x<height>] [--timeout <seconds>] [-- <command>...]
-    Uses the app in an invisible window, as a script on the standard input says. Each line
-    is one of these, and the first that fails ends it. Only on Linux. The command that
-    starts the app is \`thinpane start\` by default.
+  thinpane drive start [--size <width>x<height>] [-- <command>...]
+    Opens the app in an invisible window, prints what's in it and keeps it open. The command
+    that starts it is \`thinpane start\` by default, so it follows edits. Only on Linux.
+  thinpane drive [--timeout <seconds>] '<line>'...
+    Uses the open app as each line says, or else those on the standard input. The first that
+    fails ends it, but the app stays open. If none is open, one is, for only this.
       elements                          prints what's in the windows
       click button "Send"               by what elements prints, or some of it: "Send"
       type field "Message" "Hello"      or type "Hello" into what has the keyboard
@@ -24,6 +26,8 @@ const USAGE = `Usage:
       wait text containing "Sent"       waits until there is any
       gone button "Send" #2             waits until there is none
       screenshot out.png                of the window that has the keyboard
+  thinpane drive stop
+    Closes the app. It also closes after 30 minutes without use.
 
 The entry is \`main\` in package.json by default.`;
 
@@ -31,7 +35,7 @@ async function main([name, ...args]) {
   const root = process.cwd();
   const mainEntry = () => require(path.join(root, 'package.json')).main ?? 'index.js';
   const isHelp = argument => argument === '--help' || argument === '-h';
-  if (isHelp(name) || (name === 'drive' && isHelp(args[0]))) {
+  if (isHelp(name) || (name === 'drive' && args.slice(0, 2).some(isHelp))) {
     console.log(USAGE);
   } else if (name === 'start') {
     const [entry = mainEntry(), ...command] = args;

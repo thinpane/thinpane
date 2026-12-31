@@ -1,7 +1,7 @@
 // What scripts of `thinpane drive` use.
 
 import {useState} from 'react';
-import {AppRegistry, Button, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
+import {AppRegistry, BackHandler, Button, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Window} from 'thinpane';
 
 import {styles} from './styles';
@@ -101,7 +101,21 @@ function Covered() {
   );
 }
 
+// Ends a moment after it's pressed.
+function Ending() {
+  const end = () => {
+    console.log('The end');
+    BackHandler.exitApp();
+  };
+  return (
+    <View style={styles.window}>
+      <Button title="End" onPress={() => setTimeout(end, 500)} />
+    </View>
+  );
+}
+
 AppRegistry.registerComponent('Failing', () => Failing);
 AppRegistry.registerComponent('Described', () => Described);
 AppRegistry.registerComponent('TwoWindows', () => TwoWindows);
 AppRegistry.registerComponent('Covered', () => Covered);
+AppRegistry.registerComponent('Ending', () => Ending);

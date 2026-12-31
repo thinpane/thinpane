@@ -13,19 +13,11 @@ This only works on Linux. It needs a GPU, but no screen.
 
 ## From a script
 
-`thinpane drive` starts the app, does what each line on its standard input says, and closes the
-app again:
+`thinpane drive start` opens the app as `npm start` does, prints what's in it, and keeps it open:
 
 ```sh
-npx thinpane drive <<'END'
-elements
-click button "Pressed 0 times"
-wait "Pressed 1 times"
-screenshot out.png
-END
+npx thinpane drive start
 ```
-
-`elements` prints what's in the windows:
 
 ```text
 window "My app" focused
@@ -33,6 +25,26 @@ window "My app" focused
   text "Edit App.tsx, and the window follows."
   button "Pressed 0 times"
 ```
+
+Then `thinpane drive` uses it, as each line says:
+
+```sh
+npx thinpane drive 'click "Pressed 0 times"' elements
+```
+
+Longer scripts can be the standard input instead:
+
+```sh
+npx thinpane drive <<'END'
+click button "Pressed 1 times"
+wait "Pressed 2 times"
+screenshot out.png
+END
+```
+
+The app follows edits meanwhile. `npx thinpane drive stop` closes it, and so do 30 minutes without
+a script. Each folder can have one app open. If none is, a script opens it for itself and closes it
+at the end.
 
 | Command | What it does |
 | --- | --- |
@@ -50,16 +62,18 @@ Elements are written as `elements` prints them, or with only a part of that: `"S
 `slider "Volume" 40`, `field "Message" with "Hello"` or `dialog`. If several match, a number says which: `button "Revoke" #2`.
 
 Each command waits for what it needs, for 10 seconds or for `--timeout <seconds>`. The first
-that fails ends the script, and says why and what's in the windows. An error that the app doesn't
-catch ends it too, also when the app can't start. Nothing is clicked that's behind something else
+that fails ends the script, and says why and what's in the windows. The app stays open for the
+next. An error that the app doesn't catch ends the script too. Nothing is clicked that's behind something else
 to press, unless screen readers aren't told about that. Of long lists, only what's in
 view can be found, and what's next to it. Scroll to the rest first.
 
-By default, the app starts as with `npm start`. Another command goes after `--`, and `--size`
-sets the window's size:
+What the app prints between scripts comes with the next one. Nothing is drawn between them, so
+animations go on with the next one too.
+
+Another command to start the app goes after `--`, and `--size` sets the window's size:
 
 ```sh
-npx thinpane drive --size 1100x720 -- target/release/my-app < script.txt
+npx thinpane drive start --size 1100x720 -- target/release/my-app
 ```
 
 The app uses its usual files. Start it with another `HOME` to keep them apart.

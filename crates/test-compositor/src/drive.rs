@@ -48,6 +48,43 @@ enum Step {
     Screenshot(PathBuf),
 }
 
+/// What to do, with the lines that say so.
+pub(crate) struct Script(Vec<(String, Step)>);
+
+impl Script {
+    pub fn parse(script: &str) -> Result<Self, String> {
+        let mut steps = Vec::new();
+        for (index, line) in script.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let place = format!("line {}: {line}", index + 1);
+            let step = parse(line).map_err(|problem| format!("{place}\n{problem}"))?;
+            steps.push((place, step));
+        }
+        Ok(Self(steps))
+    }
+
+    /// Does each step, until one fails. The app can be used further after that.
+    pub fn run(
+        self,
+        app: &mut App,
+        timeout: Duration,
+        output: &mut impl Write,
+    ) -> Result<(), String> {
+        app.set_timeout(timeout);
+        for (place, step) in self.0 {
+            // Nobody may be there any more for the rest.
+            output.flush().map_err(|error| error.to_string())?;
+            attempt(&place, || run(app, step, output))?
+                .map_err(|error| format!("{place}\n{error}"))?;
+        }
+        // The last step can still make it fail.
+        attempt("after the last line", || app.wait_until_still())
+    }
+}
+
 /// Starts an app and does what each line of a script says. What that prints goes to `output`.
 /// It ends with the first line that fails, and says why.
 pub fn drive(
@@ -56,35 +93,27 @@ pub fn drive(
     script: &str,
     output: &mut impl Write,
 ) -> Result<(), String> {
-    let mut steps = Vec::new();
-    for (index, line) in script.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let place = format!("line {}: {line}", index + 1);
-        let step = parse(line).map_err(|problem| format!("{place}\n{problem}"))?;
-        steps.push((place, step));
-    }
+    let script = Script::parse(script)?;
+    let mut app = open(command, options)?;
+    script.run(&mut app, options.timeout, output)?;
+    close(&mut app)
+}
 
-    let mut app = App::launch_with(command, options.size.map(Into::into), 1.0, true);
+/// Starts an app, and waits until it shows something.
+pub(crate) fn open(command: Command, options: &Options) -> Result<App, String> {
     attempt("the app didn't start", || {
+        let mut app = App::launch_with(command, options.size.map(Into::into), 1.0, true);
         app.set_timeout(BUILD_TIME);
         app.wait_for(|_| true);
         app.set_timeout(LOAD_TIME);
         // There's always the window.
         app.wait_for_elements(|elements| elements.iter().count() > 1);
-        app.set_timeout(options.timeout);
-    })?;
-    for (place, step) in steps {
-        attempt(&place, || run(&mut app, step, output))?
-            .map_err(|error| format!("{place}\n{error}"))?;
-    }
-    attempt("the app didn't end well", || {
-        // The last step can still make it fail.
-        app.wait_until_still();
-        app.finish(CLOSE_TIME);
+        app
     })
+}
+
+pub(crate) fn close(app: &mut App) -> Result<(), String> {
+    attempt("the app didn't end well", || app.finish(CLOSE_TIME))
 }
 
 /// What the app doesn't do makes tests panic.
@@ -96,7 +125,7 @@ fn attempt<T>(what: &str, act: impl FnOnce() -> T) -> Result<T, String> {
             Err(_) => "it failed".to_owned(),
         },
     };
-    // Nothing is done with the app after that.
+    // They only happen while waiting for the app, which changes nothing here.
     catch_unwind(AssertUnwindSafe(act)).map_err(|panic| format!("{what}\n{}", to_text(panic)))
 }
 

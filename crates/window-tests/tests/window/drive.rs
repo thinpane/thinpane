@@ -1,8 +1,12 @@
 //! Checks what `thinpane drive` does with scripts.
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
-use test_compositor::{DriveOptions, Picture};
+use test_compositor::{Address, DriveOptions, Picture, Request, keep_open};
 
 use crate::{command, output};
 
@@ -156,4 +160,117 @@ fn says_what_goes_wrong_in_words() {
         error.ends_with("/nowhere/a.png can't be saved: No such file or directory (os error 2)"),
         "{error}"
     );
+}
+
+/// An app that stays open, which is in another process with `thinpane drive start`.
+struct Session {
+    address: Address,
+    keeper: Option<JoinHandle<()>>,
+}
+
+impl Session {
+    fn open(app: &str, idle: Duration) -> Self {
+        // Tests run at the same time.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let address = Address::new(&output(&format!("session-{number}")));
+        let listener = address.listen().unwrap().unwrap();
+        let command = command(app);
+        let keeper = thread::spawn(move || {
+            let options = DriveOptions {
+                size: Some((200, 500)),
+                timeout: Duration::from_secs(5),
+            };
+            keep_open(&listener, command, &options, idle).unwrap();
+        });
+        Self {
+            address,
+            keeper: Some(keeper),
+        }
+    }
+
+    /// Returns what came of it, if the app is open, with what the script and the app print.
+    fn ask(&self, request: &Request) -> (Option<Result<(), String>>, String, String) {
+        let (mut printed, mut logged) = (Vec::new(), Vec::new());
+        let result = self.address.ask(request, &mut printed, &mut logged);
+        let [printed, logged] = [printed, logged].map(|text| String::from_utf8(text).unwrap());
+        (result.unwrap(), printed, logged)
+    }
+
+    fn run(&self, script: &str) -> (Result<(), String>, String, String) {
+        let (result, printed, logged) = self.ask(&Request::Run {
+            script: script.to_owned(),
+            timeout: Duration::from_secs(1),
+        });
+        (result.unwrap(), printed, logged)
+    }
+
+    fn wait_until_closed(&mut self) {
+        self.keeper.take().unwrap().join().unwrap();
+        let (result, ..) = self.ask(&Request::Stop);
+        assert_eq!(result, None);
+    }
+}
+
+#[test]
+fn keeps_apps_open_between_scripts() {
+    let mut session = Session::open("TwoWindows", Duration::from_mins(1));
+    assert_eq!(session.run("type \"First\" \"a\"").0, Ok(()));
+    // One that fails changes nothing for the next.
+    let error = session.run("click \"Nothing\"\nclick \"Open\"").0;
+    assert!(error.unwrap_err().starts_with("line 1: click \"Nothing\""));
+    let error = session.run("jump").0.unwrap_err();
+    assert!(error.contains("the commands are"), "{error}");
+    let (result, printed, _) = session.run("type \"b\"\nelements");
+    assert_eq!(result, Ok(()));
+    assert!(printed.contains("field \"First\" focused with \"ab\""));
+    assert!(!printed.contains("Second"), "{printed}");
+
+    let error = session.ask(&Request::Replace).0.unwrap().unwrap_err();
+    assert!(error.contains("already open"), "{error}");
+    assert!(session.address.listen().unwrap().is_none());
+    assert_eq!(session.ask(&Request::Stop).0, Some(Ok(())));
+    session.wait_until_closed();
+}
+
+#[test]
+fn goes_on_after_errors() {
+    let session = Session::open("Failing", Duration::from_mins(1));
+    let (result, _, logged) = session.run("click \"Complain\"");
+    assert_eq!(result, Ok(()));
+    assert!(logged.contains("error: Not so bad"), "{logged}");
+    let error = session.run("click \"Throw\"").0.unwrap_err();
+    assert!(error.contains("Something is wrong"), "{error}");
+    // It's only told once.
+    let (result, printed, _) = session.run("elements");
+    assert_eq!(result, Ok(()));
+    assert!(printed.contains("button \"Throw\""), "{printed}");
+    assert_eq!(session.ask(&Request::Stop).0, Some(Ok(())));
+}
+
+#[test]
+fn says_when_an_app_that_was_open_has_ended() {
+    let mut session = Session::open("Ending", Duration::from_mins(1));
+    // It ends after the script.
+    assert_eq!(session.run("click \"End\"").0, Ok(()));
+    thread::sleep(Duration::from_secs(1));
+    let (result, _, logged) = session.run("elements");
+    let error = result.unwrap_err();
+    assert!(error.contains("the app has ended"), "{error}");
+    assert!(logged.contains("The end"), "{logged}");
+    session.wait_until_closed();
+
+    // Another can open instead.
+    let mut session = Session::open("Ending", Duration::from_mins(1));
+    assert_eq!(session.run("click \"End\"").0, Ok(()));
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(session.ask(&Request::Replace).0, Some(Ok(())));
+    session.wait_until_closed();
+}
+
+#[test]
+fn closes_apps_that_nobody_uses() {
+    let mut session = Session::open("TwoWindows", Duration::from_millis(500));
+    assert_eq!(session.run("wait \"First\"").0, Ok(()));
+    session.wait_until_closed();
 }
