@@ -56,15 +56,27 @@ fn clicks_in_any_window() {
     }
 }
 
+/// What's in the window, in the order it's read.
+fn names(app: &mut App) -> Vec<String> {
+    app.wait_until_still();
+    let elements = app.elements();
+    let named = elements.iter().skip(1).filter(|one| !one.name.is_empty());
+    named.map(|one| one.name.clone()).collect()
+}
+
+#[test]
+fn reads_rows_that_lists_place_from_the_top() {
+    let mut app = open("Placed", 200, 200);
+    assert_eq!(names(&mut app), ["Title", "One", "Two", "Three", "End"]);
+    for name in ["One", "Two", "Three"] {
+        app.press_key(&[], Key::Tab);
+        app.wait_for_element(Button.named(name).with(Focused));
+    }
+}
+
 #[test]
 fn reads_what_is_raised_in_its_place() {
     let mut app = open("Raised", 200, 300);
-    let names = |app: &mut App| {
-        app.wait_until_still();
-        let elements = app.elements();
-        let named = elements.iter().skip(1).filter(|one| !one.name.is_empty());
-        named.map(|one| one.name.clone()).collect::<Vec<_>>()
-    };
     let list = ["Title", "One", "Two", "Three"];
     let all = [&["Menu", "Covered", "Nothing"][..], &list].concat();
     assert_eq!(names(&mut app), all);

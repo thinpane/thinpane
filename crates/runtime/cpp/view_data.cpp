@@ -597,6 +597,8 @@ ViewData toViewData(const react::ShadowView& shadowView) {
       .z_index = props.yogaStyle.positionType() == facebook::yoga::PositionType::Static
           ? 0
           : props.zIndex.value_or(0),
+      .is_absolute =
+          props.yogaStyle.positionType() == facebook::yoga::PositionType::Absolute,
       .opacity = props.opacity,
       .blend_mode = toBlendMode(props.mixBlendMode),
       .isolated = props.isolation == react::Isolation::Isolate,

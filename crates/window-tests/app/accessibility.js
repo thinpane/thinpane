@@ -125,6 +125,22 @@ function Raised() {
   );
 }
 
+// Its rows are in the order they were made in, like those of lists that place them on their own.
+function Placed() {
+  const row = (name, top) => (
+    <Pressable key={name} role="button" style={{position: 'absolute', top, height: 30}}>
+      <Text>{name}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{flex: 1}}>
+      <Text>Title</Text>
+      <View style={{height: 90}}>{[row('Three', 60), row('One', 0), row('Two', 30)]}</View>
+      <Text>End</Text>
+    </View>
+  );
+}
+
 // Says what was done with it last. The parts of the list can only be seen by scrolling.
 function Assisted() {
   const [last, setLast] = useState('Nothing');
@@ -269,5 +285,6 @@ AppRegistry.registerComponent('Announcing', () => Announcing);
 AppRegistry.registerComponent('Accessible', () => Accessible);
 AppRegistry.registerComponent('AccessibleDialog', () => AccessibleDialog);
 AppRegistry.registerComponent('Raised', () => Raised);
+AppRegistry.registerComponent('Placed', () => Placed);
 AppRegistry.registerComponent('Assisted', () => Assisted);
 AppRegistry.registerComponent('AssistedText', () => AssistedText);

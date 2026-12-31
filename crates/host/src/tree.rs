@@ -560,6 +560,7 @@ mod tests {
             filters: Vec::new(),
             backdrop_filters: Vec::new(),
             z_index: 0,
+            is_absolute: false,
             opacity: 1.0,
             blend_mode: runtime::BlendMode::Normal,
             isolated: false,

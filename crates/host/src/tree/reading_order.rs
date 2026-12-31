@@ -1,8 +1,10 @@
 //! The order that the keyboard and assistive tools go through views in.
 //!
-//! Views come in the order the app has them in, except for those with a `zIndex`: Fabric has
-//! them in the order they're drawn in. Phones don't mind, as they go by where all views are. We
-//! do the same with only those, as the app knows better: columns next to each other would mix.
+//! Phones go by where all views are. We mostly go by the order the app has them in, as it knows
+//! better: columns next to each other would mix. Only these go by where they are:
+//! - Those with a `zIndex`, as Fabric has them in the order they're drawn in.
+//! - Absolute ones next to each other, but only among themselves. Lists that place their rows
+//!   have them in the order they were made in.
 
 use std::cmp::Ordering;
 
@@ -17,6 +19,8 @@ const SHARED_EDGE: f64 = 0.5;
 /// A child of a view.
 struct Item<'a> {
     tag: i32,
+    /// Those with more are drawn in front of the others.
+    order: usize,
     data: &'a ViewData,
     area: Rect,
     /// Where it and what's in it can be touched.
@@ -49,7 +53,7 @@ impl Item<'_> {
     /// Whether it's in front of some of another.
     fn covers(&self, other: &Self) -> bool {
         let shared = self.touchable.intersect(other.touchable);
-        other.data.z_index < self.data.z_index && shared.width().min(shared.height()) > SHARED_EDGE
+        other.order < self.order && shared.width().min(shared.height()) > SHARED_EDGE
     }
 }
 
@@ -57,46 +61,71 @@ impl ViewTree {
     /// A view's children that aren't hidden, in the order they're read.
     pub(super) fn read_children(&self, parent: &View) -> Vec<i32> {
         let is_shown = |tag: &i32| !self.mounted(*tag).1.hidden;
-        let has_order = |tag: &i32| self.mounted(*tag).1.z_index == 0;
+        let has_order = |tag: &i32| {
+            let (_, data) = self.mounted(*tag);
+            data.z_index == 0 && !data.is_absolute
+        };
         let shown = parent.children.iter().copied().filter(is_shown);
         if parent.children.iter().all(has_order) {
             return shown.collect();
         }
-        let items = self.children(parent, |_| true).map(|(tag, extent)| {
+        let children = self.children(parent, |_| true).enumerate();
+        let items = children.map(|(order, (tag, extent))| {
             let (_, data) = self.mounted(tag);
             Item {
                 tag,
+                order,
                 data,
                 area: placement(data).transform_rect_bbox(size(data).to_rect()),
                 touchable: extent.touchable,
             }
         });
         let shown = items.filter(|item| !item.data.hidden);
-        let (mut items, others): (Vec<_>, Vec<_>) = shown.partition(|item| item.data.z_index == 0);
-        for item in others {
-            let next = items.iter().position(|other| item.is_before(other));
-            items.insert(next.unwrap_or(items.len()), item);
+        let (level, raised): (Vec<_>, Vec<_>) = shown.partition(|item| item.data.z_index == 0);
+        let mut items = Vec::new();
+        // Where the absolute ones start that are next to each other.
+        let mut start = 0;
+        for item in level {
+            if item.data.is_absolute {
+                insert(&mut items, start, item);
+            } else {
+                items.push(item);
+                start = items.len();
+            }
         }
-        after_covered(items)
+        for item in raised {
+            insert(&mut items, 0, item);
+        }
+        if !items.is_sorted_by_key(|item| item.order) {
+            items = after_covered(items);
+        }
+        items.into_iter().map(|item| item.tag).collect()
     }
+}
+
+/// Adds one where it's read among those from `start` on.
+fn insert<'a>(items: &mut Vec<Item<'a>>, start: usize, item: Item<'a>) {
+    let mut others = items[start..].iter();
+    let next = others.position(|other| item.is_before(other));
+    items.insert(next.map_or(items.len(), |next| start + next), item);
 }
 
 /// Moves those that cover others after them. AccessKit takes those that come later for in front
 /// of the others, to find what's at a point.
-fn after_covered(items: Vec<Item>) -> Vec<i32> {
+fn after_covered(items: Vec<Item>) -> Vec<Item> {
     let mut read = Vec::new();
     // From back to front, as one can cover another that waits.
     let mut waiting: Vec<Item> = Vec::new();
     let mut later = items.into_iter();
     while let Some(next) = later.next() {
-        let place = waiting.partition_point(|other| other.data.z_index <= next.data.z_index);
+        let place = waiting.partition_point(|other| other.order <= next.order);
         waiting.insert(place, next);
         for item in std::mem::take(&mut waiting) {
             let mut after = waiting.iter().chain(later.as_slice());
             if after.any(|other| item.covers(other)) {
                 waiting.push(item);
             } else {
-                read.push(item.tag);
+                read.push(item);
             }
         }
     }
@@ -108,7 +137,7 @@ mod tests {
     use runtime::ROOT_TAG;
 
     use super::super::tests::{insert, view};
-    use super::*;
+    use super::ViewTree;
 
     /// Reads views with these names, areas and `zIndex`. They're mounted like Fabric does.
     fn read(views: &[(char, [f32; 4], i32)], is_mirrored: bool) -> String {
@@ -170,6 +199,29 @@ mod tests {
             ('e', [100.0, 40.0, 100.0, 20.0], 0),
         ];
         assert_eq!(read(&columns, false), "abcde");
+    }
+
+    #[test]
+    fn puts_absolute_ones_in_order_among_themselves() {
+        let mut tree = ViewTree::new(ROOT_TAG);
+        // A title, rows, a button at the end, and another over the title.
+        let views = [
+            ("title", 0.0, 20.0, false),
+            ("third", 60.0, 20.0, true),
+            ("first", 20.0, 20.0, true),
+            ("second", 40.0, 20.0, true),
+            ("end", 80.0, 20.0, false),
+            ("close", 0.0, 10.0, true),
+        ];
+        for (index, (_, y, height, is_absolute)) in views.into_iter().enumerate() {
+            let mut data = view(0.0, y, 100.0, height);
+            data.is_absolute = is_absolute;
+            insert(&mut tree, (index as i32 + 1) * 2, ROOT_TAG, index, data);
+        }
+        let read = tree.read_children(&tree.views[&ROOT_TAG]);
+        let names = read.into_iter().map(|tag| views[tag as usize / 2 - 1].0);
+        let names: Vec<_> = names.collect();
+        assert_eq!(names, ["title", "first", "second", "third", "end", "close"]);
     }
 
     #[test]
