@@ -20,3 +20,13 @@ serde = { version = "1", features = ["derive"] }
 # Version 6 needs another zbus than the rest of Thinpane.
 secret-service = { version = "5.2.0", features = ["rt-tokio-crypto-rust"] }
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
+
+[target.'cfg(windows)'.dependencies]
+dirs = "7.0.0"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile = "3.27.0"

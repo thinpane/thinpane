@@ -12,9 +12,14 @@ npm install @thinpane/secure-store
 ```
 
 :::note
-It only works on Linux so far, with GNOME Keyring, KWallet and others that have the Secret Service.
-Elsewhere, it says that there's no keyring.
+It's only tested on Linux. On Windows and macOS, it hasn't been tried yet.
 :::
+
+| System | Where secrets are |
+| --- | --- |
+| Linux | In GNOME Keyring, KWallet or another that has the Secret Service |
+| macOS | In the Keychain |
+| Windows | In files that the system encrypts for the user, in the app's folder in `AppData\Local` |
 
 Add its Rust part to `Cargo.toml`:
 
@@ -42,7 +47,7 @@ await SecureStore.deleteItemAsync('token');
 - `getItemAsync` gives `null` if there's nothing for the key.
 - Keys can have letters without accents, digits, `.`, `-` and `_`.
 - Values are kept for the `id` of your app, so changing that loses them. Other programs of the user
-  can still read them, as the keyring doesn't keep programs apart.
+  can still read them, as systems don't always keep programs apart.
 
 ## When it fails
 

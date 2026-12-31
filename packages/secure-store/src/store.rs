@@ -1,13 +1,14 @@
 //! Where the secrets are. Each belongs to an app, by its ID, and has a key.
 
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-use linux as system;
-#[cfg(not(target_os = "linux"))]
-mod others;
-#[cfg(not(target_os = "linux"))]
-use others as system;
+#[path = "store/linux.rs"]
+mod system;
+#[cfg(target_os = "macos")]
+#[path = "store/macos.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "store/windows.rs"]
+mod system;
 
 pub use system::{delete, get, is_available, set};
 
@@ -23,8 +24,10 @@ pub enum Problem {
     /// There's no keyring.
     Unavailable,
     /// The user didn't want to unlock it.
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "it's unlocked while the user is there")
+    )]
     Cancelled,
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
     Other,
 }
