@@ -671,6 +671,15 @@ mod tests {
         done.recv_timeout(LONG).unwrap()
     }
 
+    /// Lets go of a download, which the thread that got it can still have for a moment.
+    fn wait_until_gone(download: Arc<Download>) {
+        let gone = Arc::downgrade(&download);
+        drop(download);
+        while gone.strong_count() > 0 {
+            thread::yield_now();
+        }
+    }
+
     #[test]
     fn shares_files_until_the_last_is_gone() {
         let (server, asked) = serve();
@@ -685,12 +694,8 @@ mod tests {
         assert_eq!(wait(&later), Ok("file".into()));
         assert!(asked.recv_timeout(SHORT).is_err());
 
-        let gone = Arc::downgrade(&first);
-        drop((first, same, later));
-        // The network's thread can still have it for a moment.
-        while gone.strong_count() > 0 {
-            thread::yield_now();
-        }
+        drop((first, same));
+        wait_until_gone(later);
         let _again = downloads.get(&source(format!("{server}/a"))).unwrap();
         asked.recv_timeout(LONG).unwrap();
     }
@@ -1012,7 +1017,9 @@ mod tests {
         let (id, size) = blobs.add_file(path.clone());
         assert_eq!(size, 6);
         let slice = source(format!("blob:{id}?offset=1&size=4"));
-        assert_eq!(wait(&downloads.get(&slice).unwrap()), Ok("file".into()));
+        let download = downloads.get(&slice).unwrap();
+        assert_eq!(wait(&download), Ok("file".into()));
+        wait_until_gone(download);
         fs::remove_file(path).unwrap();
         let failure = wait(&downloads.get(&slice).unwrap()).unwrap_err();
         assert!(failure.reason.contains("thinpane-blob"), "{failure:?}");
