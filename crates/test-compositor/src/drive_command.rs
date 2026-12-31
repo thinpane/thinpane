@@ -3,10 +3,12 @@
 
 use std::{
     env,
+    ffi::OsString,
     io::{self, IsTerminal, Read},
     mem,
     os::fd::{AsFd, OwnedFd},
     panic,
+    path::PathBuf,
     process::{Command, ExitCode, Stdio},
     time::Duration,
 };
@@ -15,6 +17,7 @@ use rustix::process::setsid;
 
 use crate::{
     drive::{Options, drive},
+    files::{Files, RUN_APP, run_app, set_for_app_of},
     log::Shown,
     session::{Address, Request, keep_open},
 };
@@ -39,15 +42,29 @@ struct Arguments {
     action: Action,
     size: Option<(i32, i32)>,
     timeout: Duration,
+    /// Where the app keeps its files, if they stay when it closes.
+    files: Option<PathBuf>,
+    /// Variables for the app, but not for what builds it.
+    env: Vec<(String, OsString)>,
     /// What starts the app, if it isn't `thinpane start`.
     command: Option<Vec<String>>,
 }
 
-/// All that the program does.
-pub fn drive_command() -> ExitCode {
+impl Arguments {
+    /// Whether they say how the app opens.
+    fn changes_start(&self) -> bool {
+        self.size.is_some()
+            || self.files.is_some()
+            || !self.env.is_empty()
+            || self.command.is_some()
+    }
+}
+
+/// All that the program does. The target is that of Cargo which it was built for, like the app.
+pub fn drive_command(target: &str) -> ExitCode {
     // It's told as an error instead.
     panic::set_hook(Box::new(|_| {}));
-    match run() {
+    match run(target) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("\n{}", problem.trim_end());
@@ -56,7 +73,11 @@ pub fn drive_command() -> ExitCode {
     }
 }
 
-fn run() -> Result<(), String> {
+fn run(target: &str) -> Result<(), String> {
+    let mut words = env::args_os().skip(1).peekable();
+    if words.next_if(|first| first == RUN_APP).is_some() {
+        return Err(run_app(words, target));
+    }
     let mut given = env::args().skip(1).peekable();
     let is_keeper = given.next_if(|first| first == KEEP_OPEN).is_some();
     let log = given.next().ok_or("it's run by `thinpane drive`")?;
@@ -68,11 +89,23 @@ fn run() -> Result<(), String> {
         timeout: arguments.timeout,
         log: log.into(),
     };
-    let command = || {
+    let make_files = || {
+        let files = Files::new(arguments.files.as_deref());
+        files.map_err(|error| format!("there's no place for the app's files: {error}"))
+    };
+    let command = |files: &Files| {
         let own = || thinpane.iter().cloned().chain(["start".to_owned()]);
         let words = arguments.command.clone();
         let mut words = words.unwrap_or_else(|| own().collect()).into_iter();
         let mut command = Command::new(words.next().expect("it's checked"));
+        // The last of a name counts.
+        let variables = files.variables().chain(arguments.env.iter().cloned());
+        if arguments.command.is_some() {
+            // It may be the app itself.
+            command.envs(variables);
+        } else {
+            set_for_app_of(&mut command, variables, target);
+        }
         command
             .args(words)
             // React Native's C++ warns each time an app starts and ends.
@@ -84,8 +117,10 @@ fn run() -> Result<(), String> {
         // It goes on when the terminal closes.
         let _ = setsid();
         let listener = io::stdin().as_fd().try_clone_to_owned().map_err(to_text)?;
-        let last = keep_open(&listener.into(), command(), &options, IDLE_TIME);
-        // It closes with the process.
+        let listener = listener.into();
+        let files = make_files()?;
+        let last = keep_open(&listener, command(&files), &options, IDLE_TIME);
+        // It closes with the process, once the files are gone.
         mem::forget(last.map_err(to_text)?);
         return Ok(());
     }
@@ -105,6 +140,8 @@ fn run() -> Result<(), String> {
                     listener.ok_or("another app was opened meanwhile")?
                 }
             };
+            // The process that keeps the app open can't tell why it fails.
+            make_files()?;
             eprintln!("The app logs to {}\n", Shown(&options.log));
             // Nobody else can ask before this one, who sees the app start.
             Command::new(env::current_exe().map_err(to_text)?)
@@ -135,7 +172,7 @@ fn run() -> Result<(), String> {
             }
             Ok(())
         }
-        Action::Run(lines) => {
+        Action::Run(ref lines) => {
             let script = if lines.is_empty() {
                 read_script()?
             } else {
@@ -145,15 +182,15 @@ fn run() -> Result<(), String> {
                 script: script.clone(),
                 timeout: options.timeout,
             };
-            let starts_differently = arguments.size.is_some() || arguments.command.is_some();
+            let starts_differently = arguments.changes_start();
             if !starts_differently {
                 if let Some(result) = ask(request)? {
                     return result;
                 }
             } else if address.listen().map_err(to_text)?.is_none() {
                 return Err(
-                    "--size and a command only matter when the app opens, and it's already open: \
-                     `thinpane drive stop` closes it"
+                    "--size, --files, --env and a command only matter when the app opens, and it's already \
+                     open: `thinpane drive stop` closes it"
                         .to_owned(),
                 );
             }
@@ -161,7 +198,8 @@ fn run() -> Result<(), String> {
                 "Opening the app for this script only: `thinpane drive start` keeps it open.\n"
             );
             let (mut output, mut notes) = (io::stdout(), io::stderr());
-            drive(command(), &options, &script, &mut output, &mut notes)
+            let files = make_files()?;
+            drive(command(&files), &options, &script, &mut output, &mut notes)
         }
     }
 }
@@ -188,6 +226,8 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
         action: Action::Run(Vec::new()),
         size: None,
         timeout: Duration::from_secs(10),
+        files: None,
+        env: Vec::new(),
         command: None,
     };
     let mut words = Vec::new();
@@ -204,6 +244,19 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
             "--size" => {
                 let size = arguments.next().and_then(|size| parse_size(size));
                 parsed.size = Some(size.ok_or("--size is like 1100x720")?);
+            }
+            "--files" => {
+                let folder = arguments.next().filter(|folder| !folder.starts_with('-'));
+                parsed.files = Some(folder.ok_or("--files is a folder")?.into());
+            }
+            "--env" => {
+                let variable = arguments
+                    .next()
+                    .and_then(|variable| variable.split_once('='));
+                let (name, value) = variable
+                    .filter(|(name, _)| !name.is_empty())
+                    .ok_or("--env is like NAME=value")?;
+                parsed.env.push((name.to_owned(), value.into()));
             }
             "--timeout" => {
                 let seconds = arguments.next().and_then(|seconds| seconds.parse().ok());
@@ -234,7 +287,7 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
         }
         _ => Action::Run(words),
     };
-    if parsed.action == Action::Stop && (parsed.size.is_some() || parsed.command.is_some()) {
+    if parsed.action == Action::Stop && parsed.changes_start() {
         return Err("stop only closes the app, and takes nothing else".to_owned());
     }
     Ok(parsed)
@@ -257,7 +310,10 @@ mod tests {
 
     #[test]
     fn understands_arguments() {
-        let given = ["start", "--size", "300x200", "--", "app", "--size", "--"];
+        let given = [
+            "start", "--size", "300x200", "--files", "me", "--env", "A=b=c", "--env", "D=", "--",
+            "app", "--size", "--",
+        ];
         let command = ["app", "--size", "--"].map(ToOwned::to_owned).to_vec();
         assert_eq!(
             parse_all(&given),
@@ -265,6 +321,8 @@ mod tests {
                 action: Action::Start,
                 size: Some((300, 200)),
                 timeout: Duration::from_secs(10),
+                files: Some("me".into()),
+                env: vec![("A".to_owned(), "b=c".into()), ("D".to_owned(), "".into())],
                 command: Some(command),
             })
         );
@@ -281,11 +339,15 @@ mod tests {
         for (arguments, problem) in [
             (&["--size", "9"][..], "--size is like"),
             (&["--timeout"], "--timeout is a number"),
+            (&["--files", "--size"], "--files is a folder"),
+            (&["--env", "HOME"], "--env is like"),
+            (&["--env", "=a"], "--env is like"),
             (&["--loud"], "there's no option --loud"),
             (&["elements", "--"], "there's no command after --"),
             (&["click", "Send"], "each line has to be in quotes"),
             (&["start", "elements"], "start is on its own"),
             (&["stop", "--size", "9x9"], "stop only closes"),
+            (&["stop", "--files", "me"], "stop only closes"),
         ] {
             let error = parse_all(arguments).unwrap_err();
             assert!(error.contains(problem), "{arguments:?}: {error}");

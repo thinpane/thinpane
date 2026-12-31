@@ -89,7 +89,25 @@ Another command to start the app goes after `--`, and `--size` sets the window's
 npx thinpane drive start --size 1100x720 -- target/release/my-app
 ```
 
-The app uses its usual files. Start it with another `HOME` to keep them apart.
+The app starts as if it were just installed: its data, settings and caches go to a temporary folder,
+which is removed when it closes. To keep them for the next start, or to look at them, give them a
+folder:
+
+```sh
+npx thinpane drive start --files target/some-user
+```
+
+It has the folders `data`, `config`, `cache` and `state`, which the app and what it starts find as
+`XDG_DATA_HOME` and so on. `HOME` stays the real one, so programs that the app starts still find the
+accounts and tools in there, and what the app itself writes there isn't kept apart. `--env` sets
+another, or any other variable:
+
+```sh
+npx thinpane drive start --env HOME=$PWD/target/home --env LANGUAGE=it
+```
+
+`thinpane start` and Cargo still use the usual folders, as only the app gets the others, and
+the variables. That's why a `runner` for Cargo isn't used here. A command after `--` gets them itself.
 
 ## From tests in Rust
 

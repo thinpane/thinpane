@@ -4,7 +4,7 @@
 
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -49,6 +49,11 @@ svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
         "import {Paths} from '@thinpane/file-system';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
+    replace(
+        "App.tsx",
+        "<Svg",
+        "<Text>{decodeURI(Paths.document.uri)}</Text>\n      <Svg",
+    );
 }
 
 #[test]
@@ -138,5 +143,31 @@ fn opens() {
     fs::write(app.join("App.tsx"), edited).unwrap();
     drive(&["wait \"Hello again\"", "wait \"Pressed 1 times\""]);
     drive(&["stop"]);
+    // Each time with files of its own, unless they're to be kept.
+    let place = |printed: &str| {
+        let start = printed.find("file://").unwrap() + "file://".len();
+        let path = printed[start..].split('"').next().unwrap();
+        PathBuf::from(path)
+    };
+    let [once, started] = [once, started].map(|printed| place(&printed));
+    assert_ne!(once, started);
+    for path in [once, started] {
+        assert!(path.starts_with(env::temp_dir()), "{}", path.display());
+        assert!(!path.exists(), "{} is still there", path.display());
+    }
+    let kept = drive(&["--files", "some files", "elements"]);
+    let data = app.join("some files/data/com.example.some-app");
+    assert_eq!(place(&kept), data);
+    assert!(data.exists());
+    // Cargo would fail with it.
+    let variable = format!("XDG_DATA_HOME={}", app.join("other").display());
+    let other = drive(&[
+        "--env",
+        &variable,
+        "--env",
+        "CARGO_HOME=/dev/null",
+        "elements",
+    ]);
+    assert_eq!(place(&other), app.join("other/com.example.some-app"));
     fs::remove_dir_all(&folder).unwrap();
 }

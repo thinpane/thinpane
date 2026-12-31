@@ -16,5 +16,6 @@ smithay = { version = "0.7.1", default-features = false, features = [
     "wayland_frontend",
 ] }
 strsim = "0.11.1"
+tempfile = "3.27.0"
 tokio = { version = "1.55", features = ["net", "rt-multi-thread", "sync", "time"] }
 zbus = { version = "5.19", default-features = false, features = ["p2p", "tokio"] }

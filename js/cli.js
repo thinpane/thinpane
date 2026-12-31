@@ -12,9 +12,12 @@ const USAGE = `Usage:
     \`cargo run\` by default.
   thinpane bundle <output> [<entry>]
     Bundles the app into one file, with its images next to it.
-  thinpane drive start [--size <width>x<height>] [-- <command>...]
+  thinpane drive start [--size <width>x<height>] [--files <folder>] [--env <name>=<value>]...
+                       [-- <command>...]
     Opens the app in an invisible window, prints what's in it and keeps it open. The command
     that starts it is \`thinpane start\` by default, so it follows edits. Only on Linux.
+    It has no files of earlier times, and its own are removed when it closes, unless they
+    have a folder. Variables are only for the app, not for what builds it.
   thinpane drive [--timeout <seconds>] '<line>'...
     Uses the open app as each line says, or else those on the standard input. The first that
     fails ends it, but the app stays open. If none is open, one is, for only this.

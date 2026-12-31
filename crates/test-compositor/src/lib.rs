@@ -23,6 +23,7 @@ mod drive;
 mod drive_command;
 mod elements;
 mod errors;
+mod files;
 mod find;
 mod input_method;
 mod key;

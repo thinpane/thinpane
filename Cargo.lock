@@ -4529,6 +4529,7 @@ dependencies = [
  "rustix 1.1.7",
  "smithay",
  "strsim",
+ "tempfile",
  "tokio",
  "zbus",
 ]
