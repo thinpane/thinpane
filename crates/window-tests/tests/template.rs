@@ -42,8 +42,9 @@ svg = { package = "thinpane-svg", path = "node_modules/@thinpane/svg" }"#,
     );
     replace(
         "src/main.rs",
-        "native: &[]",
-        "native: &[clipboard::native, file_system::native, secure_store::native, svg::native]",
+        "..App::default()",
+        "native: &[clipboard::native, file_system::native, secure_store::native, svg::native],
+        ..App::default()",
     );
     replace(
         "App.tsx",

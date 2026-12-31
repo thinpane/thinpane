@@ -55,7 +55,8 @@ use url::Url;
 
 pub use native;
 
-/// An app from a bundle made by Metro.
+/// An app from a bundle made by Metro. It needs an `id`, a `component` and a `bundle`, and
+/// `..App::default()` can fill in the rest.
 pub struct App<'a> {
     /// A domain that belongs to its author, backwards, and its name, like
     /// `org.example.app`. It says whose files are whose, so it can't change.
@@ -84,11 +85,31 @@ pub struct App<'a> {
     pub native: &'a [fn() -> Native],
 }
 
+impl Default for App<'_> {
+    fn default() -> Self {
+        Self {
+            id: "",
+            title: "",
+            width: 800,
+            height: 600,
+            min_width: 0,
+            min_height: 0,
+            title_bar: TitleBar::default(),
+            background: Background::default(),
+            component: "",
+            bundle: Path::new(""),
+            fonts: &[],
+            native: &[],
+        }
+    }
+}
+
 /// Who draws a window's title bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TitleBar {
     /// The system does. Where it doesn't, like on GNOME, there's a small one with the title
     /// and the usual buttons. One of the app's own can look better.
+    #[default]
     System,
     /// The app does, with a `WindowDragArea`. On macOS, the system's buttons are still there,
     /// on top of it.
@@ -96,12 +117,21 @@ pub enum TitleBar {
 }
 
 /// The colors behind an app, like `0xffffff` for white. They should be the app's own, so that
-/// nothing flashes when it starts.
+/// nothing flashes when it starts. White by default, as text is black.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Background {
     pub light: u32,
     /// In dark mode.
     pub dark: u32,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self {
+            light: 0xffffff,
+            dark: 0xffffff,
+        }
+    }
 }
 
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
@@ -162,20 +192,8 @@ mod tests {
     fn says_which_font_is_missing() {
         let app = App {
             id: "org.example.app",
-            title: "",
-            width: 800,
-            height: 600,
-            min_width: 0,
-            min_height: 0,
-            title_bar: TitleBar::System,
-            background: Background {
-                light: 0xffffff,
-                dark: 0xffffff,
-            },
-            component: "",
-            bundle: Path::new("app.js"),
             fonts: &[Path::new("fonts/Missing.ttf")],
-            native: &[],
+            ..App::default()
         };
         let error = run(&app).unwrap_err().to_string();
         assert!(

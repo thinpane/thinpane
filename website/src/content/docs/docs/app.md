@@ -6,6 +6,8 @@ description: An app's name, size, background and fonts, in src/main.rs.
 What has to be known before any JavaScript runs is in `src/main.rs`:
 
 ```rust title="src/main.rs"
+use host::{App, Background};
+
 host::run(&App {
     id: "com.example.my-app",
     title: "My app",
@@ -13,27 +15,28 @@ host::run(&App {
     height: 600,
     min_width: 320,
     min_height: 240,
-    title_bar: TitleBar::System,
     background: Background {
         light: 0xffffff,
         dark: 0x16181c,
     },
     component: "App",
     bundle: &bundle,
-    fonts: &[],
-    native: &[],
+    ..App::default()
 })
 ```
+
+`id`, `component` and `bundle` are needed. `..App::default()` fills in what's left out.
 
 | Field | What it's for |
 | --- | --- |
 | `id` | A domain of yours backwards, and the app's name. The app's files are kept under it, so don't change it once others use the app. |
-| `title` | The window's title, until the app [gives it another](/docs/windows/#title). |
-| `width`, `height` | The window's size when it opens, in logical pixels and without the title bar. Some systems choose it themselves. |
-| `min_width`, `min_height` | How small the user can make it. |
-| `title_bar` | `System`, or `Custom` to [draw your own](/docs/windows/#your-own-title-bar). |
-| `background` | What windows show until the app has drawn something, in light and dark mode. Use the app's own colors, so that nothing flashes when it starts. |
+| `title` | The window's title, until the app [gives it another](/docs/windows/#title). Empty by default. |
+| `width`, `height` | The window's size when it opens, in logical pixels and without the title bar. Some systems choose it themselves. 800 by 600 by default. |
+| `min_width`, `min_height` | How small the user can make it. No limit by default. |
+| `title_bar` | `System`, the default, or `Custom` to [draw your own](/docs/windows/#your-own-title-bar). |
+| `background` | What windows show until the app has drawn something, in light and dark mode. Use the app's own colors, so that nothing flashes when it starts. White by default. |
 | `component` | The name that `index.ts` registers. |
+| `bundle` | The file with the app's JavaScript. |
 | `fonts` | [Font files](#fonts) that come with the app. |
 | `native` | [Functions and components in Rust](/docs/native-code/). |
 

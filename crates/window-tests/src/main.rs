@@ -23,14 +23,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     host::run(&App {
         id: &id,
         title: &app,
-        width: 800,
-        height: 600,
-        min_width: 0,
-        min_height: 0,
         title_bar: if app.starts_with("TitleBar") {
             TitleBar::Custom
         } else {
-            TitleBar::System
+            TitleBar::default()
         },
         background: if app == "Background" {
             Background {
@@ -38,10 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 dark: 0x0000ff,
             }
         } else {
-            Background {
-                light: 0xffffff,
-                dark: 0xffffff,
-            }
+            Background::default()
         },
         component: &app,
         bundle: Path::new(&bundle),
@@ -56,6 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             secure_store::native,
             svg::native,
         ],
+        ..App::default()
     })
 }
 
