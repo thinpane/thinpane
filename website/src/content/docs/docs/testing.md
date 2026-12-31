@@ -51,6 +51,7 @@ at the end.
 | Command | What it does |
 | --- | --- |
 | `elements` | Prints everything in the windows, each below what it's in. |
+| `elements list "Chats"` | Prints only some of it: all that match, with what's in them. |
 | `click button "Send"` | Clicks in the middle of something. |
 | `type field "Message" "Hello"` | Clicks on a field, and types at the end of what's in it. Without a field, it types into what has the keyboard. |
 | `key ctrl+enter` | Presses a key, while others are held. |
@@ -64,8 +65,8 @@ Elements are written as `elements` prints them, or with only a part of that: `"S
 `slider "Volume" 40`, `field "Message" with "Hello"` or `dialog`. If several match, a number says which: `button "Revoke" #2`.
 
 Each command waits for what it needs, for 10 seconds or for `--timeout <seconds>`. The first
-that fails ends the script, and says why and what's in the windows. The app stays open for the
-next. Nothing is clicked that's behind something else
+that fails ends the script, and says why. If nothing matches, it prints what comes closest, and if
+several do, how to tell them apart. The app stays open for the next. Nothing is clicked that's behind something else
 to press, unless screen readers aren't told about that. Of long lists, only what's in
 view can be found, and what's next to it. Scroll to the rest first.
 
@@ -112,6 +113,6 @@ fn sends_messages() {
 }
 ```
 
-Tests fail when the app doesn't catch an error, unless they call `app.allow_errors()`.
+When something isn't there, tests print everything that is. Tests also fail when the app doesn't catch an error, unless they call `app.allow_errors()`.
 
 The app needs its bundle first, which `npx thinpane bundle target/debug/index.bundle` makes.

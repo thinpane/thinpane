@@ -1,6 +1,6 @@
 //! What's in an app's windows, as screen readers are told.
 
-use std::fmt::{self, Display, Formatter};
+use std::fmt::{self, Display, Formatter, Write as _};
 
 use zbus::zvariant::OwnedObjectPath;
 
@@ -246,24 +246,31 @@ impl Element {
     pub fn is(&self, state: State) -> bool {
         self.states.contains(&state)
     }
+
+    /// What's printed after its name.
+    fn details(&self) -> Vec<String> {
+        let mut details = Vec::new();
+        if !self.hint.is_empty() {
+            details.push(format!("hint {:?}", self.hint));
+        }
+        details.extend(self.states.iter().map(ToString::to_string));
+        details.extend(self.value.map(|value| value.to_string()));
+        if let Some(content) = &self.content
+            && !content.is_empty()
+        {
+            details.push(format!("with {content:?}"));
+        }
+        details
+    }
 }
 
 impl Display for Element {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         write!(f, "{} {:?}", self.role, self.name)?;
-        if !self.hint.is_empty() {
-            write!(f, " hint {:?}", self.hint)?;
+        for detail in self.details() {
+            write!(f, " {detail}")?;
         }
-        for state in &self.states {
-            write!(f, " {state}")?;
-        }
-        if let Some(value) = self.value {
-            write!(f, " {value}")?;
-        }
-        match &self.content {
-            Some(content) if !content.is_empty() => write!(f, " with {content:?}"),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 }
 
@@ -298,11 +305,84 @@ impl Elements {
         self.find(query).is_some()
     }
 
+    /// Those that a query is about, with what's in them. They're printed one below the other.
+    pub(crate) fn parts(&self, query: &Query) -> Self {
+        let mut parts = Vec::new();
+        // Where the next can start, as one can be in another.
+        let mut next = 0;
+        for found in self.all(query) {
+            let start = self.position(found);
+            if start < next {
+                continue;
+            }
+            let inside = self.0[start + 1..].iter();
+            let count = inside.take_while(|other| other.depth > found.depth).count();
+            next = start + 1 + count;
+            parts.extend(self.0[start..next].iter().map(|element| Element {
+                depth: element.depth - found.depth,
+                ..element.clone()
+            }));
+        }
+        Self(parts)
+    }
+
+    /// Those that a query that finds nothing may be about, from the likeliest.
+    pub(crate) fn closest(&self, query: &Query) -> Vec<&Element> {
+        let mut closest: Vec<_> = self
+            .iter()
+            .map(|element| (query.likeness(element), element))
+            .filter(|(likeness, _)| *likeness >= LIKE)
+            .collect();
+        // Those with the role first, if they're equally close.
+        closest.sort_by(|(a, one), (b, other)| {
+            let has_role = |element: &Element| query.role == Some(element.role);
+            b.total_cmp(a).then(has_role(other).cmp(&has_role(one)))
+        });
+        closest.into_iter().map(|(_, element)| element).collect()
+    }
+
+    /// Writes an element so that only it is found, and what else tells it apart.
+    pub(crate) fn tell(&self, element: &Element) -> String {
+        let query = element.role.named(&element.name);
+        let mut text = query.to_string();
+        let same = self.all(query);
+        if same.len() > 1 {
+            let before = same.iter().take_while(|other| other.path != element.path);
+            let _ = write!(text, " #{}", before.count() + 1);
+        }
+        // Not as a part of what finds it, which would count only those that have it too.
+        let details = element.details();
+        if !details.is_empty() {
+            let _ = write!(text, " ({})", details.join(" "));
+        }
+        let mut around = self.around(element);
+        // Everything is in the window, if there's only one.
+        let has_windows = self.all(Role::Window).len() > 1;
+        let says_where = |around: &&Element| {
+            !around.name.is_empty() && (has_windows || around.role != Role::Window)
+        };
+        if let Some(around) = around.find(says_where) {
+            let _ = write!(text, " in {} {:?}", around.role, around.name);
+        }
+        text
+    }
+
+    /// What's in front of the rest of a window, which the app says nothing about meanwhile.
+    pub(crate) fn modal(&self) -> Option<&Element> {
+        self.iter()
+            .filter(|element| element.is(State::Modal))
+            .last()
+    }
+
+    fn position(&self, element: &Element) -> usize {
+        let index = self.0.iter().position(|other| other.path == element.path);
+        index.unwrap_or(0)
+    }
+
     /// Those around an element, from the closest.
     pub(crate) fn around(&self, element: &Element) -> impl Iterator<Item = &Element> {
-        let index = self.0.iter().position(|other| other.path == element.path);
         let mut depth = element.depth;
-        let before = self.0[..index.unwrap_or(0)].iter().rev();
+        let before = self.0[..self.position(element)].iter().rev();
         before.filter(move |other| {
             let is_around = other.depth < depth;
             depth = depth.min(other.depth);
@@ -319,6 +399,12 @@ impl Display for Elements {
         Ok(())
     }
 }
+
+/// How alike names have to be for one to be meant instead of the other, up to 1.
+const LIKE: f64 = 0.6;
+
+/// How short a name can be to be looked for as a part of others.
+const SHORTEST_PART: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Name {
@@ -406,6 +492,38 @@ impl Query {
         Self {
             index: Some(index),
             ..self
+        }
+    }
+
+    /// The same, whichever number it has.
+    pub(crate) fn without_number(&self) -> Self {
+        Self {
+            index: None,
+            ..self.clone()
+        }
+    }
+
+    /// How close an element is to what's looked for, up to 1.
+    fn likeness(&self, element: &Element) -> f64 {
+        let Some(Name::Is(name) | Name::Contains(name)) = &self.name else {
+            return if self.role == Some(element.role) {
+                1.0
+            } else {
+                0.0
+            };
+        };
+        let [name, other] = [name, &element.name].map(|name| name.to_lowercase());
+        let [length, other_length] = [&name, &other].map(|name| name.chars().count());
+        let (short, long) = (length.min(other_length), length.max(other_length));
+        if name == other {
+            1.0
+        } else if short >= SHORTEST_PART && (name.contains(&other) || other.contains(&name)) {
+            LIKE + (1.0 - LIKE) * short as f64 / long as f64
+        } else if (short as f64) < LIKE * long as f64 {
+            // They can't be, and comparing long ones is slow.
+            0.0
+        } else {
+            strsim::normalized_damerau_levenshtein(&name, &other)
         }
     }
 
@@ -546,6 +664,45 @@ mod tests {
             .map(|element| element.name.as_str())
             .collect();
         assert_eq!(names, ["Tablet", "", "Devices"]);
+    }
+
+    #[test]
+    fn takes_parts_out() {
+        let elements = elements();
+        let parts = |query: Query| elements.parts(&query).to_string();
+        let phone = "list item \"Phone\"\n  button \"Revoke\" disabled\n";
+        assert_eq!(parts(Role::ListItem.named("Phone")), phone);
+        let buttons = "button \"Revoke\" disabled\nbutton \"Revoke\" focused\n";
+        assert_eq!(parts(Role::Button.into()), buttons);
+        // What's in another isn't there twice.
+        assert_eq!(parts(Query::default()), elements.to_string());
+    }
+
+    #[test]
+    fn finds_what_may_be_meant() {
+        let mut elements = elements();
+        let closest = |query: Query| {
+            let closest = elements.closest(&query);
+            closest.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(closest("Tablets".into()), ["list item \"Tablet\""]);
+        assert_eq!(closest("phone".into()), ["list item \"Phone\""]);
+        assert_eq!(closest("My phone".into()), ["list item \"Phone\""]);
+        assert!(closest("Send".into()).is_empty());
+        assert!(closest(Role::Dialog.into()).is_empty());
+        assert_eq!(closest(Role::ListItem.into()).len(), 2);
+        // With the same name, first those with the role.
+        let texts = closest(Role::Text.named("Revoke").with(State::Focused));
+        assert_eq!(texts[0], "text \"Revoke\"");
+        assert_eq!(texts.len(), 3);
+
+        let tell = |index: usize| elements.tell(&elements.0[index]);
+        assert_eq!(tell(2), "list item \"Phone\"");
+        let second = "button \"Revoke\" #2 (focused) in list item \"Tablet\"";
+        assert_eq!(tell(5), second);
+        assert_eq!(elements.modal(), None);
+        elements.0[1].states.push(State::Modal);
+        assert_eq!(elements.modal(), Some(&elements.0[1]));
     }
 
     #[test]

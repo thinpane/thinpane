@@ -12,7 +12,12 @@ const minimize = () => LogBoxData.setSelectedLog(-1);
 // Not a `Modal`, which would have the bars for errors in it too.
 const ErrorScreen = ({selectedLogIndex}) =>
   selectedLogIndex >= 0 && (
-    <ModalHostView animationType="none" onRequestClose={minimize} style={styles.modal}>
+    <ModalHostView
+      accessibilityLabel="Error screen"
+      accessibilityHint="Dismiss closes it"
+      animationType="none"
+      onRequestClose={minimize}
+      style={styles.modal}>
       <LogBoxInspectorContainer />
     </ModalHostView>
   );

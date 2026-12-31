@@ -19,6 +19,7 @@ const USAGE = `Usage:
     Uses the open app as each line says, or else those on the standard input. The first that
     fails ends it, but the app stays open. If none is open, one is, for only this.
       elements                          prints what's in the windows
+      elements list "Chats"             or only some of it
       click button "Send"               by what elements prints, or some of it: "Send"
       type field "Message" "Hello"      or type "Hello" into what has the keyboard
       key ctrl+enter

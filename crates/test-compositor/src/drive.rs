@@ -39,7 +39,8 @@ pub struct Options {
 
 #[derive(Debug, PartialEq)]
 enum Step {
-    Elements,
+    /// All of them, or those with what's in them.
+    Elements(Option<Query>),
     Click(Query),
     /// Into something, or else what has the keyboard.
     Type(Option<Query>, String),
@@ -77,6 +78,7 @@ impl Script {
         output: &mut impl Write,
     ) -> Result<(), String> {
         app.set_timeout(timeout);
+        app.is_brief = true;
         for (place, step) in self.0 {
             // Nobody may be there any more for the rest.
             output.flush().map_err(|error| error.to_string())?;
@@ -208,9 +210,15 @@ fn attempt<T>(what: &str, act: impl FnOnce() -> T) -> Result<T, String> {
 
 fn run(app: &mut App, step: Step, output: &mut impl Write) -> Result<(), String> {
     match step {
-        Step::Elements => {
+        Step::Elements(query) => {
+            if let Some(query) = &query {
+                app.wait_until_there(query);
+            }
             app.wait_until_still();
-            let elements = app.elements();
+            let elements = match &query {
+                Some(query) => app.parts(query),
+                None => app.elements(),
+            };
             write!(output, "{elements}")
                 .and_then(|()| output.flush())
                 .map_err(|error| error.to_string())?;
@@ -290,8 +298,8 @@ fn parse(line: &str) -> Result<Step, String> {
     let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let rest = rest.trim();
     match command {
-        "elements" if rest.is_empty() => Ok(Step::Elements),
-        "elements" => Err("elements prints everything, and takes nothing else".to_owned()),
+        "elements" if rest.is_empty() => Ok(Step::Elements(None)),
+        "elements" => Ok(Step::Elements(Some(parse_query(&split(rest)?)?))),
         "click" => Ok(Step::Click(parse_query(&split(rest)?)?)),
         "wait" => Ok(Step::Wait(parse_query(&split(rest)?)?)),
         "gone" => Ok(Step::Gone(parse_query(&split(rest)?)?)),
@@ -470,6 +478,11 @@ mod tests {
     #[test]
     fn understands_commands() {
         assert_eq!(parse("click \"Send\""), Ok(Step::Click("Send".into())));
+        assert_eq!(parse("elements"), Ok(Step::Elements(None)));
+        assert_eq!(
+            parse("elements list \"Chats\""),
+            Ok(Step::Elements(Some(Role::List.named("Chats"))))
+        );
         assert_eq!(parse("type \"Hi\""), Ok(Step::Type(None, "Hi".to_owned())));
         assert_eq!(
             parse("type field \"To\" \"Bob\""),

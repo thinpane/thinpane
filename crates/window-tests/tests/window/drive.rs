@@ -62,10 +62,8 @@ elements
     let script = "click \"Press\"\nclick \"Disabled\"\nelements";
     let (result, printed) = drive("Assisted", script);
     let error = result.unwrap_err();
-    let expected =
-        "line 2: click \"Disabled\"\nelement \"Disabled\" is disabled. The windows have:";
-    assert!(error.starts_with(expected), "{error}");
-    assert!(error.contains("text \"Pressed\""), "{error}");
+    let expected = "line 2: click \"Disabled\"\nelement \"Disabled\" is disabled";
+    assert_eq!(error, expected);
     assert_eq!(printed, "");
 }
 
@@ -162,8 +160,51 @@ wait field "Message" with "Hello"
 fn waits_until_there_are_any() {
     let script = "wait button \"Save\"\nwait slider";
     assert_eq!(drive("Described", script).0, Ok(()));
-    let error = drive("Described", "click button \"Save\"").0.unwrap_err();
-    assert!(error.contains("there are 2 of button \"Save\""), "{error}");
+}
+
+#[test]
+fn says_only_what_helps() {
+    let session = Session::open("Described", Duration::from_mins(1));
+    let fail = |script: &str| {
+        let error = session.run(script).0.unwrap_err();
+        error.split_once('\n').unwrap().1.to_owned()
+    };
+    assert_eq!(
+        fail("click button \"Save\""),
+        "there are 2 of button \"Save\":\n  \
+         button \"Save\" #1 (hint \"One \\\"file\\\"\")\n  \
+         button \"Save\" #2 (hint \"All (even (hidden)) files\")"
+    );
+    let third = fail("click button \"Save\" #3");
+    assert!(
+        third.starts_with("there's no button \"Save\" #3, only 2:\n"),
+        "{third}"
+    );
+    assert_eq!(
+        fail("click \"A sliders\""),
+        "there's no element \"A sliders\". The closest are:\n  slider \"A slider\""
+    );
+    let nothing = fail("wait \"Unlike them\"");
+    assert!(nothing.contains(". `elements` prints the "), "{nothing}");
+    assert_eq!(nothing.lines().count(), 1);
+
+    let (result, printed, _) = session.run("elements slider \"Volume\"");
+    assert_eq!(result, Ok(()));
+    assert_eq!(printed, "slider \"Volume\" -5\nslider \"Volume\" 40\n");
+    let (_, printed, _) = session.run("elements window");
+    assert!(printed.lines().count() > 60, "{printed}");
+
+    // The app says nothing about what's behind.
+    let behind = drive("AccessibleDialog", "click \"Behind\"").0.unwrap_err();
+    let dialog = "dialog \"Pick one\" modal is in front of the rest of the window.";
+    assert!(behind.contains(dialog), "{behind}");
+
+    // Little can be printed at once.
+    let few = drive("Failing", "click \"Nothing\"").0.unwrap_err();
+    assert!(
+        few.contains("The windows have:\nwindow \"Failing\""),
+        "{few}"
+    );
 }
 
 #[test]

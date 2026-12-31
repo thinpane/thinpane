@@ -20,18 +20,84 @@ const ROUNDING: f64 = 2.0;
 /// How long several elements that match may be there, for one that replaces another.
 const AMBIGUOUS_TIME: Duration = Duration::from_secs(5);
 
-/// Why an element isn't found.
+/// How many elements a problem mentions.
+const MENTIONED: usize = 5;
+
+/// How many a window can have to be printed when nothing else says what's there.
+const FEW: usize = 20;
+
+/// Why it can't go on yet.
 enum Problem {
-    Missing(String),
-    /// Waiting any longer doesn't help much.
-    Ambiguous(String),
+    /// Nothing matches.
+    None(Box<Query>),
+    /// Several do. Waiting any longer doesn't help much.
+    Several(Box<Query>),
+    Other(String),
+}
+
+impl Problem {
+    /// Explains it with what's in the windows: all of that, or only what may help.
+    fn explain(&self, elements: &Elements, is_brief: bool) -> String {
+        let problem = match self {
+            Self::None(query) => format!("there's no {query}"),
+            Self::Several(query) => {
+                format!("there are {} of {query}", elements.all(&**query).len())
+            }
+            Self::Other(problem) => problem.clone(),
+        };
+        if !is_brief {
+            return format!("{problem}. The windows have:\n{elements}");
+        }
+        match self {
+            Self::None(query) => {
+                let same = elements.all(query.without_number());
+                if !same.is_empty() {
+                    let count = same.len();
+                    return format!("{problem}, only {count}:\n{}", tell(elements, &same));
+                }
+                let mut text = format!("{problem}.");
+                if let Some(modal) = elements.modal() {
+                    text += &format!(" {modal} is in front of the rest of the window.");
+                }
+                let mut closest: Vec<_> = elements.closest(query);
+                closest.truncate(MENTIONED);
+                if !closest.is_empty() {
+                    text += " The closest are:";
+                    for element in closest {
+                        text += &format!("\n  {element}");
+                    }
+                } else if elements.0.len() <= FEW {
+                    text += &format!(" The windows have:\n{elements}");
+                } else {
+                    let count = elements.0.len();
+                    text += &format!(" `elements` prints the {count} that are there.");
+                }
+                text
+            }
+            Self::Several(query) => {
+                format!("{problem}:\n{}", tell(elements, &elements.all(&**query)))
+            }
+            Self::Other(_) => problem,
+        }
+    }
+}
+
+/// A line for each of these elements, to choose from.
+fn tell(all: &Elements, some: &[&Element]) -> String {
+    let told = some.iter().take(MENTIONED);
+    let mut lines: Vec<_> = told.map(|one| format!("  {}", all.tell(one))).collect();
+    if let more @ 1.. = some.len().saturating_sub(MENTIONED) {
+        lines.push(format!("  and {more} more"));
+    }
+    lines.join("\n")
 }
 
 /// These wait for the element. The first one starts a screen reader, which the app can
 /// know of.
 impl App {
     /// Clicks in the middle of an element, once it's there, enabled, no longer moving and not
-    /// behind something else that can be pressed. It's scrolled into view first. What it's in becomes the window that everything is about.
+    /// behind something else that can be pressed. It's scrolled into view first. What it's in
+    /// becomes the window that everything is about.
     #[track_caller]
     pub fn click_on(&mut self, query: impl Into<Query>) {
         let (x, y) = self.settle(&query.into());
@@ -52,7 +118,7 @@ impl App {
                 Ok(elements.clone())
             } else {
                 let problem = format!("{query} doesn't get the keyboard");
-                Err(Problem::Missing(problem))
+                Err(Problem::Other(problem))
             }
         });
         self.wait_for_typing(|typing| typing.is_enabled);
@@ -74,7 +140,7 @@ impl App {
                 Ok(())
             } else {
                 let problem = "no field has the keyboard";
-                Err(Problem::Missing(problem.to_owned()))
+                Err(Problem::Other(problem.to_owned()))
             }
         });
         self.wait_for_typing(|typing| typing.is_enabled);
@@ -104,9 +170,22 @@ impl App {
             if elements.has(&query) {
                 Ok(())
             } else {
-                Err(Problem::Missing(format!("there's no {query}")))
+                Err(Problem::None(query.clone().into()))
             }
         });
+    }
+
+    /// Waits until there's at least one such element, and returns them with what's in them.
+    #[track_caller]
+    pub(crate) fn parts(&mut self, query: &Query) -> Elements {
+        self.look(|elements| {
+            let parts = elements.parts(query);
+            if parts.0.is_empty() {
+                Err(Problem::None(query.clone().into()))
+            } else {
+                Ok(parts)
+            }
+        })
     }
 
     /// Waits until there's no such element anymore.
@@ -115,7 +194,7 @@ impl App {
         let query = query.into();
         self.look(|elements| {
             if elements.has(&query) {
-                Err(Problem::Missing(format!("{query} is still there")))
+                Err(Problem::Other(format!("{query} is still there")))
             } else {
                 Ok(())
             }
@@ -130,7 +209,7 @@ impl App {
                 Ok(elements.clone())
             } else {
                 let problem = "the windows never had what the test waits for";
-                Err(Problem::Missing(problem.to_owned()))
+                Err(Problem::Other(problem.to_owned()))
             }
         })
     }
@@ -194,7 +273,7 @@ impl App {
             let element = find(elements, query)?;
             if element.is(State::Disabled) {
                 last = None;
-                return Err(Problem::Missing(format!("{query} is disabled")));
+                return Err(Problem::Other(format!("{query} is disabled")));
             }
             // It moves, or it's another one than before.
             let since = match &last {
@@ -215,20 +294,20 @@ impl App {
                 // It does nothing if it's in view.
                 let _ = reader.act_at(&element.path, Act::ScrollTo);
                 last = None;
-                return Err(Problem::Missing(format!("{query} is out of view")));
+                return Err(Problem::Other(format!("{query} is out of view")));
             }
             if since.elapsed() < if is_cut { SCROLL_TIME } else { STILL_TIME } {
-                return Err(Problem::Missing(format!("{query} keeps moving")));
+                return Err(Problem::Other(format!("{query} keeps moving")));
             }
             let window = elements.around(element).last();
             let window = window.map_or(element.area, |window| window.area);
             let shown = element.area.intersect(&window);
             if shown.is_empty() {
-                return Err(Problem::Missing(format!("{query} is out of view")));
+                return Err(Problem::Other(format!("{query} is out of view")));
             }
             let at = shown.middle();
             if let Some(other) = in_front(&reader, scale, elements, element, at)? {
-                return Err(Problem::Missing(format!("{query} is behind {other}")));
+                return Err(Problem::Other(format!("{query} is behind {other}")));
             }
             Ok((element.window, at))
         });
@@ -247,7 +326,7 @@ impl App {
             // It fails when something in it goes away meanwhile.
             let problem = match reader.read() {
                 Ok(elements) if elements.0.is_empty() => {
-                    Problem::Missing("the app has no window".to_owned())
+                    Problem::Other("the app has no window".to_owned())
                 }
                 Ok(mut elements) => {
                     self.scale(&mut elements);
@@ -258,20 +337,19 @@ impl App {
                         Err(problem) => problem,
                     }
                 }
-                Err(error) => Problem::Missing(error.to_string()),
+                Err(error) => Problem::Other(error.to_string()),
             };
             let now = Instant::now();
-            let (problem, deadline) = match problem {
-                Problem::Missing(problem) => {
-                    ambiguous_since = None;
-                    (problem, deadline)
-                }
-                Problem::Ambiguous(problem) => {
-                    let since = *ambiguous_since.get_or_insert(now);
-                    (problem, deadline.min(since + AMBIGUOUS_TIME))
-                }
+            let deadline = if let Problem::Several(_) = problem {
+                let since = *ambiguous_since.get_or_insert(now);
+                deadline.min(since + AMBIGUOUS_TIME)
+            } else {
+                ambiguous_since = None;
+                deadline
             };
-            assert!(now < deadline, "{problem}. The windows have:\n{last}");
+            if now >= deadline {
+                panic!("{}", problem.explain(&last, self.is_brief));
+            }
             // The app doesn't say when that changes.
             let next = now + Duration::from_millis(5);
             loop {
@@ -318,7 +396,7 @@ fn in_front<'a>(
     let to_screen = |place: u32| ((f64::from(place) + 0.5) * scale) as i32;
     let path = reader
         .element_at(&window.path, (to_screen(x), to_screen(y)))
-        .map_err(|error| Problem::Missing(error.to_string()))?;
+        .map_err(|error| Problem::Other(error.to_string()))?;
     let Some(front) = elements.iter().find(|other| other.path == path) else {
         return Ok(None);
     };
@@ -336,12 +414,7 @@ fn in_front<'a>(
 fn find<'a>(elements: &'a Elements, query: &Query) -> Result<&'a Element, Problem> {
     match elements.all(query)[..] {
         [element] => Ok(element),
-        [] => Err(Problem::Missing(format!("there's no {query}"))),
-        ref several => {
-            let count = several.len();
-            Err(Problem::Ambiguous(format!(
-                "there are {count} of {query}: say which with its role, a state or its number"
-            )))
-        }
+        [] => Err(Problem::None(query.clone().into())),
+        _ => Err(Problem::Several(query.clone().into())),
     }
 }

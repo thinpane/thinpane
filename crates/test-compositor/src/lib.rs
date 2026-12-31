@@ -110,6 +110,8 @@ pub struct App {
     desktop: Option<Desktop>,
     errors: Errors,
     allows_errors: bool,
+    /// Whether problems leave out most of what's in the windows, which can be asked for.
+    is_brief: bool,
     /// How many made something fail.
     uncaught: usize,
     timeout: Duration,
@@ -186,6 +188,7 @@ impl App {
             desktop,
             errors,
             allows_errors: false,
+            is_brief: false,
             uncaught: 0,
             timeout: TIMEOUT,
             screen_reader: None,
