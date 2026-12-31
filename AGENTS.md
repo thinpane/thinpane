@@ -54,11 +54,13 @@ package, the template or the build changes:
 cargo test -- --ignored
 ```
 
-The website, with the docs, is in `website`, and has its own packages:
+`pnpm install` sets up all of the npm packages here, as `pnpm-workspace.yaml` lists them. It also has
+the versions that several of them use. Pack ours with `pnpm pack`, which writes those into them.
+
+The website, with the docs, is in `website`:
 
 ```sh
 cd website
-pnpm install
 pnpm start      # shows edits as you make them
 pnpm run build  # checks it and builds it
 ```

@@ -1,0 +1,16 @@
+{
+  "name": "window-tests",
+  "private": true,
+  "dependencies": {
+    "@legendapp/list": "3.10.0",
+    "@thinpane/clipboard": "workspace:*",
+    "@thinpane/file-system": "workspace:*",
+    "@thinpane/secure-store": "workspace:*",
+    "lucide-react-native": "1.96.0",
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-svg": "catalog:",
+    "thinpane": "workspace:*"
+  }
+}

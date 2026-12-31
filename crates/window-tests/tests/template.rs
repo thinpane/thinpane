@@ -81,14 +81,15 @@ fn opens() {
 
     for package in [
         ".",
-        "./packages/clipboard",
-        "./packages/file-system",
-        "./packages/secure-store",
-        "./packages/svg",
+        "packages/clipboard",
+        "packages/file-system",
+        "packages/secure-store",
+        "packages/svg",
     ] {
-        run(Command::new("npm")
-            .current_dir(&repository)
-            .args(["pack", package, "--pack-destination"])
+        // npm would leave in the versions that only pnpm knows.
+        run(Command::new("pnpm")
+            .current_dir(repository.join(package))
+            .args(["pack", "--pack-destination"])
             .arg(&folder));
     }
     run(Command::new("node")

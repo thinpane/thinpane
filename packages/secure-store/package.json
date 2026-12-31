@@ -21,7 +21,10 @@
     "prepare": "tsc -p js"
   },
   "peerDependencies": {
-    "react-native": "0.89.1",
-    "thinpane": "0.0.0"
+    "react-native": "catalog:",
+    "thinpane": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
   }
 }

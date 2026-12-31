@@ -109,7 +109,7 @@ Until it's on npm, you can make a package from this repository and install that.
 `pnpm install` in it, go to the folder it's in:
 
 ```sh
-npm pack ./thinpane
+pnpm -C thinpane pack --pack-destination ..
 node thinpane/create-thinpane/index.js my-app --no-install
 cd my-app
 npm install ../thinpane-0.0.0.tgz

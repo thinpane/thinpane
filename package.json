@@ -33,26 +33,22 @@
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "0.89.1"
+    "react-native": "catalog:"
   },
   "dependencies": {
-    "@react-native/codegen": "0.89.1",
-    "@react-native/debugger-shell": "0.89.1",
-    "@react-native/dev-middleware": "0.89.1",
-    "@react-native/metro-config": "0.89.1",
+    "@react-native/codegen": "catalog:",
+    "@react-native/debugger-shell": "catalog:",
+    "@react-native/dev-middleware": "catalog:",
+    "@react-native/metro-config": "catalog:",
     "launch-editor": "3.0.0",
     "metro": "0.88.2"
   },
   "devDependencies": {
-    "@legendapp/list": "3.10.0",
-    "@react-native/typescript-config": "0.89.1",
-    "@types/react": "19.3.4",
+    "@react-native/typescript-config": "catalog:",
+    "@types/react": "catalog:",
     "diff": "10.0.1",
-    "lucide-react-native": "1.96.0",
-    "react": "19.3.1",
-    "react-native": "0.89.1",
-    "react-native-safe-area-context": "5.11.1",
-    "react-native-svg": "15.16.2",
-    "typescript": "7.1.2"
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "typescript": "catalog:"
   }
 }

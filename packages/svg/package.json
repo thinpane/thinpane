@@ -14,7 +14,7 @@
     "src"
   ],
   "peerDependencies": {
-    "react-native-svg": "15.16.2",
-    "thinpane": "0.0.0"
+    "react-native-svg": "catalog:",
+    "thinpane": "workspace:*"
   }
 }
