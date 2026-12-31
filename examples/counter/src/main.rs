@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             dark: 0xf6f8fa,
         },
         component: "Counter",
-        bundle: Path::new(&bundle),
+        bundle: Some(Path::new(&bundle)),
         ..App::default()
     })
 }

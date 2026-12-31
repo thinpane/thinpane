@@ -190,5 +190,16 @@ fn opens() {
     let variable = format!("XDG_DATA_HOME={}", app.join("other").display());
     let other = start_with(&["--env", &variable, "--env", "CARGO_HOME=/dev/null"]);
     assert_eq!(other, app.join("other/com.example.some-app"));
+
+    // Without Metro, it finds its bundle next to it.
+    let programs = target.join("debug");
+    run(Command::new("npx")
+        .current_dir(&app)
+        .args(["thinpane", "bundle"])
+        .arg(programs.join("index.bundle")));
+    let program = programs.join("some-app");
+    let started = drive(&["start", "--", program.to_str().unwrap()]);
+    assert!(started.contains("button \"Pressed 0 times\""), "{started}");
+    drive(&["stop"]);
     fs::remove_dir_all(&folder).unwrap();
 }

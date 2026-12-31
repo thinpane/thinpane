@@ -44,6 +44,7 @@ mod words;
 mod workers;
 
 use std::{
+    env,
     error::Error,
     fs,
     path::{self, Path},
@@ -55,7 +56,7 @@ use url::Url;
 
 pub use thinpane_native as native;
 
-/// An app from a bundle made by Metro. It needs an `id`, a `component` and a `bundle`, and
+/// An app from a bundle made by Metro. It needs an `id` and a `component`, and
 /// `..App::default()` can fill in the rest.
 pub struct App<'a> {
     /// A domain that belongs to its author, backwards, and its name, like
@@ -76,7 +77,8 @@ pub struct App<'a> {
     pub background: Background,
     /// The name the bundle registers with `AppRegistry`.
     pub component: &'a str,
-    pub bundle: &'a Path,
+    /// By default, it's `index.bundle` next to the program.
+    pub bundle: Option<&'a Path>,
     /// Files of fonts that come with the app, in TrueType or OpenType. `fontFamily`
     /// takes the name of a font's family, or of its file without the extension.
     pub fonts: &'a [&'a Path],
@@ -97,7 +99,7 @@ impl Default for App<'_> {
             title_bar: TitleBar::default(),
             background: Background::default(),
             component: "",
-            bundle: Path::new(""),
+            bundle: None,
             fonts: &[],
             native: &[],
         }
@@ -152,10 +154,13 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
         event_loop::run(app, &fonts, &url, None)?;
         return Ok(());
     }
-    let bundle = app.bundle;
-    let script = fs::read(bundle)
+    let bundle = match app.bundle {
+        Some(bundle) => path::absolute(bundle)?,
+        None => env::current_exe()?.with_file_name("index.bundle"),
+    };
+    let script = fs::read(&bundle)
         .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
-    let url = Url::from_file_path(path::absolute(bundle)?).expect("absolute paths have URLs");
+    let url = Url::from_file_path(&bundle).expect("absolute paths have URLs");
     event_loop::run(app, &fonts, &url, Some(script))?;
     Ok(())
 }

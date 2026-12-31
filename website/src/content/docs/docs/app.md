@@ -20,12 +20,11 @@ thinpane::run(&App {
         dark: 0x16181c,
     },
     component: "App",
-    bundle: &bundle,
     ..App::default()
 })
 ```
 
-`id`, `component` and `bundle` are needed. `..App::default()` fills in what's left out.
+`id` and `component` are needed. `..App::default()` fills in what's left out.
 
 | Field | What it's for |
 | --- | --- |
@@ -36,7 +35,7 @@ thinpane::run(&App {
 | `title_bar` | `System`, the default, or `Custom` to [draw your own](/docs/windows/#your-own-title-bar). |
 | `background` | What windows show until the app has drawn something, in light and dark mode. Use the app's own colors, so that nothing flashes when it starts. White by default. |
 | `component` | The name that `index.ts` registers. |
-| `bundle` | The file with the app's JavaScript. |
+| `bundle` | The file with the app's JavaScript, if it isn't `index.bundle` next to the program. While you develop, it comes from Metro instead. |
 | `fonts` | [Font files](#fonts) that come with the app. |
 | `native` | [Functions and components in Rust](/docs/native-code/). |
 

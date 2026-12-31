@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Background::default()
         },
         component: &app,
-        bundle: Path::new(&bundle),
+        bundle: Some(Path::new(&bundle)),
         fonts: &[Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/app/fonts/Cantarell-Bold.otf"
