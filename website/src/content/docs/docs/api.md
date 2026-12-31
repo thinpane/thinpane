@@ -141,17 +141,16 @@ all of them. For example, to show the keys of a shortcut:
 
 ## Styles
 
+TypeScript knows these because `thinpane` is among the `types` in the `tsconfig.json` of new apps.
+Importing it anywhere does the same.
+
 ### backdropFilter
 
 Changes what's behind the view, with the same values as React Native's `filter`, like
 `blur(16px)`. Inside a view that is half-transparent or has a `filter`, it only changes what's in
 that view too.
 
-TypeScript knows this style once `thinpane` is imported anywhere in the app.
-
 ### cursor
 
 What the mouse looks like over a view, or over a `Text` inside another. It takes the names that
 CSS has, where React Native's types only know `auto` and `pointer`.
-
-TypeScript knows the others once `thinpane` is imported anywhere in the app.

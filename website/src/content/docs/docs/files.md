@@ -93,7 +93,6 @@ Views with `onDrop` take files that the user drags there from another app, like 
 That doesn't need the package:
 
 ```tsx title="App.tsx"
-import 'thinpane'; // for the types
 import {useState} from 'react';
 import {Text, View} from 'react-native';
 

@@ -1,7 +1,7 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    // It expects the types of Jest otherwise.
-    "types": []
+    // What React Native's components have here in addition. It would be the types of Jest otherwise.
+    "types": ["thinpane"]
   }
 }

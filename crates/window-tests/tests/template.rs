@@ -49,7 +49,7 @@ thinpane-svg = { path = "node_modules/@thinpane/svg" }"#,
     replace(
         "App.tsx",
         "import",
-        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport 'thinpane';\nimport",
+        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
     replace(

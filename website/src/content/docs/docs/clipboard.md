@@ -99,7 +99,6 @@ A `TextInput` can take pasted images and files too, like the message box of a ch
 need the package:
 
 ```tsx
-import 'thinpane'; // for the types
 import {TextInput} from 'react-native';
 
 <TextInput
