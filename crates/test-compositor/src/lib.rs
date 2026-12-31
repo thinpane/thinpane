@@ -61,7 +61,7 @@ use smithay::{
 };
 
 use compositor::{Client, Compositor, MAIN_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON, Window};
-pub use drive::{Options as DriveOptions, drive};
+pub use drive::Options as DriveOptions;
 pub use drive_command::drive_command;
 pub use elements::{Area, Element, Elements, Query, Role, State};
 use errors::Errors;

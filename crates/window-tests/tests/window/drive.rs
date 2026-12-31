@@ -17,10 +17,22 @@ fn drive(app: &str, script: &str) -> (Result<(), String>, String) {
 }
 
 fn drive_with_notes(app: &str, script: &str) -> (Result<(), String>, String, String) {
-    let (mut printed, mut notes) = (Vec::new(), Vec::new());
-    let options = options();
-    let result = test_compositor::drive(command(app), &options, script, &mut printed, &mut notes);
-    let [printed, notes] = [printed, notes].map(|text| String::from_utf8(text).unwrap());
+    drive_command(command(app), options(), script)
+}
+
+/// Opens an app for one script.
+pub fn drive_command(
+    command: Command,
+    options: DriveOptions,
+    script: &str,
+) -> (Result<(), String>, String, String) {
+    let timeout = options.timeout;
+    let session = Session::with(command, options, Duration::from_mins(1));
+    let (result, printed, notes) = session.run_for(script, timeout);
+    // It has closed already if it ended or never started.
+    if let Some(closed) = session.ask(&Request::Stop).0 {
+        assert_eq!(closed, Ok(()));
+    }
     (result, printed, notes)
 }
 
@@ -284,10 +296,12 @@ struct Session {
 
 impl Session {
     fn open(app: &str, idle: Duration) -> Self {
-        let options = options();
+        Self::with(command(app), options(), idle)
+    }
+
+    fn with(command: Command, options: DriveOptions, idle: Duration) -> Self {
         let address = Address::new(&options.log);
         let listener = address.listen().unwrap().unwrap();
-        let command = command(app);
         let keeper = thread::spawn(move || {
             keep_open(&listener, command, &options, idle).unwrap();
         });
@@ -306,9 +320,13 @@ impl Session {
     }
 
     fn run(&self, script: &str) -> (Result<(), String>, String, String) {
+        self.run_for(script, Duration::from_secs(1))
+    }
+
+    fn run_for(&self, script: &str, timeout: Duration) -> (Result<(), String>, String, String) {
         let (result, printed, notes) = self.ask(&Request::Run {
             script: script.to_owned(),
-            timeout: Duration::from_secs(1),
+            timeout,
         });
         (result.unwrap(), printed, notes)
     }
@@ -396,9 +414,7 @@ fn says_how_the_log_ends_if_the_app_does() {
     // Nor does it start without its script.
     let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
     command.args(["/nowhere", "Ending"]);
-    let drive = test_compositor::drive;
-    let result = drive(command, &options(), "", &mut Vec::new(), &mut Vec::new());
-    let error = result.unwrap_err();
+    let error = drive_command(command, options(), "").0.unwrap_err();
     assert!(error.starts_with("the app didn't start"), "{error}");
     assert!(error.contains("/nowhere"), "{error}");
 }

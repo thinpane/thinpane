@@ -18,10 +18,11 @@ use std::{
 
 use test_compositor::App;
 #[cfg(debug_assertions)]
-use test_compositor::{DriveOptions, Key, Picture, drive};
+use test_compositor::{DriveOptions, Key, Picture};
 
 #[cfg(debug_assertions)]
 use crate::assert_picture;
+use crate::drive::drive_command;
 use crate::output;
 
 #[cfg(debug_assertions)]
@@ -424,8 +425,7 @@ fn scripts_say_why_an_app_does_not_start() {
         log: log.clone(),
     };
     let start = Instant::now();
-    let (mut printed, mut notes) = (Vec::new(), Vec::new());
-    let error = drive(command, &options, "elements", &mut printed, &mut notes).unwrap_err();
+    let error = drive_command(command, options, "elements").0.unwrap_err();
     assert!(error.starts_with("the app didn't start\n"), "{error}");
     let place = "app/edited/Colors.js: Unexpected token, expected \",\" (25:3)";
     assert!(error.contains(place), "{error}");
@@ -448,8 +448,7 @@ fn scripts_fail_with_errors_of_promises() {
     };
     // React Native tells a moment later.
     let script = "click \"Reject\"\ngone \"Reject\"";
-    let (mut printed, mut notes) = (Vec::new(), Vec::new());
-    let error = drive(command, &options, script, &mut printed, &mut notes).unwrap_err();
+    let error = drive_command(command, options, script).0.unwrap_err();
     assert!(error.contains("the app doesn't catch an error"), "{error}");
     assert!(error.contains("Something is wrong"), "{error}");
     let source = include_str!("../../app/driven.js");

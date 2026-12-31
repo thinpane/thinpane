@@ -95,22 +95,6 @@ impl Script {
     }
 }
 
-/// Starts an app and does what each line of a script says. What that prints goes to `output`,
-/// and what else there is to know about the app to `notes`. It ends with the first line that
-/// fails, and says why.
-pub fn drive(
-    command: Command,
-    options: &Options,
-    script: &str,
-    output: &mut impl Write,
-    notes: &mut impl Write,
-) -> Result<(), String> {
-    let script = Script::parse(script)?;
-    let mut app = OpenApp::new(command, options)?;
-    app.run(script, options.timeout, output, notes)?;
-    app.close()
-}
-
 /// An app that scripts can use, one after another.
 pub(crate) struct OpenApp {
     pub app: App,

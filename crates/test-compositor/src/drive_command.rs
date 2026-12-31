@@ -16,8 +16,8 @@ use std::{
 use rustix::process::setsid;
 
 use crate::{
-    drive::{Options, drive},
-    files::{Files, RUN_APP, run_app, set_for_app_of},
+    drive::Options,
+    files::{Files, HOME, RUN_APP, run_app, set_for_app_of},
     log::Shown,
     session::{Address, Request, keep_open},
 };
@@ -28,6 +28,9 @@ const IDLE_TIME: Duration = Duration::from_secs(30 * 60);
 /// The first argument of the process that keeps the app open. Its standard input is where it's
 /// asked for things.
 const KEEP_OPEN: &str = "keep-open";
+
+/// Comes after that if it has to remove the app's files, which are next.
+const TEMPORARY: &str = "temporary";
 
 #[derive(Debug, PartialEq)]
 enum Action {
@@ -79,7 +82,10 @@ fn run(target: &str) -> Result<(), String> {
         return Err(run_app(words, target));
     }
     let mut given = env::args().skip(1).peekable();
-    let is_keeper = given.next_if(|first| first == KEEP_OPEN).is_some();
+    let kept = given.next_if(|first| first == KEEP_OPEN).map(|_| {
+        let is_temporary = given.next().is_some_and(|kind| kind == TEMPORARY);
+        Files::of(given.next().unwrap_or_default().into(), is_temporary)
+    });
     let log = given.next().ok_or("it's run by `thinpane drive`")?;
     let thinpane: Vec<_> = given.by_ref().take(2).collect();
     let all: Vec<_> = given.collect();
@@ -89,37 +95,13 @@ fn run(target: &str) -> Result<(), String> {
         timeout: arguments.timeout,
         log: log.into(),
     };
-    let make_files = || {
-        let files = Files::new(arguments.files.as_deref());
-        files.map_err(|error| format!("there's no place for the app's files: {error}"))
-    };
-    let command = |files: &Files| {
-        let own = || thinpane.iter().cloned().chain(["start".to_owned()]);
-        let words = arguments.command.clone();
-        let mut words = words.unwrap_or_else(|| own().collect()).into_iter();
-        let mut command = Command::new(words.next().expect("it's checked"));
-        // The last of a name counts.
-        let variables = files.variables().chain(arguments.env.iter().cloned());
-        if arguments.command.is_some() {
-            // It may be the app itself.
-            command.envs(variables);
-        } else {
-            set_for_app_of(&mut command, variables, target);
-        }
-        command
-            .args(words)
-            // React Native's C++ warns each time an app starts and ends.
-            .env("GLOG_minloglevel", "2");
-        command
-    };
     let to_text = |error: io::Error| error.to_string();
-    if is_keeper {
+    if let Some(files) = kept {
         // It goes on when the terminal closes.
         let _ = setsid();
         let listener = io::stdin().as_fd().try_clone_to_owned().map_err(to_text)?;
-        let listener = listener.into();
-        let files = make_files()?;
-        let last = keep_open(&listener, command(&files), &options, IDLE_TIME);
+        let command = app_command(&arguments, &files, &thinpane, target);
+        let last = keep_open(&listener.into(), command, &options, IDLE_TIME);
         // It closes with the process, once the files are gone.
         mem::forget(last.map_err(to_text)?);
         return Ok(());
@@ -140,12 +122,29 @@ fn run(target: &str) -> Result<(), String> {
                     listener.ok_or("another app was opened meanwhile")?
                 }
             };
-            // The process that keeps the app open can't tell why it fails.
-            make_files()?;
-            eprintln!("The app logs to {}\n", Shown(&options.log));
+            let files = Files::new(arguments.files.as_deref())
+                .map_err(|error| format!("there's no place for the app's files: {error}"))?;
+            let folder = files.folder().to_owned();
+            eprintln!("The app logs to {}", Shown(&options.log));
+            if arguments.env.iter().any(|(name, _)| name == HOME) {
+                eprintln!("Its files are in {}\n", Shown(&folder));
+            } else {
+                eprintln!(
+                    "Its files and its HOME are in {}\n\
+                     With the user's accounts and tools instead: --env HOME=\"$HOME\"\n",
+                    Shown(&folder)
+                );
+            }
             // Nobody else can ask before this one, who sees the app start.
-            Command::new(env::current_exe().map_err(to_text)?)
+            let mut keeper = Command::new(env::current_exe().map_err(to_text)?);
+            keeper
                 .arg(KEEP_OPEN)
+                .arg(if files.is_temporary() {
+                    TEMPORARY
+                } else {
+                    "kept"
+                })
+                .arg(&folder)
                 .arg(&options.log)
                 .args(&thinpane)
                 .args(&all)
@@ -154,6 +153,7 @@ fn run(target: &str) -> Result<(), String> {
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(to_text)?;
+            files.leave();
             ask(Request::Run {
                 script: "elements".to_owned(),
                 timeout: options.timeout,
@@ -172,36 +172,41 @@ fn run(target: &str) -> Result<(), String> {
             }
             Ok(())
         }
-        Action::Run(ref lines) => {
+        Action::Run(lines) => {
             let script = if lines.is_empty() {
                 read_script()?
             } else {
                 lines.join("\n")
             };
             let request = Request::Run {
-                script: script.clone(),
+                script,
                 timeout: options.timeout,
             };
-            let starts_differently = arguments.changes_start();
-            if !starts_differently {
-                if let Some(result) = ask(request)? {
-                    return result;
-                }
-            } else if address.listen().map_err(to_text)?.is_none() {
-                return Err(
-                    "--size, --files, --env and a command only matter when the app opens, and it's already \
-                     open: `thinpane drive stop` closes it"
-                        .to_owned(),
-                );
-            }
-            eprintln!(
-                "Opening the app for this script only: `thinpane drive start` keeps it open.\n"
-            );
-            let (mut output, mut notes) = (io::stdout(), io::stderr());
-            let files = make_files()?;
-            drive(command(&files), &options, &script, &mut output, &mut notes)
+            ask(request)?.ok_or("no app is open in this folder: `thinpane drive start` opens it")?
         }
     }
+}
+
+/// What starts the app.
+fn app_command(arguments: &Arguments, files: &Files, thinpane: &[String], target: &str) -> Command {
+    // The last of a name counts.
+    let variables = files.variables().chain(arguments.env.iter().cloned());
+    let mut command;
+    if let Some([program, words @ ..]) = arguments.command.as_deref() {
+        // It's the app itself.
+        command = Command::new(program);
+        command.args(words).envs(variables);
+    } else {
+        let [node, script] = thinpane else {
+            unreachable!("`drive.js` passes both");
+        };
+        command = Command::new(node);
+        command.args([script, "start"]);
+        set_for_app_of(&mut command, variables, target);
+    }
+    // React Native's C++ warns each time an app starts and ends.
+    command.env("GLOG_minloglevel", "2");
+    command
 }
 
 fn read_script() -> Result<String, String> {
@@ -287,8 +292,11 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
         }
         _ => Action::Run(words),
     };
-    if parsed.action == Action::Stop && parsed.changes_start() {
-        return Err("stop only closes the app, and takes nothing else".to_owned());
+    if parsed.action != Action::Start && parsed.changes_start() {
+        return Err(
+            "--size, --files, --env and a command after -- are only for `thinpane drive start`"
+                .to_owned(),
+        );
     }
     Ok(parsed)
 }
@@ -343,11 +351,18 @@ mod tests {
             (&["--env", "HOME"], "--env is like"),
             (&["--env", "=a"], "--env is like"),
             (&["--loud"], "there's no option --loud"),
+            (&["elements", "--files", "me"], "are only for"),
             (&["elements", "--"], "there's no command after --"),
             (&["click", "Send"], "each line has to be in quotes"),
             (&["start", "elements"], "start is on its own"),
-            (&["stop", "--size", "9x9"], "stop only closes"),
-            (&["stop", "--files", "me"], "stop only closes"),
+            (
+                &["stop", "--size", "9x9"],
+                "are only for `thinpane drive start`",
+            ),
+            (
+                &["stop", "--files", "me"],
+                "are only for `thinpane drive start`",
+            ),
         ] {
             let error = parse_all(arguments).unwrap_err();
             assert!(error.contains(problem), "{arguments:?}: {error}");

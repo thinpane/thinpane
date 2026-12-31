@@ -45,8 +45,7 @@ END
 ```
 
 The app follows edits meanwhile. `npx thinpane drive stop` closes it, and so do 30 minutes without
-a script. Each folder can have one app open. If none is, a script opens it for itself and closes it
-at the end.
+a script. Each folder can have one app open.
 
 | Command | What it does |
 | --- | --- |
@@ -83,31 +82,32 @@ are among the other lines. If the app doesn't start, or ends, they print how the
 
 Nothing is drawn between scripts, so animations go on with the next one.
 
-Another command to start the app goes after `--`, and `--size` sets the window's size:
+To use an app that's already built, put it after `--`. `--size` sets the window's size:
 
 ```sh
 npx thinpane drive start --size 1100x720 -- target/release/my-app
 ```
 
 The app starts as if it were just installed: its data, settings and caches go to a temporary folder,
-which is removed when it closes. To keep them for the next start, or to look at them, give them a
+which is removed when it closes. Its `HOME` is in there too, so nothing it does changes the user's
+files, or uses their accounts. To keep them for the next start, or to look at them, give them a
 folder:
 
 ```sh
 npx thinpane drive start --files target/some-user
 ```
 
-It has the folders `data`, `config`, `cache` and `state`, which the app and what it starts find as
-`XDG_DATA_HOME` and so on. `HOME` stays the real one, so programs that the app starts still find the
-accounts and tools in there, and what the app itself writes there isn't kept apart. `--env` sets
-another, or any other variable:
+It has the folders `home`, `data`, `config`, `cache` and `state`, which the app and what it starts
+find as `HOME`, `XDG_DATA_HOME` and so on. `--env` sets others, or any variable. If the app starts
+programs that need the user's accounts or tools, give it the real `HOME`:
 
 ```sh
-npx thinpane drive start --env HOME=$PWD/target/home --env LANGUAGE=it
+npx thinpane drive start --env HOME="$HOME" --env LANGUAGE=it
 ```
 
 `thinpane start` and Cargo still use the usual folders, as only the app gets the others, and
-the variables. That's why a `runner` for Cargo isn't used here. A command after `--` gets them itself.
+the variables. That's why a `runner` for Cargo isn't used here. What's after `--` gets them itself, so
+it can't be something that builds the app.
 
 ## From tests in Rust
 

@@ -119,7 +119,7 @@ fn opens() {
     assert_eq!(window.id().as_deref(), Some("com.example.some-app"));
     assert!(window.close().success());
 
-    let drive = |arguments: &[&str]| {
+    let run_drive = |arguments: &[&str]| {
         let driven = Command::new("npx")
             .current_dir(&app)
             .args(["thinpane", "drive"])
@@ -128,12 +128,16 @@ fn opens() {
             .stderr(Stdio::inherit())
             .output()
             .unwrap();
-        assert!(driven.status.success(), "{arguments:?} failed");
-        String::from_utf8(driven.stdout).unwrap()
+        let printed = String::from_utf8(driven.stdout).unwrap();
+        (driven.status.success(), printed)
     };
-    // In one go, and in an app that stays open.
-    let once = drive(&["click \"Pressed 0 times\"", "elements"]);
-    assert!(once.contains("button \"Pressed 1 times\""), "{once}");
+    let drive = |arguments: &[&str]| {
+        let (is_done, printed) = run_drive(arguments);
+        assert!(is_done, "{arguments:?} failed");
+        printed
+    };
+    // Only `start` opens it.
+    assert!(!run_drive(&["elements"]).0);
     let started = drive(&["start"]);
     assert!(started.contains("button \"Pressed 0 times\""), "{started}");
     drive(&["click \"Pressed 0 times\""]);
@@ -143,31 +147,30 @@ fn opens() {
     fs::write(app.join("App.tsx"), edited).unwrap();
     drive(&["wait \"Hello again\"", "wait \"Pressed 1 times\""]);
     drive(&["stop"]);
+
     // Each time with files of its own, unless they're to be kept.
     let place = |printed: &str| {
         let start = printed.find("file://").unwrap() + "file://".len();
         let path = printed[start..].split('"').next().unwrap();
         PathBuf::from(path)
     };
-    let [once, started] = [once, started].map(|printed| place(&printed));
-    assert_ne!(once, started);
-    for path in [once, started] {
+    let start_with = |options: &[&str]| {
+        let printed = drive(&[&["start"], options].concat());
+        drive(&["stop"]);
+        place(&printed)
+    };
+    let [first, second] = [place(&started), start_with(&[])];
+    assert_ne!(first, second);
+    for path in [first, second] {
         assert!(path.starts_with(env::temp_dir()), "{}", path.display());
         assert!(!path.exists(), "{} is still there", path.display());
     }
-    let kept = drive(&["--files", "some files", "elements"]);
     let data = app.join("some files/data/com.example.some-app");
-    assert_eq!(place(&kept), data);
+    assert_eq!(start_with(&["--files", "some files"]), data);
     assert!(data.exists());
-    // Cargo would fail with it.
+    // Cargo would fail with the second.
     let variable = format!("XDG_DATA_HOME={}", app.join("other").display());
-    let other = drive(&[
-        "--env",
-        &variable,
-        "--env",
-        "CARGO_HOME=/dev/null",
-        "elements",
-    ]);
-    assert_eq!(place(&other), app.join("other/com.example.some-app"));
+    let other = start_with(&["--env", &variable, "--env", "CARGO_HOME=/dev/null"]);
+    assert_eq!(other, app.join("other/com.example.some-app"));
     fs::remove_dir_all(&folder).unwrap();
 }

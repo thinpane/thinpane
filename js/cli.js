@@ -14,13 +14,14 @@ const USAGE = `Usage:
     Bundles the app into one file, with its images next to it.
   thinpane drive start [--size <width>x<height>] [--files <folder>] [--env <name>=<value>]...
                        [-- <command>...]
-    Opens the app in an invisible window, prints what's in it and keeps it open. The command
-    that starts it is \`thinpane start\` by default, so it follows edits. Only on Linux.
-    It has no files of earlier times, and its own are removed when it closes, unless they
-    have a folder. Variables are only for the app, not for what builds it.
+    Opens the app in an invisible window, prints what's in it and keeps it open. It's
+    started with \`thinpane start\`, so it follows edits, or it's the built app after \`--\`.
+    It has no files of earlier times and an empty HOME, removed when it closes unless
+    they're given a folder. Variables are only for the app, not for what builds it.
+    Only on Linux.
   thinpane drive [--timeout <seconds>] '<line>'...
     Uses the open app as each line says, or else those on the standard input. The first that
-    fails ends it, but the app stays open. If none is open, one is, for only this.
+    fails ends it, but the app stays open.
       elements                          prints what's in the windows
       elements list "Chats"             or only some of it
       click button "Send"               by what elements prints, or some of it: "Send"
