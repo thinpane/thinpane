@@ -4,7 +4,7 @@ A way to build desktop apps with React Native, without Electron's overhead. One
 codebase runs on Linux, Windows and macOS. It is for anyone starting a desktop
 app, whether or not they have used React Native before.
 
-It's an early prototype: no router yet, and the website isn't published. It succeeds
+It's in early development: no router yet, and the website isn't published. It succeeds
 react-native-gtk, and is cross-platform.
 
 ## Architecture

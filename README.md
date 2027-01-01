@@ -18,7 +18,7 @@ One codebase, meant to run on Linux, Windows and macOS.
 </div>
 
 > [!WARNING]
-> This is an early prototype, and anything can still change. It isn't on npm yet.
+> Thinpane is in early development, and anything can still change. It isn't on npm yet.
 
 ## Why Thinpane
 

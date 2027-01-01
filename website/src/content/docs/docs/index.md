@@ -7,8 +7,8 @@ Thinpane runs React Native apps on the desktop, without a browser inside. You us
 components, styles and APIs as on phones, with a [few differences](/docs/differences/).
 
 :::caution
-This is an early prototype, and anything can still change. It's built and tested on Linux, works
-on Windows 11, and has never been tried on macOS.
+Thinpane is in early development, and anything can still change. It's built and tested on
+Linux, works on Windows 11, and has never been tried on macOS.
 :::
 
 ## What you need
