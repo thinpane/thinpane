@@ -1,9 +1,12 @@
 {
   "name": "counter",
+  "description": "Counts how often you press a button",
+  "version": "0.1.0",
   "private": true,
   "main": "index.js",
   "scripts": {
-    "start": "thinpane start"
+    "start": "thinpane start",
+    "package": "thinpane package"
   },
   "dependencies": {
     "react": "catalog:",

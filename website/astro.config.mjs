@@ -29,6 +29,7 @@ export default defineConfig({
         'docs/secrets',
         'docs/svg',
         'docs/testing',
+        'docs/packaging',
         'docs/api',
         'docs/differences',
       ],

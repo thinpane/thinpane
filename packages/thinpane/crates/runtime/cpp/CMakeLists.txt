@@ -1,11 +1,14 @@
 # Builds Hermes and the parts of React Native's C++ we use into static libraries.
 # Meta's own desktop host, private/react-native-fantom, is the reference.
 
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.29)
 project(thinpane C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# There are none. What looks for them isn't installed with every compiler, and its commands are
+# too long for Windows.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF)
 
@@ -17,8 +20,6 @@ add_compile_definitions(RN_BUILDING)
 if(WIN32)
   # Windows' <cmath> only has constants like M_PI with this.
   add_compile_definitions(_USE_MATH_DEFINES)
-  # We have no modules, and the commands that look for them are too long for Windows.
-  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
 # Some of React Native's CMake files use this without including it.

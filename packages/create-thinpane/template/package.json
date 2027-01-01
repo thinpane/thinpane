@@ -5,7 +5,8 @@
   "main": "index.ts",
   "scripts": {
     "start": "thinpane start",
-    "build": "thinpane bundle target/release/index.bundle && cargo build --release"
+    "build": "thinpane bundle target/release/index.bundle && cargo build --release",
+    "package": "thinpane package"
   },
   "dependencies": {
     "react": "19.3.1",

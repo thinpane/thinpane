@@ -58,7 +58,7 @@ AppRegistry.registerComponent('Counter', () => Counter);
 
 Most of React Native works. What's missing so far:
 
-- There's nothing to package apps with.
+- Apps can only be packaged for Linux, as AppImages.
 - Most libraries with native code of their own don't work. `react-native-svg` does, with
   [`@thinpane/svg`](packages/svg), and [`@thinpane/clipboard`](packages/clipboard),
   [`@thinpane/file-system`](packages/file-system),
@@ -120,6 +120,7 @@ Then, in `my-app`:
 | --- | --- |
 | `npm start` | Runs the app, following your edits |
 | `npm run build` | Makes `target/release/my-app`, which needs the files next to it |
+| `npm run package` | Makes an AppImage, one file that others can open. It needs Podman or Docker |
 
 ## How it works
 

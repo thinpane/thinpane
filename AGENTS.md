@@ -56,7 +56,8 @@ things are drawn is compared with the pictures in
 `tests/window-tests/tests/screenshots`. `UPDATE_SCREENSHOTS=1 cargo test`
 accepts new ones: look at them before committing.
 A test makes an app with `create-thinpane` and builds it, which takes minutes. Run it when the
-package, the template or the build changes:
+package, the template or the build changes. Another packages the counter, which also needs
+Podman or Docker:
 
 ```sh
 cargo test -- --ignored

@@ -1,4 +1,6 @@
 {
   "id": "org.thinpane.counter",
-  "name": "Counter"
+  "name": "Counter",
+  "icon": "../../assets/logo/logo.png",
+  "linux": {"categories": ["Utility"]}
 }

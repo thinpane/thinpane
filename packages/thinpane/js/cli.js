@@ -4,6 +4,7 @@
 const path = require('node:path');
 const {bundle} = require('./bundle');
 const {drive} = require('./drive');
+const {makePackage} = require('./package');
 const {start} = require('./start');
 
 const USAGE = `Usage:
@@ -12,6 +13,9 @@ const USAGE = `Usage:
     \`cargo run\` by default.
   thinpane bundle <output> [<entry>]
     Bundles the app into one file, with its images next to it.
+  thinpane package [<entry>]
+    Makes an AppImage of the app, which is one file for people to download and open. It's
+    built in a container, so it needs Podman or Docker. Only on Linux.
   thinpane drive start [--size <width>x<height>] [--files <folder>] [--env <name>=<value>]...
                        [-- <command>...]
     Opens the app in an invisible window, prints what's in it and keeps it open. It's
@@ -53,6 +57,9 @@ async function main([name, ...args]) {
   } else if (name === 'bundle' && args.length > 0) {
     const [output, entry = mainEntry()] = args;
     await bundle(root, entry, output);
+  } else if (name === 'package') {
+    const [entry = mainEntry()] = args;
+    await makePackage(root, entry);
   } else if (name === 'drive') {
     drive(root, args);
   } else {

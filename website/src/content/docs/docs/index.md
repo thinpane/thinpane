@@ -63,8 +63,8 @@ In the terminal, `r` reloads the app, `j` debugs it and `q` quits.
 npm run build
 ```
 
-This makes `target/release/my-app`, which needs the files next to it. There's nothing to package
-apps with yet.
+This makes `target/release/my-app`, which needs the files next to it. To give the app to others,
+[package it](/docs/packaging/).
 
 ## Next
 
