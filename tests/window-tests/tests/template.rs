@@ -38,18 +38,19 @@ fn add_packages(app: &Path) {
 thinpane-clipboard = { path = "node_modules/@thinpane/clipboard" }
 thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
 thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
+thinpane-sqlite = { path = "node_modules/@thinpane/sqlite" }
 thinpane-svg = { path = "node_modules/@thinpane/svg" }"#,
     );
     replace(
         "src/main.rs",
         "..App::default()",
-        "native: &[thinpane_clipboard::native, thinpane_file_system::native, thinpane_secure_store::native, thinpane_svg::native],
+        "native: &[thinpane_clipboard::native, thinpane_file_system::native, thinpane_secure_store::native, thinpane_sqlite::native, thinpane_svg::native],
         ..App::default()",
     );
     replace(
         "App.tsx",
         "import",
-        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
+        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport * as SQLite from '@thinpane/sqlite';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
     replace(
@@ -57,6 +58,7 @@ thinpane-svg = { path = "node_modules/@thinpane/svg" }"#,
         "<Button",
         r#"<Button title="Copy" onPress={() => Clipboard.setStringAsync('a')} />
       <Button title="Save" onPress={() => SecureStore.setItemAsync('a', 'b')} />
+      <Button title="Open" onPress={() => SQLite.openDatabaseAsync('a.db')} />
       <Button"#,
     );
     replace(
@@ -83,6 +85,7 @@ fn opens() {
         "clipboard",
         "file-system",
         "secure-store",
+        "sqlite",
         "svg",
         "thinpane",
     ] {
@@ -106,6 +109,7 @@ fn opens() {
                 "thinpane-clipboard-0.0.0.tgz",
                 "thinpane-file-system-0.0.0.tgz",
                 "thinpane-secure-store-0.0.0.tgz",
+                "thinpane-sqlite-0.0.0.tgz",
                 "thinpane-svg-0.0.0.tgz",
             ]
             .map(|name| folder.join(name)),

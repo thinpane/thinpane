@@ -6,6 +6,7 @@
     "@thinpane/clipboard": "workspace:*",
     "@thinpane/file-system": "workspace:*",
     "@thinpane/secure-store": "workspace:*",
+    "@thinpane/sqlite": "workspace:*",
     "lucide-react-native": "1.96.0",
     "react": "catalog:",
     "react-native": "catalog:",

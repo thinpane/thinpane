@@ -18,6 +18,7 @@ import './paste';
 import './scroll';
 import './secure_store';
 import './selection';
+import './sqlite';
 import './svg';
 import './system';
 import './text';

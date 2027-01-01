@@ -25,6 +25,7 @@ export default defineConfig({
         'docs/native-code',
         'docs/clipboard',
         'docs/files',
+        'docs/databases',
         'docs/secrets',
         'docs/svg',
         'docs/testing',

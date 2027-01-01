@@ -1,0 +1,30 @@
+{
+  "name": "@thinpane/sqlite",
+  "description": "Keeps data of Thinpane apps in SQLite databases",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/sqlite"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "files": [
+    "Cargo.toml",
+    "js",
+    "!js/tsconfig.json",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "tsc -p js"
+  },
+  "peerDependencies": {
+    "react-native": "catalog:",
+    "thinpane": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

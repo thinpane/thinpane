@@ -1,0 +1,7 @@
+{
+  "extends": "../../thinpane/js/tsconfig.json",
+  "compilerOptions": {
+    "outDir": "types"
+  },
+  "files": ["index.ts"]
+}

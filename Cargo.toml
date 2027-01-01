@@ -4,6 +4,7 @@ members = [
     "packages/clipboard",
     "packages/file-system",
     "packages/secure-store",
+    "packages/sqlite",
     "packages/svg",
     "packages/thinpane/crates/*",
     "tests/*",

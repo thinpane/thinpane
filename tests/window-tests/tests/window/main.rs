@@ -25,6 +25,7 @@ mod paste;
 mod scroll;
 mod secure_store;
 mod selection;
+mod sqlite;
 mod svg;
 mod system;
 mod text;

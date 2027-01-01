@@ -23,6 +23,7 @@ thinpane = { path = "../../packages/thinpane/crates/thinpane" }
 thinpane-clipboard = { path = "../../packages/clipboard" }
 thinpane-file-system = { path = "../../packages/file-system" }
 thinpane-secure-store = { path = "../../packages/secure-store" }
+thinpane-sqlite = { path = "../../packages/sqlite" }
 thinpane-svg = { path = "../../packages/svg" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
