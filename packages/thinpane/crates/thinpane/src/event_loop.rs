@@ -30,6 +30,7 @@ use crate::{
     App, TitleBar, appearance,
     clipboard::Clipboard,
     delegate::{HostDelegate, Proxy, Wake},
+    details::Details,
     development::DevServer,
     direction,
     image_loader::{Change, ImageLoader},
@@ -53,6 +54,7 @@ const END_PATIENCE: Duration = Duration::from_secs(5);
 /// Without a script, it comes from Metro at the URL.
 pub fn run(
     app: &App,
+    details: &Details,
     fonts: &[FontFile],
     url: &Url,
     script: Option<Vec<u8>>,
@@ -78,10 +80,11 @@ pub fn run(
     let debugger = server
         .as_ref()
         .filter(|_| cfg!(debug_assertions))
-        .map(|server| server.debugger(app));
+        .map(|server| server.debugger(details));
     // The windows in it have to go before the event loop they belong to.
     let mut host = Host {
         app,
+        details,
         fonts,
         script,
         url,
@@ -104,6 +107,7 @@ pub fn run(
 
 struct Host<'a> {
     app: &'a App<'a>,
+    details: &'a Details,
     fonts: &'a [FontFile],
     /// In development mode it's sent by Metro instead, and then the app starts.
     script: Option<Vec<u8>>,
@@ -187,7 +191,7 @@ impl Host<'_> {
     fn open(&self, event_loop: &dyn ActiveEventLoop, script: Option<&[u8]>) -> RunningApp {
         let (window, accessibility) = window::create(
             event_loop,
-            self.app,
+            &self.details.id,
             &self.main_window(),
             &self.preferences,
             self.proxy.clone(),
@@ -199,7 +203,6 @@ impl Host<'_> {
 
     fn main_window(&self) -> Opening<'_> {
         let App {
-            title,
             width,
             height,
             min_width,
@@ -210,7 +213,7 @@ impl Host<'_> {
         } = *self.app;
         Opening {
             root: ROOT_TAG,
-            title,
+            title: &self.details.name,
             shape: WindowShape {
                 width: width as f32,
                 height: height as f32,
@@ -234,7 +237,7 @@ impl Host<'_> {
             ..
         } = running;
         drop(others);
-        let window = main.into_parts(self.app.title, &self.preferences);
+        let window = main.into_parts(&self.details.name, &self.preferences);
         // This ends the old app.
         drop((runtime, images));
         let app = self.start_app(script, window.window());
@@ -280,7 +283,7 @@ impl Host<'_> {
     }
 
     fn start_app(&self, script: Option<&[u8]>, window: &dyn Window) -> StartedApp {
-        let (direction, i18n_manager) = direction::start(self.app.id);
+        let (direction, i18n_manager) = direction::start(&self.details.id);
         let size = window::size(window, self.app.title_bar == TitleBar::Custom);
         let metrics = window::metrics(window, size, self.font_scale, direction);
         let client = Arc::new(Client::default());
@@ -333,7 +336,7 @@ impl Host<'_> {
         let blobs = runtime.blobs().clone();
         // Without a place for it, everything is downloaded each time.
         let cache = dirs::cache_dir().map(|folder| {
-            let folder = folder.join(self.app.id).join("images");
+            let folder = folder.join(&self.details.id).join("images");
             Cache::new(folder, MAX_CACHE_BYTES)
         });
         let images = ImageLoader::new(client, blobs, cache, move |change| {
@@ -386,7 +389,7 @@ impl Host<'_> {
                 WindowRequest::Close => app.close_window(root),
                 request => {
                     if let Some(window) = app.window(root) {
-                        window.handle_request(request, self.app.title);
+                        window.handle_request(request, &self.details.name);
                     }
                 }
             }
@@ -430,7 +433,7 @@ impl Host<'_> {
         };
         let opening = Opening {
             root,
-            title: title.unwrap_or(self.app.title),
+            title: title.unwrap_or(&self.details.name),
             shape,
             color_scheme: app.color_scheme,
             background: self.app.background,
@@ -438,7 +441,7 @@ impl Host<'_> {
         };
         let (window, accessibility) = window::create(
             event_loop,
-            self.app,
+            &self.details.id,
             &opening,
             &self.preferences,
             self.proxy.clone(),

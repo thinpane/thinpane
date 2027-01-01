@@ -30,7 +30,7 @@ function copyTemplate(directory) {
   fs.cpSync(TEMPLATE, directory, {recursive: true});
   // npm leaves out files with the real name when it publishes a package.
   fs.renameSync(path.join(directory, 'gitignore'), path.join(directory, '.gitignore'));
-  for (const file of ['Cargo.toml', 'package.json', 'src/main.rs']) {
+  for (const file of ['Cargo.toml', 'app.json', 'package.json']) {
     const target = path.join(directory, file);
     fs.writeFileSync(target, fs.readFileSync(target, 'utf8').replaceAll(PLACEHOLDER, name));
   }

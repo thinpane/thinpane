@@ -2,6 +2,8 @@
 
 use std::{
     any::Any,
+    env, io,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
@@ -13,7 +15,7 @@ use raw_window_handle::{
 static ID: OnceLock<String> = OnceLock::new();
 static WINDOW: Mutex<Option<KnownWindow>> = Mutex::new(None);
 
-/// The one in its `App`, like `org.example.app`.
+/// The one in its `app.json`, like `org.example.app`.
 ///
 /// # Panics
 ///
@@ -25,6 +27,21 @@ pub fn app_id() -> &'static str {
 /// To be called before the app makes modules.
 pub fn set_app_id(id: &str) {
     ID.get_or_init(|| id.to_owned());
+}
+
+/// The folder with the files that come with the app. It's the program's own, or `Resources` in
+/// apps for macOS.
+pub fn app_folder() -> io::Result<PathBuf> {
+    Ok(files_of(&env::current_exe()?))
+}
+
+fn files_of(program: &Path) -> PathBuf {
+    let folder = program.parent().unwrap_or(Path::new("/"));
+    match folder.parent() {
+        // Only programs can be next to the program there, or it can't be signed.
+        Some(contents) if folder.ends_with("Contents/MacOS") => contents.join("Resources"),
+        _ => folder.to_owned(),
+    }
 }
 
 struct KnownWindow {
@@ -86,4 +103,19 @@ pub fn set_window(
         display: display.as_raw(),
         alive: Arc::downgrade(&alive),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_files_of_apps() {
+        let files = |program| files_of(Path::new(program));
+        assert_eq!(files("/opt/app/app"), Path::new("/opt/app"));
+        assert_eq!(
+            files("/Applications/App.app/Contents/MacOS/app"),
+            Path::new("/Applications/App.app/Contents/Resources")
+        );
+    }
 }

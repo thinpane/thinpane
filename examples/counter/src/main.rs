@@ -6,8 +6,7 @@ use thinpane::{App, Background};
 
 fn main() -> Result<(), Box<dyn Error>> {
     thinpane::run(&App {
-        id: "org.thinpane.counter",
-        title: "Counter",
+        details: include_str!("../app.json"),
         width: 480,
         height: 420,
         min_width: 320,

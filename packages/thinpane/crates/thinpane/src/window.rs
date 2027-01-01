@@ -52,7 +52,7 @@ use surroundings::Surroundings;
 use title_bar::TitleBarPress;
 
 use crate::{
-    App, Background,
+    Background,
     accessibility::Accessibility,
     appearance,
     blink::Blink,
@@ -201,7 +201,7 @@ pub struct Opening<'a> {
 /// Makes a window for an app, without anything in it.
 pub fn create(
     event_loop: &dyn ActiveEventLoop,
-    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] app: &App,
+    #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] app_id: &str,
     opening: &Opening,
     preferences: &Preferences,
     proxy: Proxy,
@@ -230,7 +230,7 @@ pub fn create(
     #[cfg(target_os = "linux")]
     let attributes = attributes.with_platform_attributes(Box::new(
         WindowAttributesWayland::default()
-            .with_name(app.id, app.id)
+            .with_name(app_id, app_id)
             .with_client_side_decorations(false),
     ));
     let window = event_loop

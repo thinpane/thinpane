@@ -13,8 +13,8 @@ use thinpane_runtime::{Debugger, DebuggerEvent, StackFrame};
 use url::Url;
 
 use crate::{
-    App,
     delegate::{Proxy, Wake, describe, for_terminal, without_colors},
+    details::Details,
     uncaught,
 };
 
@@ -109,18 +109,18 @@ impl DevServer {
     }
 
     /// Lets React Native DevTools debug the app, which `thinpane start` opens.
-    pub fn debugger(&self, app: &App) -> Debugger {
+    pub fn debugger(&self, app: &Details) -> Debugger {
         let mut url = self
             .url
             .join("/inspector/device")
             .expect("it's a valid path");
         url.set_scheme("ws").expect("it was `http`");
         url.query_pairs_mut()
-            .append_pair("device", app.id)
-            .append_pair("name", app.title)
-            .append_pair("app", app.id);
+            .append_pair("device", &app.id)
+            .append_pair("name", &app.name)
+            .append_pair("app", &app.id);
         let proxy = self.proxy.clone();
-        Debugger::new(&url, app.id, app.title, move |event| {
+        Debugger::new(&url, &app.id, &app.name, move |event| {
             proxy.send(match event {
                 DebuggerEvent::Paused(is_paused) => Wake::Paused(is_paused),
                 DebuggerEvent::Reload => Wake::Reload,

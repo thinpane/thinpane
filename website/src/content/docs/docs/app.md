@@ -1,16 +1,29 @@
 ---
 title: Set up your app
-description: An app's name, size, background and fonts, in src/main.rs.
+description: An app's name, size, background and fonts.
 ---
 
-What has to be known before any JavaScript runs is in `src/main.rs`:
+What an app is called is in `app.json`:
+
+```json title="app.json"
+{
+  "id": "com.example.my-app",
+  "name": "My app"
+}
+```
+
+| Field | What it's for |
+| --- | --- |
+| `id` | A domain of yours backwards, and the app's name. The app's files are kept under it, so don't change it once others use the app. |
+| `name` | The app's name for people. It's the window's title, until the app [gives it another](/docs/windows/#title). |
+
+The rest of what has to be known before any JavaScript runs is in `src/main.rs`:
 
 ```rust title="src/main.rs"
 use thinpane::{App, Background};
 
 thinpane::run(&App {
-    id: "com.example.my-app",
-    title: "My app",
+    details: include_str!("../app.json"),
     width: 800,
     height: 600,
     min_width: 320,
@@ -24,12 +37,11 @@ thinpane::run(&App {
 })
 ```
 
-`id` and `component` are needed. `..App::default()` fills in what's left out.
+`details` and `component` are needed. `..App::default()` fills in what's left out.
 
 | Field | What it's for |
 | --- | --- |
-| `id` | A domain of yours backwards, and the app's name. The app's files are kept under it, so don't change it once others use the app. |
-| `title` | The window's title, until the app [gives it another](/docs/windows/#title). Empty by default. |
+| `details` | What's in `app.json`. |
 | `width`, `height` | The window's size when it opens, in logical pixels and without the title bar. Some systems choose it themselves. 800 by 600 by default. |
 | `min_width`, `min_height` | How small the user can make it. No limit by default. |
 | `title_bar` | `System`, the default, or `Custom` to [draw your own](/docs/windows/#your-own-title-bar). |
@@ -47,12 +59,7 @@ again.
 Put TrueType or OpenType files next to the app, and list them:
 
 ```rust
-let fonts = env::current_exe()?.with_file_name("fonts");
-let inter = fonts.join("Inter.ttf");
-```
-
-```rust
-fonts: &[&inter],
+fonts: &[Path::new("fonts/Inter.ttf")],
 ```
 
 `fontFamily` takes the name of the font's family, or of its file without the extension:

@@ -3,6 +3,7 @@
 use std::{env, error::Error, fs::File, io::Write, path::Path, thread, time::Duration};
 
 use serde::Deserialize;
+use serde_json::json;
 use thinpane::{
     App, Background, TitleBar,
     native::{
@@ -20,9 +21,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     // For tests of what apps don't share.
     let id = env::var("APP_ID").unwrap_or_else(|_| "org.thinpane.window-tests".to_owned());
+    let details = json!({"id": id, "name": app}).to_string();
     thinpane::run(&App {
-        id: &id,
-        title: &app,
+        details: &details,
         title_bar: if app.starts_with("TitleBar") {
             TitleBar::Custom
         } else {

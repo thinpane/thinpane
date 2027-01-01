@@ -7,9 +7,8 @@ use thinpane::App;
 
 fn main() -> Result<(), Box<dyn Error>> {
     thinpane::run(&App {
-        // Change it to a domain of yours before others use the app.
-        id: "com.example.my-app",
-        title: "my-app",
+        // Change the `id` in it to a domain of yours before others use the app.
+        details: include_str!("../app.json"),
         width: 800,
         height: 600,
         min_width: 320,

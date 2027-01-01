@@ -35,7 +35,7 @@ console.log(await file.text());
 - `File` and `Directory` also take full paths, like `/home/me/note.txt`.
 - They also have a `path`, like `/home/me/a note.txt`, next to their `uri`.
 - `Paths.document` is a folder of the app's own, not the one with the user's documents.
-- `Paths.bundle` is the folder with the program.
+- `Paths.bundle` is the folder with the files that come with the app.
 - `File.pickFileAsync` fails if there's no dialog. Expo's says that the user canceled it.
 - When the user cancels `Directory.pickDirectoryAsync`, the error's `code` is
   `ERR_PICKER_CANCELLED`, like Expo's on Android.

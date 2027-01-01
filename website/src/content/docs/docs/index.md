@@ -54,7 +54,8 @@ In the terminal, `r` reloads the app, `j` debugs it and `q` quits.
 | --- | --- |
 | `App.tsx` | What the app shows |
 | `index.ts` | Registers it with React Native |
-| `src/main.rs` | Its [name, size, fonts and native code](/docs/app/) |
+| `app.json` | Its [name](/docs/app/) |
+| `src/main.rs` | Its [size, fonts and native code](/docs/app/) |
 
 ## Build it for release
 

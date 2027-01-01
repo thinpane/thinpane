@@ -1,9 +1,6 @@
 //! The folders that an app has for its files.
 
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
 use thinpane_native::Error;
 
@@ -27,10 +24,9 @@ pub fn document() -> Result<String, Error> {
     to_uri(&own(dirs::data_dir())?, true)
 }
 
-/// Where the program is, with the files that come with it.
+/// Where the files that come with the app are.
 pub fn bundle() -> Result<String, Error> {
-    let program = env::current_exe()?;
-    to_uri(program.parent().unwrap_or(Path::new("/")), true)
+    to_uri(&thinpane_native::app_folder()?, true)
 }
 
 pub fn total_space() -> Result<u64, Error> {

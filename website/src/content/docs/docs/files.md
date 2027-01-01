@@ -59,7 +59,7 @@ for (const entry of folder.list()) {
 | --- | --- |
 | `Paths.document` | What the app keeps. It's the app's own, not the one with the user's documents. |
 | `Paths.cache` | What can be made again. The user or the system may delete it. |
-| `Paths.bundle` | The program, and the files that come with it. |
+| `Paths.bundle` | The files that come with the app. |
 
 `File` and `Directory` also take full paths, like `new File('/home/me/note.txt')`.
 

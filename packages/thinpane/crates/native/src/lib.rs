@@ -19,7 +19,7 @@ pub use peniko;
 // What the handles of a window are made of too.
 pub use raw_window_handle;
 
-pub use app::{Window, app_id, window};
+pub use app::{Window, app_folder, app_id, window};
 pub use bytes::Bytes;
 pub use component::{Component, Nested, View};
 pub use context::{Context, Image, ImageSource};
