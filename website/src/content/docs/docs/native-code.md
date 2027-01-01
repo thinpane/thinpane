@@ -3,8 +3,8 @@ title: Native code
 description: Write functions, events and components for JavaScript in Rust.
 ---
 
-Native code for Thinpane is written in Rust. It's a part of your app, so there's nothing to
-generate or link.
+Native code for Thinpane is written in Rust. Your own is a part of your app, in `src`, and that of
+[packages](#packages) is added by itself.
 
 ## Functions
 
@@ -28,10 +28,10 @@ fn native() -> Native {
 }
 ```
 
-Add it to the app, in `main`:
+Add it to the app in `main`, next to what packages have:
 
 ```rust
-native: &[native],
+native: &[native, thinpane_packages::native],
 ```
 
 JavaScript finds it by its name:
@@ -197,3 +197,75 @@ export default function App() {
   return <Dot color="tomato" style={{width: 80, height: 80}} />;
 }
 ```
+
+## Packages
+
+Packages with a Rust part, like [`@thinpane/sqlite`](/docs/databases/), only have to be installed.
+`npm start`, `npm run build` and `npm run package` add those in the `dependencies` of your
+`package.json`, and leave out those that you've uninstalled. They're in `thinpane_packages`, a crate
+made in `.thinpane`, which Git ignores.
+
+If you run Cargo without them, like in a new clone, make it first:
+
+```sh
+npx thinpane link
+```
+
+Only your app's own `dependencies` are added. If a package needs another that has a Rust part,
+install that one too.
+
+### Make a package
+
+Put a `Cargo.toml` next to its `package.json`, which has the crate's name:
+
+```json title="package.json"
+{
+  "name": "my-clock",
+  "thinpane": {"crate": "my-clock"}
+}
+```
+
+```toml title="Cargo.toml"
+[package]
+name = "my-clock"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+# The one that comes with the app's `thinpane`.
+thinpane-native = "*"
+```
+
+The crate has a public function called `native`. What's in `thinpane::native` for apps is in
+`thinpane_native` here:
+
+```rust title="src/lib.rs"
+use thinpane_native::{Module, Native};
+
+pub fn native() -> Native {
+    Native {
+        modules: vec![Module::new("MyClock")],
+        ..Native::default()
+    }
+}
+```
+
+If you publish it, `Cargo.toml` and `src` have to be in the `files` of its `package.json`.
+
+## Monorepos
+
+If packages are installed in a folder above the app, change the paths to `node_modules` in the app's
+`Cargo.toml` and `.cargo/config.toml`. For an app in `apps/desktop`, put `../../` in front of them.
+The Rust parts of packages are found by themselves.
+
+If the app is in a Cargo workspace, leave out `node_modules`, as Cargo would take the crates in it
+for the workspace's own:
+
+```toml title="Cargo.toml"
+[workspace]
+members = ["apps/*"]
+exclude = ["node_modules"]
+resolver = "3"
+```
+
+Cargo only uses the `[profile.release]` of the workspace's `Cargo.toml`, so move the app's there.

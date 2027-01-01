@@ -8,20 +8,7 @@ itself, which adds about 1.6 MB to an app.
 npm install @thinpane/sqlite
 ```
 
-Add it to `Cargo.toml`:
-
-```toml
-[dependencies]
-thinpane-sqlite = { path = "node_modules/@thinpane/sqlite" }
-```
-
-And to `src/main.rs`:
-
-```rust
-native: &[thinpane_sqlite::native],
-```
-
-Then use it in JavaScript:
+Then use it:
 
 ```ts
 import * as SQLite from '@thinpane/sqlite';

@@ -7,20 +7,7 @@ Reads and writes files in [Thinpane](https://github.com/thinpane/thinpane) apps,
 npm install @thinpane/file-system
 ```
 
-Add it to `Cargo.toml`:
-
-```toml
-[dependencies]
-thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
-```
-
-And to `src/main.rs`:
-
-```rust
-native: &[thinpane_file_system::native],
-```
-
-Then use it in JavaScript:
+Then use it:
 
 ```ts
 import {File, Paths} from '@thinpane/file-system';

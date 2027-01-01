@@ -9,19 +9,6 @@ Install both, in the version of `react-native-svg` that this one is for:
 npm install @thinpane/svg react-native-svg@15.16.2
 ```
 
-Add it to `Cargo.toml`:
-
-```toml
-[dependencies]
-thinpane-svg = { path = "node_modules/@thinpane/svg" }
-```
-
-And to `src/main.rs`:
-
-```rust
-native: &[thinpane_svg::native],
-```
-
 Then use `react-native-svg` as anywhere else.
 
 ## What works

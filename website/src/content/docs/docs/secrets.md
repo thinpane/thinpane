@@ -21,20 +21,7 @@ It's only tested on Linux. On Windows and macOS, it hasn't been tried yet.
 | macOS | In the Keychain |
 | Windows | In files that the system encrypts for the user, in the app's folder in `AppData\Local` |
 
-Add its Rust part to `Cargo.toml`:
-
-```toml title="Cargo.toml"
-[dependencies]
-thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
-```
-
-And to the app in `src/main.rs`:
-
-```rust
-native: &[thinpane_secure_store::native],
-```
-
-Then use it in JavaScript:
+Then use it:
 
 ```ts
 import * as SecureStore from '@thinpane/secure-store';

@@ -10,19 +10,6 @@ work, and with it the many icon packages that use it. Install both, in the versi
 npm install @thinpane/svg react-native-svg@15.16.2
 ```
 
-Add its Rust part to `Cargo.toml`:
-
-```toml title="Cargo.toml"
-[dependencies]
-thinpane-svg = { path = "node_modules/@thinpane/svg" }
-```
-
-And to the app in `src/main.rs`:
-
-```rust
-native: &[thinpane_svg::native],
-```
-
 Then use it as on phones:
 
 ```tsx title="App.tsx"

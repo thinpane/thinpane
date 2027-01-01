@@ -33,6 +33,7 @@ thinpane::run(&App {
         dark: 0x16181c,
     },
     component: "App",
+    native: &[thinpane_packages::native],
     ..App::default()
 })
 ```
@@ -49,10 +50,10 @@ thinpane::run(&App {
 | `component` | The name that `index.ts` registers. |
 | `bundle` | The file with the app's JavaScript, if it isn't `index.bundle` next to the program. While you develop, it comes from Metro instead. |
 | `fonts` | [Font files](#fonts) that come with the app. |
-| `native` | [Functions and components in Rust](/docs/native-code/). |
+| `native` | The [Rust parts of packages](/docs/native-code/#packages), and [functions and components of your own](/docs/native-code/). |
 
-`npm start` only follows edits of JavaScript. After changing Rust, quit with `q` and start it
-again.
+`npm start` only follows edits of JavaScript. After changing Rust, or installing a
+package that [has some](/docs/native-code/#packages), quit with `q` and start it again.
 
 ## Fonts
 

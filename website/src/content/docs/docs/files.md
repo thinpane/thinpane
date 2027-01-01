@@ -11,19 +11,6 @@ own:
 npm install @thinpane/file-system
 ```
 
-Add its Rust part to `Cargo.toml`:
-
-```toml title="Cargo.toml"
-[dependencies]
-thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
-```
-
-And to the app in `src/main.rs`:
-
-```rust
-native: &[thinpane_file_system::native],
-```
-
 ## Reading and writing
 
 A `File` is only an address, so the file doesn't have to be there yet:

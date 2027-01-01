@@ -15,20 +15,7 @@ npm install @thinpane/clipboard
 It's only tested on Linux. On Windows and macOS, it hasn't been tried yet.
 :::
 
-Add its Rust part to `Cargo.toml`:
-
-```toml title="Cargo.toml"
-[dependencies]
-thinpane-clipboard = { path = "node_modules/@thinpane/clipboard" }
-```
-
-And to the app in `src/main.rs`:
-
-```rust
-native: &[thinpane_clipboard::native],
-```
-
-Then use it in JavaScript:
+Then use it:
 
 ```ts
 import * as Clipboard from '@thinpane/clipboard';

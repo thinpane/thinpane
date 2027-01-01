@@ -11,20 +11,7 @@ with the API of [`expo-secure-store`](https://docs.expo.dev/versions/latest/sdk/
 npm install @thinpane/secure-store
 ```
 
-Add it to `Cargo.toml`:
-
-```toml
-[dependencies]
-thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
-```
-
-And to `src/main.rs`:
-
-```rust
-native: &[thinpane_secure_store::native],
-```
-
-Then use it in JavaScript:
+Then use it:
 
 ```ts
 import * as SecureStore from '@thinpane/secure-store';

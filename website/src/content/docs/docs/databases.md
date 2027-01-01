@@ -14,19 +14,7 @@ npm install @thinpane/sqlite
 It's only tested on Linux. On Windows and macOS, it hasn't been tried yet.
 :::
 
-Add its Rust part to `Cargo.toml`. It comes with SQLite itself, which adds about 1.6 MB to your
-app:
-
-```toml title="Cargo.toml"
-[dependencies]
-thinpane-sqlite = { path = "node_modules/@thinpane/sqlite" }
-```
-
-And to the app in `src/main.rs`:
-
-```rust
-native: &[thinpane_sqlite::native],
-```
+The package comes with SQLite itself, which adds about 1.6 MB to your app.
 
 ## Reading and writing
 
