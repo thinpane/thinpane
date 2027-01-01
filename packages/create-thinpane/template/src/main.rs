@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         min_width: 320,
         min_height: 240,
         component: "App",
+        native: &[thinpane_packages::native],
         ..App::default()
     })
 }

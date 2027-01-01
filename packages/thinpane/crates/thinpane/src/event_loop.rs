@@ -298,7 +298,7 @@ impl Host<'_> {
             failure: Arc::clone(&failure),
         };
         let (buttons, buttons_module) = Reporter::new(self.buttons);
-        let mut native = Native {
+        let ours = Native {
             modules: vec![
                 i18n_manager,
                 words::module(),
@@ -307,14 +307,8 @@ impl Host<'_> {
             ],
             ..Native::default()
         };
-        for Native {
-            modules,
-            components,
-        } in self.app.native.iter().map(|make| make())
-        {
-            native.modules.extend(modules);
-            native.components.extend(components);
-        }
+        let apps = self.app.native.iter().map(|make| make());
+        let native = iter::once(ours).chain(apps).collect();
         let runtime = Runtime::new(
             delegate,
             client.clone(),

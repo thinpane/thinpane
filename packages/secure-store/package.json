@@ -20,6 +20,9 @@
   "scripts": {
     "prepare": "tsc -p js"
   },
+  "thinpane": {
+    "crate": "thinpane-secure-store"
+  },
   "peerDependencies": {
     "react-native": "catalog:",
     "thinpane": "workspace:*"

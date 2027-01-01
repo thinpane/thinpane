@@ -23,30 +23,14 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// As their READMEs say.
-fn add_packages(app: &Path) {
+/// They only have to be installed.
+fn use_packages(app: &Path) {
     let replace = |file: &str, old: &str, new: &str| {
         let file = app.join(file);
         let content = fs::read_to_string(&file).unwrap();
         assert!(content.contains(old), "{} has no {old}", file.display());
         fs::write(&file, content.replacen(old, new, 1)).unwrap();
     };
-    replace(
-        "Cargo.toml",
-        "[dependencies]",
-        r#"[dependencies]
-thinpane-clipboard = { path = "node_modules/@thinpane/clipboard" }
-thinpane-file-system = { path = "node_modules/@thinpane/file-system" }
-thinpane-secure-store = { path = "node_modules/@thinpane/secure-store" }
-thinpane-sqlite = { path = "node_modules/@thinpane/sqlite" }
-thinpane-svg = { path = "node_modules/@thinpane/svg" }"#,
-    );
-    replace(
-        "src/main.rs",
-        "..App::default()",
-        "native: &[thinpane_clipboard::native, thinpane_file_system::native, thinpane_secure_store::native, thinpane_sqlite::native, thinpane_svg::native],
-        ..App::default()",
-    );
     replace(
         "App.tsx",
         "import",
@@ -115,9 +99,12 @@ fn opens() {
             .map(|name| folder.join(name)),
         )
         .arg("react-native-svg@15.16.2"));
-    add_packages(&app);
+    use_packages(&app);
     run(Command::new("npx").current_dir(&app).arg("tsc"));
 
+    run(Command::new("npx")
+        .current_dir(&app)
+        .args(["thinpane", "link"]));
     // Kept, so that the next time is faster.
     let target = outputs.join("template");
     run(Command::new("cargo")
@@ -212,5 +199,26 @@ fn opens() {
     let started = drive(&["start", "--", program.to_str().unwrap()]);
     assert!(started.contains("button \"Pressed 0 times\""), "{started}");
     drive(&["stop"]);
+
+    // Without a package, its Rust part is gone too.
+    let has_sqlite = || {
+        let lock = fs::read_to_string(app.join("Cargo.lock")).unwrap();
+        lock.contains("\"thinpane-sqlite\"")
+    };
+    assert!(has_sqlite());
+    run(Command::new("npm")
+        .current_dir(&app)
+        .args(["uninstall", "@thinpane/sqlite"]));
+    let source = fs::read_to_string(app.join("App.tsx")).unwrap();
+    let kept: Vec<_> = source
+        .lines()
+        .filter(|line| !line.contains("SQLite"))
+        .collect();
+    fs::write(app.join("App.tsx"), kept.join("\n")).unwrap();
+    let started = drive(&["start"]);
+    assert!(started.contains("button \"Save\""), "{started}");
+    assert!(!started.contains("button \"Open\""), "{started}");
+    drive(&["stop"]);
+    assert!(!has_sqlite());
     fs::remove_dir_all(&folder).unwrap();
 }

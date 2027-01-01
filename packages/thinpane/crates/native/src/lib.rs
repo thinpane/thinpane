@@ -68,3 +68,19 @@ pub struct Native {
     pub modules: Vec<Module>,
     pub components: Vec<Component>,
 }
+
+/// All of them together.
+impl FromIterator<Native> for Native {
+    fn from_iter<I: IntoIterator<Item = Native>>(parts: I) -> Self {
+        let mut all = Self::default();
+        for Self {
+            modules,
+            components,
+        } in parts
+        {
+            all.modules.extend(modules);
+            all.components.extend(components);
+        }
+        all
+    }
+}

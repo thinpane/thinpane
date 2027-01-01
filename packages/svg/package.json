@@ -13,6 +13,9 @@
     "Cargo.toml",
     "src"
   ],
+  "thinpane": {
+    "crate": "thinpane-svg"
+  },
   "peerDependencies": {
     "react-native-svg": "catalog:",
     "thinpane": "workspace:*"

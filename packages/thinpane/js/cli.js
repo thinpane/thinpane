@@ -4,6 +4,7 @@
 const path = require('node:path');
 const {bundle} = require('./bundle');
 const {drive} = require('./drive');
+const {link} = require('./link');
 const {makePackage} = require('./package');
 const {start} = require('./start');
 
@@ -16,6 +17,9 @@ const USAGE = `Usage:
   thinpane package [<entry>]
     Makes an AppImage of the app, which is one file for people to download and open. It's
     built in a container, so it needs Podman or Docker. Only on Linux.
+  thinpane link
+    Adds the Rust parts of the packages in package.json to the app. \`start\`, \`bundle\` and
+    \`package\` do it too, so it's only for when Cargo runs without them.
   thinpane drive start [--size <width>x<height>] [--files <folder>] [--env <name>=<value>]...
                        [-- <command>...]
     Opens the app in an invisible window, prints what's in it and keeps it open. It's
@@ -53,13 +57,18 @@ async function main([name, ...args]) {
     console.log(USAGE);
   } else if (name === 'start') {
     const [entry = mainEntry(), ...command] = args;
+    link(root);
     await start(root, entry, command.length > 0 ? command : ['cargo', 'run']);
   } else if (name === 'bundle' && args.length > 0) {
     const [output, entry = mainEntry()] = args;
+    link(root);
     await bundle(root, entry, output);
   } else if (name === 'package') {
     const [entry = mainEntry()] = args;
+    link(root);
     await makePackage(root, entry);
+  } else if (name === 'link') {
+    link(root);
   } else if (name === 'drive') {
     drive(root, args);
   } else {

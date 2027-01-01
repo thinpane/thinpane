@@ -20,6 +20,9 @@
   "scripts": {
     "prepare": "tsc -p js"
   },
+  "thinpane": {
+    "crate": "thinpane-sqlite"
+  },
   "peerDependencies": {
     "react": "*",
     "react-native": "catalog:",

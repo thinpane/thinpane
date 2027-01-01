@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 thinpane = { path = "node_modules/thinpane/crates/thinpane" }
+# The Rust parts of the packages in package.json. `npm start` makes it.
+thinpane-packages = { path = ".thinpane/packages" }
 
 # Makes the app a third smaller, but it takes minutes to link.
 [profile.release]
