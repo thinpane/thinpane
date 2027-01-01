@@ -11,7 +11,7 @@ const {
 const {createDevMiddleware} = require('@react-native/dev-middleware');
 const {default: launchEditor} = require('launch-editor');
 const {runServer} = require('metro');
-const {loadConfig} = require('./metro-config');
+const {findCodeRoot, loadConfig} = require('./metro-config');
 
 // Nothing outside of this computer can connect.
 const HOST = '127.0.0.1';
@@ -48,15 +48,17 @@ function openInEditor(file, line) {
   );
 }
 
-async function openFile(root, request, response) {
+async function openFile(codeRoot, request, response) {
   // Any website can send requests here too, but not in JSON.
   if (request.headers['content-type'] !== 'application/json') {
     response.writeHead(403).end();
     return;
   }
   const {file, lineNumber} = await json(request);
-  if (isInside(root, file)) {
+  if (isInside(codeRoot, file)) {
     openInEditor(file, lineNumber);
+  } else {
+    console.log(`${file} isn't opened, as it's outside of ${codeRoot}.\n`);
   }
   response.end();
 }
@@ -91,6 +93,7 @@ function createDebugger(port) {
 
 async function startMetro(root, apps) {
   const config = await loadConfig(root);
+  const codeRoot = findCodeRoot(root);
   let middleware;
   const websocketEndpoints = {};
   const {httpServer} = await runServer(
@@ -132,7 +135,7 @@ async function startMetro(root, apps) {
             apps.add(response);
             response.on('close', () => apps.delete(response));
           } else if (request.url === FILES) {
-            openFile(root, request, response).catch(next);
+            openFile(codeRoot, request, response).catch(next);
           } else {
             next();
           }

@@ -87,6 +87,11 @@ function findPatched(name, directory) {
     .map(file => [path.join(directory, path.relative(patched, file)), file]);
 }
 
+// The folder that all of the app's own code is in, which may be in other packages too.
+function findCodeRoot(projectRoot) {
+  return resolveWorkspaceRoot(projectRoot) ?? projectRoot;
+}
+
 // Adds what we need to a project's own config, which may be the one of its mobile app.
 async function loadConfig(projectRoot) {
   const config = await metro.loadConfig({cwd: projectRoot}, getDefaultConfig(projectRoot));
@@ -115,8 +120,7 @@ async function loadConfig(projectRoot) {
   const originals = new Map([...patched].map(([original, file]) => [file, original]));
 
   // Metro only finds what's in these. In a workspace, the app's packages are outside of its folder.
-  const workspace = resolveWorkspaceRoot(projectRoot);
-  const folders = [...new Set([projectRoot, workspace ?? projectRoot])];
+  const folders = [...new Set([projectRoot, findCodeRoot(projectRoot)])];
 
   // Cargo's folders have none of the app's files, and too many for Metro to watch.
   // On Windows, Metro looks for them with either kind of slash.
@@ -166,4 +170,4 @@ async function loadConfig(projectRoot) {
   });
 }
 
-module.exports = {loadConfig};
+module.exports = {findCodeRoot, loadConfig};

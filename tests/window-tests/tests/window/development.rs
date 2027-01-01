@@ -232,6 +232,56 @@ fn shows_errors_in_the_window() {
     app.wait_for(Picture::is_blank);
 }
 
+/// Asks for them like React Native does when a file in an error is clicked.
+#[test]
+#[cfg(debug_assertions)]
+fn opens_files_of_the_whole_workspace() {
+    let folder = output("workspace-editor");
+    fs::create_dir_all(&folder).unwrap();
+    let opened = folder.join("code.opened");
+    let _ = fs::remove_file(&opened);
+    let editor = folder.join("code");
+    fs::write(&editor, "#!/bin/sh\necho \"$@\" >> \"$0.opened\"\n").unwrap();
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/svg/package.json")
+        .canonicalize()
+        .unwrap();
+    // Stands in for the app.
+    let script = "
+        const url = new URL('/open-stack-frame', process.env.THINPANE_DEV_URL);
+        const headers = {'content-type': 'application/json'};
+        (async () => {
+          for (const file of process.argv.slice(1)) {
+            const body = JSON.stringify({file, lineNumber: 3});
+            await fetch(url, {method: 'POST', headers, body});
+          }
+        })();";
+    let ended = Command::new("node")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([test_bundle::CLI, "start", "app/errors.js"])
+        .args(["node", "-e", script, "/etc/hostname"])
+        .arg(&package)
+        .env("REACT_EDITOR", &editor)
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
+    let printed = String::from_utf8(ended.stdout).unwrap();
+    assert!(printed.contains("/etc/hostname isn't opened"), "{printed}");
+    // The editor runs on its own.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let has_opened = || fs::read_to_string(&opened).is_ok_and(|opened| opened.ends_with('\n'));
+    while !has_opened() {
+        assert!(Instant::now() < deadline, "the editor never opened");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let opened = fs::read_to_string(&opened).unwrap();
+    assert!(!opened.contains("hostname"), "{opened}");
+    let place = format!("{}:3:1\n", package.display());
+    assert!(opened.ends_with(&place), "{opened}");
+}
+
 /// Waits for the tests that edit files or show errors. Every running Metro sees the
 /// edits, which clear the errors in its app.
 #[cfg(debug_assertions)]
