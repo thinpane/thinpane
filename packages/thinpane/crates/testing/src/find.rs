@@ -227,7 +227,6 @@ impl App {
                 Err(Problem::Other(problem))
             }
         });
-        self.wait_for_typing(|typing| typing.is_enabled);
         let field = elements.iter().find(|element| is_focused(element));
         let content = field.and_then(|field| field.content.as_deref());
         if content.is_some_and(|content| !content.is_empty()) {
@@ -249,7 +248,6 @@ impl App {
                 Err(Problem::Other(problem.to_owned()))
             }
         });
-        self.wait_for_typing(|typing| typing.is_enabled);
         self.commit(text);
     }
 

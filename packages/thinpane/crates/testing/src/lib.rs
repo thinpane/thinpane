@@ -554,14 +554,32 @@ impl App {
     }
 
     /// Shows a text that the input method hasn't finished, with the cursor or what's
-    /// selected in it.
+    /// selected in it. Like [`Self::commit`], it waits until something is typed into.
+    #[track_caller]
     pub fn compose(&mut self, text: &str, cursor: (i32, i32)) {
+        self.wait_for_input_method();
         self.compositor.input_method.compose(text, cursor);
     }
 
-    /// Types a text that the input method finished.
+    /// Types a text that the input method finished, once the app has turned that on. It does
+    /// when a field gets the keyboard, which can take a moment after a click.
+    #[track_caller]
     pub fn commit(&mut self, text: &str) {
+        self.wait_for_input_method();
         self.compositor.input_method.commit(text);
+    }
+
+    /// The app ignores what an input method types before it's turned on.
+    #[track_caller]
+    fn wait_for_input_method(&mut self) {
+        let deadline = Instant::now() + self.timeout;
+        while !self.compositor.input_method.typing.is_enabled {
+            match self.run(deadline) {
+                Progress::Ran => {}
+                Progress::TimedOut => panic!("no field takes what the input method types"),
+                Progress::Exited => panic!("the app ended"),
+            }
+        }
     }
 
     /// Runs the app until it tells the input method something that meets a condition.

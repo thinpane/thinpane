@@ -1,5 +1,7 @@
 //! Checks how input methods and keys for accents type.
 
+use std::time::Duration;
+
 use thinpane_testing::{App, Board, Key};
 
 use crate::{assert_picture, clipboard::has_length, open};
@@ -75,6 +77,35 @@ fn says_where_the_cursor_is() {
     // Where nothing can be typed, there's nothing to do for it.
     app.click(150, 140);
     app.wait_for_typing(|typing| !typing.is_enabled);
+}
+
+/// Clicks where nothing can be typed.
+fn leave_fields(app: &mut App) {
+    app.click(150, 140);
+    app.wait_for_typing(|typing| !typing.is_enabled);
+}
+
+#[test]
+fn waits_for_a_clicked_field() {
+    let mut app = start();
+    leave_fields(&mut app);
+    app.click(150, 60);
+    app.commit("a");
+    assert_eq!(copied(&mut app, 1), "a");
+    leave_fields(&mut app);
+    app.click(150, 60);
+    app.compose("b", (1, 1));
+    app.commit("bc");
+    assert_eq!(copied(&mut app, 3), "abc");
+}
+
+#[test]
+#[should_panic(expected = "no field takes what the input method types")]
+fn fails_to_type_without_a_field() {
+    let mut app = start();
+    leave_fields(&mut app);
+    app.set_timeout(Duration::from_millis(500));
+    app.commit("a");
 }
 
 /// What the user saw stays, and only once.
