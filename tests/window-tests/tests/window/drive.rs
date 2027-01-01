@@ -1,6 +1,8 @@
 //! Checks what `thinpane drive` does with scripts.
 
 use std::{
+    fs,
+    path::Path,
     process::Command,
     sync::atomic::{AtomicU32, Ordering},
     thread::{self, JoinHandle},
@@ -452,4 +454,38 @@ fn closes_apps_that_nobody_uses() {
     let mut session = Session::open("TwoWindows", Duration::from_millis(500));
     assert_eq!(session.run("wait \"First\"").0, Ok(()));
     session.wait_until_closed();
+}
+
+/// Apps get the versions that are tested here.
+#[test]
+fn has_the_same_dependencies_in_apps() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let driver = root.join("packages/thinpane/js/driver");
+    let help =
+        "To fix it, copy Cargo.lock to packages/thinpane/js/driver, and run `cargo tree` there";
+    // It fails if Cargo would change the file.
+    let tree = Command::new(env!("CARGO"))
+        .current_dir(&driver)
+        .args(["tree", "--locked"])
+        .output()
+        .unwrap();
+    let problem = String::from_utf8_lossy(&tree.stderr);
+    assert!(tree.status.success(), "{problem}\n{help}");
+
+    let packages = |folder: &Path| {
+        let lock = fs::read_to_string(folder.join("Cargo.lock")).unwrap();
+        // Their names and versions.
+        let packages = lock.split("[[package]]\n").skip(1);
+        let packages =
+            packages.map(|package| package.lines().take(2).collect::<Vec<_>>().join(" "));
+        packages.collect::<Vec<_>>()
+    };
+    let tested = packages(&root);
+    for package in packages(&driver) {
+        let is_driver = package.contains("\"thinpane-driver\"");
+        assert!(
+            is_driver || tested.contains(&package),
+            "{package} isn't tested. {help}"
+        );
+    }
 }

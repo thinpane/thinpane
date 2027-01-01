@@ -163,6 +163,12 @@ fn opens() {
     assert!(!run_drive(&["elements"]).0);
     let started = drive(&["start"]);
     assert!(started.contains("button \"Pressed 0 times\""), "{started}");
+    // Cargo had nothing to choose itself.
+    let lock = |thinpane: &Path| fs::read_to_string(thinpane.join("js/driver/Cargo.lock")).unwrap();
+    assert_eq!(
+        lock(&app.join("node_modules/thinpane")),
+        lock(&packages.join("thinpane"))
+    );
     drive(&["click \"Pressed 0 times\""]);
     // It follows edits, and keeps its state.
     let source = fs::read_to_string(app.join("App.tsx")).unwrap();
