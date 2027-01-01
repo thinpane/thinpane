@@ -21,12 +21,13 @@ function Dropping() {
             const form = new FormData();
             form.append('file', file);
             const [{uri}] = form.getParts();
-            const isOnDisk = uri === file.uri && uri.endsWith('/a%20note.txt');
+            const isOnDisk = uri === file.uri && uri.endsWith('/a%20note.txt') &&
+              uri === encodeURI(`file://${file.path}`);
             const content = await file.text();
             return `${isFile} ${file.name} ${file.type} ${file.size} ${content} ${isOnDisk}`;
           }),
         );
-        const folders = dataTransfer.directories.map(({name, uri}) => `${name} ${uri}`);
+        const folders = dataTransfer.directories.map(({name, uri, path}) => `${name} ${uri} ${path}`);
         const isSame = clientX === pageX && clientY === pageY;
         hear(`${name} got ${[...folders, ...files].join(', ')} at ${pageX} ${pageY} ${isSame}`);
       },

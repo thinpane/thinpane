@@ -120,14 +120,15 @@ import {TextInput} from 'react-native';
   a text and an image of it, like spreadsheets do, only the text is pasted.
 - Each file is a `File`, which `fetch` can send, and which `arrayBuffer`, `bytes` and `text` read.
   One from a file manager stays on the disk until then, so reading fails if it's gone.
-- Files from the disk also have a `uri` with their address, and can be added to a `FormData`. An
-  image that was copied has none.
-- With `*/*` in `acceptPasteTypes`, folders are in `clipboardData.directories`, each with a `name` and
-  a `uri`. That's the same as when they're [dropped](/docs/files/#dropping-files).
+- Files from the disk also have a `uri` with their address and a `path`, and can be added to a
+  `FormData`. An image that was copied has neither.
+- With `inode/directory` in `acceptPasteTypes`, folders are in `clipboardData.directories`, each with a
+  `name`, a `uri` and a `path`, as when they're [dropped](/docs/files/#dropping-files). `*/*` takes
+  them too, with all files.
 
 React Native doesn't have these yet. They're from
-[a proposal](https://github.com/react/react-native/pull/60764), so they may still change. `uri` and
-`directories` are ours.
+[a proposal](https://github.com/react/react-native/pull/60764), so they may still change. `uri`,
+`path`, `directories` and the type of folders are ours.
 
 ## When it fails
 

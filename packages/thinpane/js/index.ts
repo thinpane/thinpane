@@ -72,6 +72,15 @@ declare module 'react-native' {
     readonly onDrop?: ((event: DragEvent) => unknown) | null;
   }
 
+  /** A folder that was dropped or pasted. */
+  interface DroppedDirectory {
+    readonly name: string;
+    /** Its address, which ends with a slash. */
+    readonly uri: string;
+    /** Where it is, in the way of the system, without a slash at the end. */
+    readonly path: string;
+  }
+
   // These have the names that react-native-macos and the web have.
   type DragEvent = NativeSyntheticEvent<{
     /** Where the mouse is in the window. `pageX` and `pageY` are the same. */
@@ -83,9 +92,9 @@ declare module 'react-native' {
       /** Always has `Files`. */
       readonly types: readonly string[];
       /** The files that were dropped. It's empty until then, like `directories`. */
-      readonly files: readonly (File & {readonly uri: string})[];
+      readonly files: readonly (File & {readonly uri: string; readonly path: string})[];
       /** The folders that were dropped, which only we have. */
-      readonly directories: readonly {readonly name: string; readonly uri: string}[];
+      readonly directories: readonly DroppedDirectory[];
     };
   }>;
 
@@ -98,7 +107,7 @@ declare module 'react-native' {
     readonly onPaste?: ((event: TextInputPasteEvent) => unknown) | null;
     /**
      * The MIME types of the files that `onPaste` gets, like `image/png` or `image/*`. Without it,
-     * it only gets text.
+     * it only gets text. Folders have the type `inode/directory`.
      */
     readonly acceptPasteTypes?: readonly string[] | null;
   }
@@ -107,10 +116,13 @@ declare module 'react-native' {
   interface TextInputDataTransfer {
     /** Has `text/plain` if there's text, and `Files` if there are files or folders. */
     readonly types: readonly string[];
-    /** Those on the disk have a `uri`, which only we have. An image that was copied hasn't. */
-    readonly files: readonly (File & {readonly uri?: string})[];
-    /** Folders, which only we have. They need `acceptPasteTypes` to have the type for all files. */
-    readonly directories: readonly {readonly name: string; readonly uri: string}[];
+    /**
+     * Those on the disk have a `uri` and a `path`, which only we have. An image that was copied
+     * hasn't.
+     */
+    readonly files: readonly (File & {readonly uri?: string; readonly path?: string})[];
+    /** Folders, which only we have. `acceptPasteTypes` needs `inode/directory` for them. */
+    readonly directories: readonly DroppedDirectory[];
     /** Only for `text/plain`. It's empty for the others, and if there's no text. */
     getData(format: string): string;
   }

@@ -244,12 +244,14 @@ void reportPaste(const react::ShadowView& view, const Paste& paste) {
         .name = std::string(file.name),
         .lastModified = file.last_modified,
         .uri = std::string(file.uri),
+        .path = std::string(file.path),
     });
   }
   for (const auto& directory : paste.directories) {
     metrics.directories.push_back({
         .name = std::string(directory.name),
         .uri = std::string(directory.uri),
+        .path = std::string(directory.path),
     });
   }
   static_cast<const react::TextInputEventEmitter&>(*view.eventEmitter).onPaste(metrics);

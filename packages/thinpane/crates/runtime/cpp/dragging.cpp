@@ -29,6 +29,7 @@ jsi::Array toArray(jsi::Runtime& runtime, const rust::Vec<Directory>& directorie
     jsi::Object directory(runtime);
     directory.setProperty(runtime, "name", toJs(runtime, directories[index].name));
     directory.setProperty(runtime, "uri", toJs(runtime, directories[index].uri));
+    directory.setProperty(runtime, "path", toJs(runtime, directories[index].path));
     array.setValueAtIndex(runtime, index, std::move(directory));
   }
   return array;

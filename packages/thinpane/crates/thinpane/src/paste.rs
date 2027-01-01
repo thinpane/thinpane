@@ -31,8 +31,7 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
             .filter(|path| accepts(accepted, files::kind(path)))
             .filter_map(|path| files::add(path, blobs))
             .collect();
-        // They have no type, so only fields that take everything get them.
-        if !accepts(accepted, "") {
+        if !accepts(accepted, files::DIRECTORY) {
             directories.clear();
         }
         if !files.is_empty() || !directories.is_empty() {
@@ -67,6 +66,7 @@ fn find(accepted: &[String], blobs: &Blobs) -> Result<Paste, Error> {
             name: format!("image.{extension}"),
             last_modified: files::to_js(SystemTime::now()),
             uri: String::new(),
+            path: String::new(),
         });
     }
     Ok(paste)
@@ -100,6 +100,9 @@ mod tests {
             // Nobody knows what it is.
             ("*/*", "", true),
             ("image/*", "", false),
+            ("inode/directory", files::DIRECTORY, true),
+            ("*/*", files::DIRECTORY, true),
+            ("image/*", files::DIRECTORY, false),
             ("", "", false),
             ("*", "image/png", false),
         ] {

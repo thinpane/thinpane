@@ -17,13 +17,14 @@ function Pasting() {
   const onPaste = async ({nativeEvent: {clipboardData}}) => {
     const {directories, files, types} = clipboardData;
     hear(`pasted ${JSON.stringify(clipboardData.getData('text/plain'))} [${types}]`);
-    for (const {name, uri} of directories) {
-      hear(`folder ${name} ${uri}`);
+    for (const {name, uri, path} of directories) {
+      hear(`folder ${name} ${uri} ${path}`);
     }
     for (const file of files) {
       const isFile = file instanceof File && file.lastModified > 0;
       const content = file.type === 'text/plain' ? await read(file) : `${file.size} bytes`;
-      const place = file.uri ? decodeURI(file.uri).split('/').at(-1) : 'nowhere';
+      const isSame = file.uri && decodeURI(file.uri) === `file://${file.path}`;
+      const place = isSame ? file.path.split('/').at(-1) : `nowhere ${file.path}`;
       hear(`${isFile} ${file.name} ${file.type} ${place}: ${content}`);
     }
     if (files.length > 0) {
@@ -49,6 +50,13 @@ function Pasting() {
         acceptPasteTypes={['*/*']}
         onPaste={onPaste}
         style={{position: 'absolute', left: 200, top: 120, width: 100, height: 40, padding: 0}}
+      />
+      <TextInput
+        {...field}
+        aria-label="Folders"
+        acceptPasteTypes={['image/*', 'inode/directory']}
+        onPaste={onPaste}
+        style={{position: 'absolute', left: 300, top: 120, width: 100, height: 40, padding: 0}}
       />
       <TextInput {...field} aria-label="Plain" acceptPasteTypes={['image/*']} />
       <Image

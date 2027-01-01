@@ -9,6 +9,9 @@ use std::{
 use thinpane_runtime::{Blobs, Directory, FileBlob};
 use url::Url;
 
+/// The type of folders on Linux, which has no official one.
+pub const DIRECTORY: &str = "inode/directory";
+
 /// Where the files are that another app gave the addresses of. Others are left out.
 pub fn paths(addresses: &[String]) -> impl Iterator<Item = PathBuf> {
     addresses
@@ -29,6 +32,7 @@ pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
     let kind = kind(&path).to_owned();
     let uri = Url::from_file_path(&path).ok()?.into();
     let modified = fs::metadata(&path).and_then(|metadata| metadata.modified());
+    let shown = path.to_string_lossy().into_owned();
     let (blob_id, size) = blobs.add_file(path);
     Some(FileBlob {
         blob_id,
@@ -37,6 +41,7 @@ pub fn add(path: PathBuf, blobs: &Blobs) -> Option<FileBlob> {
         name,
         last_modified: modified.map_or(0.0, to_js),
         uri,
+        path: shown,
     })
 }
 
@@ -52,6 +57,8 @@ fn directory(path: &Path) -> Option<Directory> {
     Some(Directory {
         name: name.to_string_lossy().into_owned(),
         uri: Url::from_directory_path(path).ok()?.into(),
+        // Without the slash at the end that addresses have.
+        path: path.components().as_path().to_string_lossy().into_owned(),
     })
 }
 

@@ -77,7 +77,7 @@ fn gives_apps_pasted_images() {
     checker.paste_in("Files");
     checker.hears(&[
         r#"pasted "" [Files]"#,
-        "true image.png image/png nowhere: 72 bytes",
+        "true image.png image/png nowhere undefined: 72 bytes",
     ]);
     checker
         .app
@@ -130,8 +130,12 @@ fn gives_apps_pasted_files() {
     checker.paste_in("Files");
     checker.hears(&[r#"pasted "/c.pdf" [text/plain]"#, r#"changed "/c.pdf""#]);
 
-    // Only fields that take everything get folders.
+    // Only fields that take folders or everything get them.
     let folder = other.rsplit_once('/').unwrap().0;
+    let heard = format!(
+        "folder pasted {folder}/ {}",
+        folder.strip_prefix("file://").unwrap()
+    );
     let addresses = format!("{folder}\r\n{note}\r\n");
     checker
         .app
@@ -139,14 +143,17 @@ fn gives_apps_pasted_files() {
     checker.paste_in("All");
     checker.hears(&[
         r#"pasted "" [Files]"#,
-        &format!("folder pasted {folder}/"),
+        &heard,
         "true a note.txt text/plain a note.txt: é",
     ]);
+    // The other file isn't one of its types.
+    checker.paste_in("Folders");
+    checker.hears(&[r#"pasted "" [Files]"#, &heard]);
     checker
         .app
         .offer_all(&[(TEXT, b"/pasted"), (FILES, folder.as_bytes())]);
     checker.paste_in("All");
-    checker.hears(&[r#"pasted "" [Files]"#, &format!("folder pasted {folder}/")]);
+    checker.hears(&[r#"pasted "" [Files]"#, &heard]);
     checker.paste_in("Text");
     checker.hears(&[r#"pasted "/pasted" [text/plain]"#, r#"changed "/pasted""#]);
 }

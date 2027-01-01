@@ -135,7 +135,7 @@ index fd8fd9919d6d2d66e31c22ca95e7b7c197763182..3c740e882b7e2a0e77f492d9cb94665f
      adjustsFontSizeToFit: true,
      minimumFontScale: true,
 diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
-index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c42ca7863 100644
+index 8db8192da372b765210cc0218124f0dd58081a57..190ca201660437c42be95a8d1644f7852a81ca09 100644
 --- a/Libraries/Components/TextInput/TextInput.js
 +++ b/Libraries/Components/TextInput/TextInput.js
 @@ -45,11 +45,14 @@ import type {
@@ -253,7 +253,7 @@ index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c
            /* $FlowFixMe[prop-missing] the types for AndroidTextInput don't match
             * up exactly with the props for TextInput. This will need to get fixed
             */
-@@ -685,6 +713,78 @@ function InternalTextInput(props: TextInputProps): React.Node {
+@@ -685,6 +713,84 @@ function InternalTextInput(props: TextInputProps): React.Node {
    return <TextAncestorContext value={true}>{textInput}</TextAncestorContext>;
  }
  
@@ -263,7 +263,9 @@ index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c
 +  types: ReadonlyArray<string>,
 +  text?: ?string,
 +  files: ReadonlyArray<BlobData>,
-+  directories: ReadonlyArray<Readonly<{name: string, uri: string}>>,
++  directories: ReadonlyArray<
++    Readonly<{name: string, path: string, uri: string}>,
++  >,
 +  ...
 +}>;
 +
@@ -272,7 +274,9 @@ index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c
 +
 +  +files: ReadonlyArray<File>;
 +
-+  +directories: ReadonlyArray<Readonly<{name: string, uri: string}>>;
++  +directories: ReadonlyArray<
++    Readonly<{name: string, path: string, uri: string}>,
++  >;
 +
 +  #text: ?string;
 +
@@ -295,7 +299,7 @@ index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c
 +  }
 +}
 +
-+function createFile({uri, ...data}: BlobData): File {
++function createFile({path, uri, ...data}: BlobData): File {
 +  const BlobManager = require('../../Blob/BlobManager').default;
 +  const FileClass = require('../../Blob/File').default;
 +  const blob = BlobManager.createFromOptions(data);
@@ -305,6 +309,8 @@ index 8db8192da372b765210cc0218124f0dd58081a57..57b3d120005d2403399b7dae30d6724c
 +    // `FormData` sends it from there.
 +    // $FlowFixMe[prop-missing]
 +    file.uri = uri;
++    // $FlowFixMe[prop-missing]
++    file.path = path;
 +  }
 +  return file;
 +}
@@ -620,10 +626,10 @@ index 0433d2b80b315f78c0f02a18fdc11eaccadb647f..579e9041504d87a30d4b49aec0ce7308
  
  } // namespace facebook::react
 diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
-index 7da2622926dcb85968d0d8f17a2ec57098117bdd..3583e01afa833af40da2710203f199294700ab92 100644
+index 7da2622926dcb85968d0d8f17a2ec57098117bdd..abe81f2969c9ccbb89e674d61c154c393011dc38 100644
 --- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
 +++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.cpp
-@@ -175,6 +175,67 @@ void TextInputEventEmitter::onKeyPress(
+@@ -175,6 +175,73 @@ void TextInputEventEmitter::onKeyPress(
    });
  }
  
@@ -653,6 +659,8 @@ index 7da2622926dcb85968d0d8f17a2ec57098117bdd..3583e01afa833af40da2710203f19929
 +      if (!file.uri.empty()) {
 +        fileObject.setProperty(
 +            runtime, "uri", jsi::String::createFromUtf8(runtime, file.uri));
++        fileObject.setProperty(
++            runtime, "path", jsi::String::createFromUtf8(runtime, file.path));
 +      }
 +      files.setValueAtIndex(runtime, i, std::move(fileObject));
 +    }
@@ -667,6 +675,10 @@ index 7da2622926dcb85968d0d8f17a2ec57098117bdd..3583e01afa833af40da2710203f19929
 +          jsi::String::createFromUtf8(runtime, directory.name));
 +      directoryObject.setProperty(
 +          runtime, "uri", jsi::String::createFromUtf8(runtime, directory.uri));
++      directoryObject.setProperty(
++          runtime,
++          "path",
++          jsi::String::createFromUtf8(runtime, directory.path));
 +      directories.setValueAtIndex(runtime, i, std::move(directoryObject));
 +    }
 +
@@ -692,7 +704,7 @@ index 7da2622926dcb85968d0d8f17a2ec57098117bdd..3583e01afa833af40da2710203f19929
    dispatchEvent("scroll", [textInputMetrics](jsi::Runtime& runtime) {
      return textInputMetricsScrollPayload(runtime, textInputMetrics);
 diff --git a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
-index 77e11f7934e6124418515c05305553497861b72d..06411c273418a17d1fc3a1b7f9d86fb5935727de 100644
+index 77e11f7934e6124418515c05305553497861b72d..a974d4f37ffbd65fd60fc43ab4e7a0f38aaefd9f 100644
 --- a/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
 +++ b/ReactCommon/react/renderer/components/textinput/TextInputEventEmitter.h
 @@ -12,6 +12,10 @@
@@ -706,7 +718,7 @@ index 77e11f7934e6124418515c05305553497861b72d..06411c273418a17d1fc3a1b7f9d86fb5
  namespace facebook::react {
  
  class TextInputEventEmitter : public ViewEventEmitter {
-@@ -38,6 +42,29 @@ class TextInputEventEmitter : public ViewEventEmitter {
+@@ -38,6 +42,31 @@ class TextInputEventEmitter : public ViewEventEmitter {
      int eventCount;
    };
  
@@ -716,13 +728,15 @@ index 77e11f7934e6124418515c05305553497861b72d..06411c273418a17d1fc3a1b7f9d86fb5
 +    std::string type;
 +    std::string name;
 +    double lastModified{0};
-+    // Empty for what is not a file on the disk.
++    // These are empty for what is not a file on the disk.
 +    std::string uri;
++    std::string path;
 +  };
 +
 +  struct PasteDirectory {
 +    std::string name;
 +    std::string uri;
++    std::string path;
 +  };
 +
 +  struct PasteMetrics {
@@ -736,7 +750,7 @@ index 77e11f7934e6124418515c05305553497861b72d..06411c273418a17d1fc3a1b7f9d86fb5
    void onFocus(const Metrics &textInputMetrics) const;
    void onBlur(const Metrics &textInputMetrics) const;
    void onChange(const Metrics &textInputMetrics) const;
-@@ -47,6 +74,7 @@ class TextInputEventEmitter : public ViewEventEmitter {
+@@ -47,6 +76,7 @@ class TextInputEventEmitter : public ViewEventEmitter {
    void onSubmitEditing(const Metrics &textInputMetrics) const;
    void onKeyPress(const KeyPressMetrics &keyPressMetrics) const;
    void onScroll(const Metrics &textInputMetrics) const;

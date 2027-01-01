@@ -117,9 +117,12 @@ export default function App() {
 
 - Each file is JavaScript's `File`, as when it's
   [pasted](/docs/clipboard/#pasting-in-a-text-field), and not the one of the package.
-- Folders are in `directories`, each with a `name` and a `uri`. On the web they'd be in `files`.
+- Folders are in `directories`, each with a `name`, a `uri` and a `path`. On the web they'd be in
+  `files`.
 - The `uri` of a file or folder is its address on the disk, which the package's `File` and
   `Directory` take, like `new Directory(directories[0].uri)`.
+- The `path` is the same place as the system writes it, like `/home/me/a note.txt` or
+  `C:\Users\me\a note.txt`. That of a folder has no slash at the end.
 - `files` and `directories` are empty until the drop.
 - If several views around the mouse have `onDrop`, only the innermost one is told. Moving over
   what's in it changes nothing.

@@ -144,6 +144,7 @@ fn only_takes_files_and_folders() {
     }
 
     let folder = checker.note.rsplit_once('/').unwrap().0.to_owned();
+    let path = folder.strip_prefix("file://").unwrap();
     let addresses = format!("{folder}\r\n{}\r\n", checker.note);
     checker.app.start_drag(&[(FILES, addresses.as_bytes())]);
     checker.app.move_mouse(150, 100);
@@ -151,7 +152,7 @@ fn only_takes_files_and_folders() {
     checker.app.wait_until_it_takes_drag(true);
     checker.app.release();
     checker.hears(&[&format!(
-        "outer got others {folder}/, true a note.txt text/plain 2 é true at 150.5 100.5 true"
+        "outer got others {folder}/ {path}, true a note.txt text/plain 2 é true at 150.5 100.5 true"
     )]);
 }
 

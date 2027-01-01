@@ -499,8 +499,9 @@ pub mod ffi {
         name: String,
         /// In milliseconds since 1970.
         last_modified: f64,
-        /// Its address, or empty if it isn't on the disk.
+        /// Its address, or empty if it isn't on the disk, like `path`.
         uri: String,
+        path: String,
     }
 
     /// What another app's drag does to a view that files can be dropped on.
@@ -520,6 +521,7 @@ pub mod ffi {
     struct Directory {
         name: String,
         uri: String,
+        path: String,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
