@@ -26,6 +26,11 @@ pub fn to_path(text: &str) -> Result<PathBuf, Error> {
     Ok(normalize(path))
 }
 
+/// A path as text. It's only exact if it's valid Unicode, unlike its address.
+pub fn path(uri: String) -> Result<String, Error> {
+    Ok(to_path(&uri)?.to_string_lossy().into_owned())
+}
+
 /// The addresses of folders end with a slash.
 pub fn to_uri(path: &Path, is_directory: bool) -> Result<String, Error> {
     let url = if is_directory {
@@ -126,6 +131,18 @@ mod tests {
     }
 
     #[test]
+    fn finds_paths() {
+        for (uri, expected) in [
+            ("file:///a%20b/c%2520%23%3F.txt", "/a b/c%20#?.txt"),
+            ("file:///a%20b/c%20d/", "/a b/c d"),
+            ("file:///%C3%A9%F0%9F%91%8B", "/é👋"),
+            ("file:///", "/"),
+        ] {
+            assert_eq!(path(uri.to_owned()).unwrap(), expected, "{uri}");
+        }
+    }
+
+    #[test]
     fn refuses_what_is_no_file() {
         for parts in [
             &[][..],
@@ -145,6 +162,23 @@ mod tests {
         assert_eq!(child("b c").as_deref(), Some("file:///a/b%20c"));
         for name in ["", ".", "..", "b/c", "/b", "b/"] {
             assert_eq!(child(name), None, "{name}");
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn finds_paths() {
+        for (uri, expected) in [
+            ("file:///C:/Users/me/a%20b.txt", r"C:\Users\me\a b.txt"),
+            ("file:///C:/Users/me/a%20b/", r"C:\Users\me\a b"),
+            ("file:///C:/", r"C:\"),
+            ("file://server/share/a%20b/", r"\\server\share\a b"),
+        ] {
+            assert_eq!(path(uri.to_owned()).unwrap(), expected, "{uri}");
         }
     }
 }

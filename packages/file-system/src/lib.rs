@@ -28,6 +28,7 @@ fn add_paths(module: Module) -> Module {
     module
         .function("resolve", location::resolve)
         .function("child", location::child)
+        .function("path", location::path)
         .function("join", paths::join)
         .function("relative", paths::relative)
         .function("isAbsolute", paths::is_absolute)

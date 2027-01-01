@@ -29,6 +29,11 @@ async function useFiles() {
   assertEqual(file.uri, `${Paths.document.uri}some%20notes/%C3%A9%20%231.txt`);
   assertEqual([file.name, file.extension, file.type], ['é #1.txt', '.txt', 'text/plain']);
   assertEqual(file.parentDirectory.uri, folder.uri);
+  assertEqual(file.path, `${folder.path}/é #1.txt`);
+  assertEqual([folder.path, Paths.document.path].map(path => `file://${path}/`), [
+    decodeURI(folder.uri),
+    Paths.document.uri,
+  ]);
   await file.write('{"a":');
   file.writeSync('1}', {append: true});
   assertEqual([await file.json(), file.textSync()], [{a: 1}, '{"a":1}']);
@@ -59,6 +64,7 @@ async function useFiles() {
   assertEqual([copy.exists, copy.size, copy.type], [true, 4, '']);
   file.rename('b.png');
   assertEqual([file.name, file.exists], ['b.png', true]);
+  assertEqual(file.path, `${folder.path}/b.png`);
   const inner = folder.createDirectory('inner');
   await file.move(inner);
   assertEqual(Paths.relative(folder, file), 'inner/b.png');
@@ -91,7 +97,7 @@ async function useFiles() {
 async function pickFiles() {
   const one = await File.pickFileAsync();
   assertEqual([one.canceled, one.result instanceof File], [false, true]);
-  assertEqual(one.result.name, 'a b.png');
+  assertEqual([one.result.name, one.result.path], ['a b.png', '/home/a b.png']);
   const several = await File.pickFileAsync({
     multipleFiles: true,
     mimeTypes: ['image/*', 'application/pdf'],
@@ -103,7 +109,8 @@ async function pickFiles() {
   );
   assertEqual(await File.pickFileAsync({mimeTypes: '*/*'}), {result: null, canceled: true});
   const folder = await Directory.pickDirectoryAsync();
-  assertEqual([folder.uri, folder instanceof Directory], ['file:///c/', true]);
+  assertEqual([folder.uri, folder instanceof Directory], ['file:///c%20d/', true]);
+  assertEqual(folder.path, '/c d');
   const canceled = await Directory.pickDirectoryAsync().catch(error => error.code);
   assertEqual(canceled, 'ERR_PICKER_CANCELLED');
   const failed = await Directory.pickDirectoryAsync().catch(error => error);

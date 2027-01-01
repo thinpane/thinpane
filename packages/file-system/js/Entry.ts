@@ -19,6 +19,14 @@ export abstract class Entry implements EntryName {
     this.isDirectory = isDirectory;
   }
 
+  /**
+   * The same place as the system writes it, like `/home/me/a note.txt`, for other programs and for
+   * showing it. A folder's has no slash at the end.
+   */
+  get path(): string {
+    return FileSystem.path(this.uri);
+  }
+
   /** With the extension. */
   get name(): string {
     return FileSystem.basename(this.uri);

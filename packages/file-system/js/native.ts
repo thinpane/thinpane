@@ -36,6 +36,7 @@ export type FileDigestAlgorithm = 'MD5' | 'SHA-1' | 'SHA-256' | 'SHA-384' | 'SHA
 interface Spec extends TurboModule {
   resolve(parts: string[], isDirectory: boolean): string;
   child(folder: string, name: string, isDirectory: boolean): string;
+  path(uri: string): string;
   join(parts: string[]): string;
   relative(from: string, to: string): string;
   isAbsolute(path: string): boolean;

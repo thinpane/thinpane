@@ -63,6 +63,21 @@ for (const entry of folder.list()) {
 
 `File` and `Directory` also take full paths, like `new File('/home/me/note.txt')`.
 
+## Addresses and paths
+
+Each file and folder has both, also those that the user picks:
+
+| | Looks like | For |
+| --- | --- | --- |
+| `uri` | `file:///home/me/a%20note.txt` | `Image`, `FormData` and other React Native code |
+| `path` | `/home/me/a note.txt` | Other programs, a server on the same computer, and showing it to the user |
+
+- The `path` is as the system writes it, so on Windows it's like `C:\Users\me\a note.txt`. That of a
+  folder has no slash at the end.
+- Don't make one from the other by hand: `new File(uri).path` and `new File(path).uri` do it, and
+  `Directory` for folders.
+- On Linux, names don't have to be valid text. If one isn't, only the `uri` is exact.
+
 ## Picking files
 
 The user picks files and folders in the dialogs of their system, which on Linux come from the
@@ -121,8 +136,8 @@ export default function App() {
   `files`.
 - The `uri` of a file or folder is its address on the disk, which the package's `File` and
   `Directory` take, like `new Directory(directories[0].uri)`.
-- The `path` is the same place as the system writes it, like `/home/me/a note.txt` or
-  `C:\Users\me\a note.txt`. That of a folder has no slash at the end.
+- The `path` is the same place [as the system writes it](#addresses-and-paths), like
+  `/home/me/a note.txt`.
 - `files` and `directories` are empty until the drop.
 - If several views around the mouse have `onDrop`, only the innermost one is told. Moving over
   what's in it changes nothing.

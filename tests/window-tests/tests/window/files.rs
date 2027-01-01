@@ -113,7 +113,7 @@ fn picks_in_dialogs() {
             Action::Fail,
             Action::Fail,
             Action::Cancel,
-            Action::Pick(&["file:///c"]),
+            Action::Pick(&["file:///c%20d"]),
             Action::Cancel,
             Action::Pick(&["file:///a", "file:///b"]),
             Action::Pick(&["file:///home/a%20b.png"]),
