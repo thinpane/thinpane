@@ -83,6 +83,19 @@ fn opens() {
         .arg(packages.join("create-thinpane/index.js"))
         .arg(&app)
         .arg("--no-install"));
+    // Nothing is installed yet.
+    let linked = Command::new("node")
+        .current_dir(&app)
+        .arg(packages.join("thinpane/js/cli.js"))
+        .arg("link")
+        .output()
+        .unwrap();
+    assert!(!linked.status.success());
+    assert_eq!(
+        String::from_utf8(linked.stderr).unwrap(),
+        "`react` is in package.json, but it isn't installed. Install the app's packages first, \
+         like with `npm install`.\n"
+    );
     // It isn't published yet.
     run(Command::new("npm")
         .current_dir(&app)
@@ -102,9 +115,18 @@ fn opens() {
     use_packages(&app);
     run(Command::new("npx").current_dir(&app).arg("tsc"));
 
-    run(Command::new("npx")
+    let linked = Command::new("npx")
         .current_dir(&app)
-        .args(["thinpane", "link"]));
+        .args(["thinpane", "link"])
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    assert!(linked.status.success());
+    assert_eq!(
+        String::from_utf8(linked.stdout).unwrap(),
+        "Linked 5 packages: @thinpane/clipboard, @thinpane/file-system, @thinpane/secure-store, \
+         @thinpane/sqlite, @thinpane/svg\n"
+    );
     // Kept, so that the next time is faster.
     let target = outputs.join("template");
     run(Command::new("cargo")

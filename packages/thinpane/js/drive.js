@@ -2,6 +2,7 @@
 
 const {spawnSync} = require('node:child_process');
 const path = require('node:path');
+const {UserError} = require('./user-error');
 
 const MANIFEST = path.join(__dirname, 'driver/Cargo.toml');
 const NAME = 'thinpane-driver';
@@ -19,7 +20,7 @@ function run(command, args, options) {
 
 function drive(root, args) {
   if (process.platform !== 'linux') {
-    throw new Error('Apps can only be driven on Linux.');
+    throw new UserError('Apps can only be driven on Linux.');
   }
   // Next to what the app is built into, so that it's only compiled once.
   const target = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');

@@ -205,11 +205,20 @@ Packages with a Rust part, like [`@thinpane/sqlite`](/docs/databases/), only hav
 `package.json`, and leave out those that you've uninstalled. They're in `thinpane_packages`, a crate
 made in `.thinpane`, which Git ignores.
 
-If you run Cargo without them, like in a new clone, make it first:
+If you run Cargo without them in a new clone, it fails, as the crate isn't there yet:
+
+```
+error: no matching package named `thinpane-packages` found
+```
+
+Make it first, which also prints the packages that have a Rust part:
 
 ```sh
 npx thinpane link
 ```
+
+Installing one changes `Cargo.lock` too. Until you've run `npm start` or Cargo once and committed it,
+builds with `--locked` fail.
 
 Only your app's own `dependencies` are added. If a package needs another that has a Rust part,
 install that one too.

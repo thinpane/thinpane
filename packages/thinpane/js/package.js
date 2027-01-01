@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {bundle} = require('./bundle');
 const {findCodeRoot} = require('./metro-config');
+const {UserError} = require('./user-error');
 
 const CONTAINER = path.join(__dirname, 'appimage');
 
@@ -32,16 +33,18 @@ function readDetails(root) {
     ['package.json', 'version', version],
   ]) {
     if (typeof value !== 'string' || value === '') {
-      throw new Error(`${file} needs a \`${field}\``);
+      throw new UserError(`${file} needs a \`${field}\``);
     }
   }
   if (icon && !['.png', '.svg'].includes(path.extname(icon))) {
-    throw new Error(`The icon has to be a PNG or an SVG, and \`${icon}\` isn't`);
+    throw new UserError(`The icon has to be a PNG or an SVG, and \`${icon}\` isn't`);
   }
   for (const file of files) {
     const [first] = path.normalize(file).split(path.sep);
     if (path.isAbsolute(file) || first === '..' || first === '.') {
-      throw new Error(`\`files\` can only have what's in the app's folder, and \`${file}\` isn't`);
+      throw new UserError(
+        `\`files\` can only have what's in the app's folder, and \`${file}\` isn't`,
+      );
     }
   }
   return {id, name, version, description, icon, files, categories: linux.categories ?? []};
@@ -81,7 +84,7 @@ async function layOut(root, entry, details, folder) {
 function findContainers() {
   const command = ['podman', 'docker'].find(name => succeeds(name, ['--version']));
   if (!command) {
-    throw new Error('Packaging needs Podman or Docker, as it builds the app in a container');
+    throw new UserError('Packaging needs Podman or Docker, as it builds the app in a container');
   }
   return command;
 }
@@ -99,7 +102,7 @@ function prepareImage(containers) {
 
 async function makePackage(root, entry) {
   if (process.platform !== 'linux' || process.arch !== 'x64') {
-    throw new Error('Apps can only be packaged on Linux with an x86-64 processor.');
+    throw new UserError('Apps can only be packaged on Linux with an x86-64 processor.');
   }
   const details = readDetails(root);
   const containers = findContainers();

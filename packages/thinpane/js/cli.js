@@ -7,6 +7,7 @@ const {drive} = require('./drive');
 const {link} = require('./link');
 const {makePackage} = require('./package');
 const {start} = require('./start');
+const {UserError} = require('./user-error');
 
 const USAGE = `Usage:
   thinpane start [<entry> [<command that starts the app>...]]
@@ -18,8 +19,8 @@ const USAGE = `Usage:
     Makes an AppImage of the app, which is one file for people to download and open. It's
     built in a container, so it needs Podman or Docker. Only on Linux.
   thinpane link
-    Adds the Rust parts of the packages in package.json to the app. \`start\`, \`bundle\` and
-    \`package\` do it too, so it's only for when Cargo runs without them.
+    Adds the Rust parts of the packages in package.json to the app, and prints which have one.
+    \`start\`, \`bundle\` and \`package\` do it too, so it's only for when Cargo runs without them.
   thinpane drive start [--size <width>x<height>] [--files <folder>] [--env <name>=<value>]...
                        [-- <command>...]
     Opens the app in an invisible window, prints what's in it and keeps it open. It's
@@ -68,7 +69,13 @@ async function main([name, ...args]) {
     link(root);
     await makePackage(root, entry);
   } else if (name === 'link') {
-    link(root);
+    const names = link(root);
+    const count = `${names.length} ${names.length === 1 ? 'package' : 'packages'}`;
+    console.log(
+      names.length > 0
+        ? `Linked ${count}: ${names.join(', ')}`
+        : 'None of the `dependencies` in package.json have a Rust part',
+    );
   } else if (name === 'drive') {
     drive(root, args);
   } else {
@@ -78,6 +85,6 @@ async function main([name, ...args]) {
 }
 
 main(process.argv.slice(2)).catch(error => {
-  console.error(error);
+  console.error(error instanceof UserError ? error.message : error);
   process.exit(1);
 });

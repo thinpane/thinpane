@@ -3,6 +3,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const {UserError} = require('./user-error');
 
 const FOLDER = '.thinpane';
 const HEADER = 'Made by `thinpane link`, from the `dependencies` in package.json.';
@@ -18,7 +19,10 @@ function findPackage(root, name) {
       return found;
     }
     if (folder === path.dirname(folder)) {
-      throw new Error(`\`${name}\` is in package.json, but it isn't installed`);
+      throw new UserError(
+        `\`${name}\` is in package.json, but it isn't installed. ` +
+          "Install the app's packages first, like with `npm install`.",
+      );
     }
   }
 }
@@ -30,7 +34,7 @@ function findCrates(root) {
   return Object.keys(dependencies).flatMap(name => {
     const folder = findPackage(root, name);
     const crate = readJson(path.join(folder, 'package.json')).thinpane?.crate;
-    return crate ? [{crate, folder}] : [];
+    return crate ? [{name, crate, folder}] : [];
   });
 }
 
@@ -77,12 +81,14 @@ function write(file, content) {
   }
 }
 
+// Returns the names of the packages.
 function link(root) {
   const crates = findCrates(root);
   const folder = path.join(root, FOLDER, 'packages');
   write(path.join(root, FOLDER, '.gitignore'), '*\n');
   write(path.join(folder, 'Cargo.toml'), manifest(crates, folder));
   write(path.join(folder, 'src/lib.rs'), source(crates));
+  return crates.map(({name}) => name);
 }
 
 module.exports = {link};
