@@ -61,11 +61,12 @@ function desktopEntry({id, name, description, icon, categories}) {
   return `${lines.filter(Boolean).join('\n')}\n`;
 }
 
+// Returns the files that are in the bundle.
 async function layOut(root, entry, details, folder) {
   const {id, icon, files} = details;
   // It's where the program goes, which looks for them next to it.
   const programs = path.join(folder, 'usr/bin');
-  await bundle(root, entry, path.join(programs, 'index.bundle'));
+  const bundled = await bundle(root, entry, path.join(programs, 'index.bundle'));
   for (const file of files) {
     fs.cpSync(path.join(root, file), path.join(programs, file), {recursive: true});
   }
@@ -74,6 +75,7 @@ async function layOut(root, entry, details, folder) {
     fs.copyFileSync(path.join(root, icon), path.join(folder, name));
     fs.symlinkSync(name, path.join(folder, '.DirIcon'));
   }
+  return bundled;
 }
 
 function findContainers() {
@@ -107,7 +109,9 @@ async function makePackage(root, entry) {
   const work = path.join(target, 'package');
   const folder = path.join(work, 'AppDir');
   fs.rmSync(folder, {recursive: true, force: true});
-  await layOut(root, entry, details, folder);
+  const bundled = await layOut(root, entry, details, folder);
+  const bundledList = path.join(work, 'bundled.json');
+  fs.writeFileSync(bundledList, JSON.stringify(bundled));
 
   const desktop = path.join(folder, `${details.id}.desktop`);
   fs.writeFileSync(desktop, desktopEntry(details));
@@ -135,6 +139,7 @@ async function makePackage(root, entry) {
     root,
     folder,
     desktop,
+    bundledList,
     output,
   ]);
   console.log(`\nMade ${path.relative(process.cwd(), output)}`);

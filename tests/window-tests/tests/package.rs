@@ -35,4 +35,19 @@ fn opens() {
     app.wait_for_element("Pressed 1 time 👋");
     assert_eq!(app.id().as_deref(), Some("org.thinpane.counter"));
     assert!(app.close().success());
+
+    let licenses = target.join("package/AppDir/usr/bin/licenses.txt");
+    let licenses = fs::read_to_string(licenses).unwrap();
+    // From npm, Cargo, what the C++ is made of, Skia's library and Ubuntu.
+    for name in [
+        "react-native 0.",
+        "winit-core 0.",
+        "hermes",
+        "libpng",
+        "libicu74",
+    ] {
+        let is_there = licenses.lines().any(|line| line.contains(name));
+        assert!(is_there, "nothing says what the license of {name} is");
+    }
+    assert!(!licenses.contains("<year>"));
 }

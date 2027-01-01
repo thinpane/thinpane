@@ -39,6 +39,19 @@ The version and the description come from `package.json`, and the rest from `app
 | `files` | Files and folders that the app needs, like [fonts](/docs/app/#fonts) or other programs. They have the same place next to the program as in the app's folder. Images that JavaScript imports are always there. |
 | `linux.categories` | Where menus list the app, by [their names](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html). |
 
+## Licenses
+
+Most of what an app is made of asks for its license to come with it. They're in `licenses.txt`, next
+to the program, which an app can show:
+
+```tsx
+const licenses = await new File(Paths.bundle, 'licenses.txt').text();
+```
+
+It has those of npm packages, Rust packages, React Native, Hermes and everything else that's
+compiled. What you add with `files` isn't in it. Packaging warns about packages that don't say what
+their license is.
+
 ## Where it runs
 
 On distributions from 2024 or later, like Ubuntu 24.04 and Debian 13, with Wayland.

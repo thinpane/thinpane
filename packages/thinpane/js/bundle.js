@@ -37,10 +37,16 @@ function compile(code, out) {
   }
 }
 
+// The files of a source map, which has one for each part of the bundle.
+function sourcesOf(map) {
+  return map.sections ? map.sections.flatMap(({map}) => sourcesOf(map)) : map.sources;
+}
+
+// Returns the files that are in it.
 async function bundle(root, entry, out) {
   const config = await loadConfig(root);
   await fs.mkdir(path.dirname(out), {recursive: true});
-  const {code, assets} = await runBuild(config, {entry, platform: 'thinpane', assets: true});
+  const {code, map, assets} = await runBuild(config, {entry, platform: 'thinpane', assets: true});
   compile(code, out);
   for (const asset of assets) {
     for (const [index, scale] of asset.scales.entries()) {
@@ -49,6 +55,7 @@ async function bundle(root, entry, out) {
       await fs.copyFile(asset.files[index], destination);
     }
   }
+  return sourcesOf(JSON.parse(map)).concat(assets.flatMap(({files}) => files));
 }
 
 module.exports = {bundle};
