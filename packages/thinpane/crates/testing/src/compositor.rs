@@ -16,7 +16,7 @@ use smithay::{
         allocator::{Fourcc, dmabuf::Dmabuf},
         egl::{EGLContext, EGLDevice, EGLDisplay},
         input::{Axis, AxisSource, ButtonState, KeyState},
-        renderer::{ExportMem, ImportDma, Texture, gles::GlesRenderer},
+        renderer::{ExportMem, ImportDma, Renderer, Texture, gles::GlesRenderer},
     },
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
     delegate_fractional_scale, delegate_output, delegate_primary_selection, delegate_seat,
@@ -692,7 +692,14 @@ impl Compositor {
             .renderer
             .map_texture(&mapping)
             .expect("failed to read the app's frame");
-        Picture::new(texture.width(), texture.height(), pixels.to_vec())
+        let picture = Picture::new(texture.width(), texture.height(), pixels.to_vec());
+        // Dropping the copy only queues it to be freed. That happens on renders, which there are
+        // none of here, or when asked to. It also frees what was kept of buffers that are gone.
+        drop(mapping);
+        self.renderer
+            .cleanup_texture_cache()
+            .expect("failed to free what the app's frame was read with");
+        picture
     }
 }
 
