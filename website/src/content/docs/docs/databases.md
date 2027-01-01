@@ -91,6 +91,44 @@ await db.withExclusiveTransactionAsync(async txn => {
 
 Many writes are also much faster in a transaction than one by one.
 
+## In components
+
+`SQLiteProvider` opens a database for the components in it, and closes it when it goes away:
+
+```tsx title="App.tsx"
+import {useEffect, useState} from 'react';
+import {Text} from 'react-native';
+import {SQLiteProvider, useSQLiteContext, type SQLiteDatabase} from '@thinpane/sqlite';
+
+async function migrate(db: SQLiteDatabase) {
+  await db.execAsync('CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT)');
+}
+
+export default function App() {
+  return (
+    <SQLiteProvider databaseName="notes.db" onInit={migrate}>
+      <Notes />
+    </SQLiteProvider>
+  );
+}
+
+function Notes() {
+  const db = useSQLiteContext();
+  const [texts, setTexts] = useState<string[]>([]);
+  useEffect(() => {
+    db.getAllAsync<{text: string}>('SELECT text FROM notes').then(notes =>
+      setTexts(notes.map(({text}) => text)),
+    );
+  }, [db]);
+  return <Text>{texts.join(', ') || 'No notes'}</Text>;
+}
+```
+
+- Nothing in it is shown until the database is open and `onInit` is done.
+- `directory` and `options` are those of `openDatabaseAsync`.
+- `onError` is told when opening it or `onInit` fails. Without it, the error is thrown for an error
+  boundary.
+
 ## Where they are
 
 Databases are in the folder `SQLite` with the app's data, which is `defaultDatabaseDirectory`. For
@@ -107,6 +145,6 @@ const cache = await SQLite.openDatabaseAsync('cache.db', {}, Paths.cache.uri);
 
 ## What's missing
 
-There's no `SQLiteProvider` yet, and there are no prepared statements, which libraries like Drizzle
-need. There's a
+There are no prepared statements, which libraries like Drizzle need, and nothing tells when data
+changes. There's a
 [full list](https://github.com/thinpane/thinpane/tree/main/packages/sqlite#whats-different-from-expos).

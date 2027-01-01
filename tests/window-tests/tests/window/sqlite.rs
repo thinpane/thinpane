@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use thinpane_testing::App;
+use thinpane_testing::{App, Role::Button};
 
 use crate::{command, output};
 
@@ -27,4 +27,35 @@ fn keeps_databases() {
     }
     let folder = home.join("data/org.thinpane.window-tests/SQLite");
     assert!(folder.join("visits.db").is_file());
+}
+
+#[test]
+fn provides_databases() {
+    let home = output("provided-databases");
+    let _ = fs::remove_dir_all(&home);
+    let mut command = command("DatabaseProviders");
+    command.env("XDG_DATA_HOME", &home);
+    let mut app = App::launch(command, 400, 500, 1.0);
+    app.wait_for_element("a.db: 0");
+    app.click_on(Button.named("Add"));
+    app.wait_for_element("a.db: 1");
+
+    // It stays open, even if `onInit` is another function.
+    app.click_on(Button.named("Render"));
+    app.wait_for_element("Rendered 1, 1 inits");
+    app.click_on(Button.named("Add"));
+    app.wait_for_element("a.db: 2");
+    app.click_on(Button.named("Delete"));
+    let path = home.join("org.thinpane.window-tests/SQLite/a.db");
+    app.wait_for_element(format!("can't delete {} while it's open", path.display()).as_str());
+
+    app.click_on(Button.named("Other"));
+    app.wait_for_element("b.db: 0");
+    app.click_on(Button.named("Delete"));
+    app.wait_for_element("Deleted");
+
+    app.click_on(Button.named("None"));
+    app.click_on(Button.named("Fail"));
+    app.wait_for_element("Told: no tables");
+    app.wait_for_element("Caught: no tables");
 }

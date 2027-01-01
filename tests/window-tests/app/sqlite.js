@@ -1,5 +1,5 @@
-import {useEffect, useState} from 'react';
-import {AppRegistry, View} from 'react-native';
+import {Component, useEffect, useState} from 'react';
+import {AppRegistry, Button, Text, View} from 'react-native';
 import {Paths} from '@thinpane/file-system';
 import {
   defaultDatabaseDirectory,
@@ -7,6 +7,8 @@ import {
   deleteDatabaseSync,
   openDatabaseAsync,
   openDatabaseSync,
+  SQLiteProvider,
+  useSQLiteContext,
 } from '@thinpane/sqlite';
 
 function assertEqual(actual, expected) {
@@ -180,3 +182,96 @@ function Databases() {
 }
 
 AppRegistry.registerComponent('Databases', () => Databases);
+
+let inits = 0;
+
+async function makeTable(db) {
+  inits++;
+  await db.execAsync('CREATE TABLE IF NOT EXISTS notes (text)');
+}
+
+function Count() {
+  const db = useSQLiteContext();
+  const [count, setCount] = useState();
+  const read = async () => setCount((await db.getFirstAsync(COUNT)).count);
+  useEffect(() => {
+    read();
+  }, []);
+  const add = async () => {
+    await db.runAsync("INSERT INTO notes VALUES ('a')");
+    await read();
+  };
+  const name = db.databasePath.split('/').pop();
+  return (
+    <>
+      <Button title="Add" onPress={add} />
+      <Text>{`${name}: ${count}`}</Text>
+    </>
+  );
+}
+
+class Boundary extends Component {
+  state = {error: null};
+
+  static getDerivedStateFromError(error) {
+    return {error};
+  }
+
+  render() {
+    const {error} = this.state;
+    return error ? <Text>{`Caught: ${error.message}`}</Text> : this.props.children;
+  }
+}
+
+async function failToInit() {
+  throw new Error('no tables');
+}
+
+function Providers() {
+  const [name, setName] = useState('a.db');
+  const [renders, setRenders] = useState(0);
+  const [told, setTold] = useState('');
+  const [deleted, setDeleted] = useState('');
+  // Only works if it was closed.
+  const remove = async () => {
+    try {
+      await deleteDatabaseAsync('a.db');
+      setDeleted('Deleted');
+    } catch (error) {
+      setDeleted(error.message);
+    }
+  };
+  return (
+    <View>
+      <Button title="Other" onPress={() => setName('b.db')} />
+      <Button title="None" onPress={() => setName(null)} />
+      <Button title="Delete" onPress={remove} />
+      <Button title="Fail" onPress={() => setName('fail')} />
+      <Button title="Render" onPress={() => setRenders(renders + 1)} />
+      <Text>{`Rendered ${renders}, ${inits} inits`}</Text>
+      <Text>{deleted}</Text>
+      <Text>{told}</Text>
+      {name === 'fail' ? (
+        <>
+          <SQLiteProvider
+            databaseName="c.db"
+            onInit={failToInit}
+            onError={({message}) => setTold(`Told: ${message}`)}>
+            <Text>Never shown</Text>
+          </SQLiteProvider>
+          <Boundary>
+            <SQLiteProvider databaseName="c.db" onInit={failToInit} />
+          </Boundary>
+        </>
+      ) : (
+        name && (
+          <SQLiteProvider databaseName={name} onInit={db => makeTable(db)}>
+            <Count />
+          </SQLiteProvider>
+        )
+      )}
+    </View>
+  );
+}
+
+AppRegistry.registerComponent('DatabaseProviders', () => Providers);

@@ -21,10 +21,13 @@
     "prepare": "tsc -p js"
   },
   "peerDependencies": {
+    "react": "*",
     "react-native": "catalog:",
     "thinpane": "workspace:*"
   },
   "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
     "typescript": "catalog:"
   }
 }

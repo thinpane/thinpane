@@ -42,12 +42,13 @@ await db.closeAsync();
 - Only `execAsync` and `execSync` take several statements. The others fail, instead of leaving out
   all but the first.
 - Parameters that the query doesn't have make it fail, instead of being left out.
+- `SQLiteProvider` doesn't open the database again when `options`, `onInit` or `onError` change.
 - Directories can be `file://` addresses too, like `Paths.document.uri` of `@thinpane/file-system`.
 - A database's name can't have `..`.
 
 These are missing:
 
-- `SQLiteProvider` and `useSQLiteContext`.
+- `assetSource` and `useSuspense` of `SQLiteProvider`.
 - Prepared statements, and what needs them: `prepareAsync`, `getEachAsync` and libraries like
   Drizzle.
 - `addDatabaseChangeListener`, and with it the option `enableChangeListener`.
