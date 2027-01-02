@@ -11,10 +11,10 @@ function Tested({start = '', onInput, height = 200, options, children, ...props}
   const [got, setGot] = useState('');
   const [size, setSize] = useState('');
   const terminal = useTerminal({
-    onData: data => {
+    onData: (data, info) => {
       const text = decoder.decode(data);
       setGot(got => got + text);
-      onInput?.(terminal, text);
+      onInput?.(terminal, text, info);
     },
     onResize: ({columns, rows}) => setSize(`${columns} by ${rows}`),
     ...options,
@@ -114,6 +114,47 @@ AppRegistry.registerComponent('TerminalProgram', () => () => {
         <Pressable role="button" focusable={false} onPress={() => setHeight(100)}>
           <Text>Shrink</Text>
         </Pressable>
+      )}
+    </Tested>
+  );
+});
+
+// The same program, where another viewer can have less space.
+AppRegistry.registerComponent('TerminalLimit', () => () => {
+  const [height, setHeight] = useState(200);
+  const [sizes, setSizes] = useState([]);
+  const [size, setSize] = useState('');
+  const [answers, setAnswers] = useState('');
+  const limit = async (terminal, max) => {
+    terminal.setMaxSize(max);
+    await terminal.write('');
+    setSize(`${terminal.columns} by ${terminal.rows}`);
+  };
+  const button = (name, onPress) => (
+    <Pressable role="button" focusable={false} onPress={onPress}>
+      <Text>{name}</Text>
+    </Pressable>
+  );
+  return (
+    <Tested
+      height={height}
+      options={{onResize: ({columns, rows}) => setSizes(all => [...all, `${columns} by ${rows}`])}}
+      onInput={(terminal, text, {isAnswer}) => {
+        if (isAnswer) {
+          setAnswers(answers => answers + text);
+        } else {
+          useWholeScreen(terminal, text);
+        }
+      }}>
+      {terminal => (
+        <>
+          <Text>{`fits ${sizes.join(', ')}`}</Text>
+          <Text>{`has ${size}`}</Text>
+          <Text>{`answers ${JSON.stringify(answers)}`}</Text>
+          {button('Limit', () => limit(terminal, {columns: 20, rows: 5}))}
+          {button('No limit', () => limit(terminal, null))}
+          {button('Lower', () => setHeight(150))}
+        </>
       )}
     </Tested>
   );

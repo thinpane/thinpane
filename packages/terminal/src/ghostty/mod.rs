@@ -74,19 +74,44 @@ pub struct Colors {
     pub palette: [Rgb; 16],
 }
 
+/// Something for the program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Data {
+    pub bytes: Vec<u8>,
+    /// Whether the terminal sends it by itself, like its size, and not because of the user.
+    pub is_answer: bool,
+}
+
 /// What happened while output was processed.
 #[derive(Debug, Default)]
 pub struct Effects {
-    /// Answers for the program.
-    pub data: Vec<u8>,
+    /// In order. Those next to each other are of different kinds.
+    pub data: Vec<Data>,
     pub has_bell: bool,
     pub title: Option<String>,
     pub copied: Option<String>,
 }
 
+impl Effects {
+    fn add(&mut self, bytes: &[u8], is_answer: bool) {
+        if bytes.is_empty() {
+            return;
+        }
+        match self.data.last_mut() {
+            Some(last) if last.is_answer == is_answer => last.bytes.extend_from_slice(bytes),
+            _ => self.data.push(Data {
+                bytes: bytes.to_vec(),
+                is_answer,
+            }),
+        }
+    }
+}
+
 /// What Ghostty calls back with.
 struct State {
     effects: Effects,
+    /// Ghostty sends pastes like its answers.
+    is_pasting: bool,
     size: Size,
     is_dark: bool,
     screen: Arc<Mutex<Screen>>,
@@ -142,6 +167,7 @@ impl Terminal {
         check(unsafe { ghostty_terminal_new(ptr::null(), &mut raw, size.columns, size.rows) });
         let state = Box::new(RefCell::new(State {
             effects: Effects::default(),
+            is_pasting: false,
             size,
             is_dark: false,
             screen,
@@ -276,9 +302,9 @@ impl Terminal {
         mem::take(&mut self.state.borrow_mut().effects)
     }
 
-    /// Adds something for the program to the effects.
-    pub fn send(&mut self, data: Vec<u8>) {
-        self.state.borrow_mut().effects.data.extend(data);
+    /// Adds something that the user did to the effects, for the program.
+    pub fn send(&mut self, data: &[u8]) {
+        self.state.borrow_mut().effects.add(data, false);
     }
 
     pub fn size(&self) -> Size {
@@ -335,6 +361,7 @@ impl Terminal {
         let before = mem::take(&mut self.state.borrow_mut().effects.data);
         self.write(format!("\x1bP$q{end}\x1b\\").as_bytes());
         let answer = mem::replace(&mut self.state.borrow_mut().effects.data, before);
+        let answer = answer.into_iter().flat_map(|data| data.bytes).collect();
         let answer = String::from_utf8(answer).ok()?;
         let value = answer.strip_prefix("\x1bP1$r")?.strip_suffix("\x1b\\")?;
         value.strip_suffix(end).map(str::to_owned)
@@ -367,10 +394,11 @@ impl Terminal {
         drop(state);
         if is_dark != was_dark && self.mode(modes::COLOR_SCHEME_REPORTS) {
             let scheme = to_scheme(is_dark);
-            self.answer(|buffer, length, written| {
+            let report = encoded(|buffer, length, written| {
                 // SAFETY: the buffer is as long as it says.
                 unsafe { ghostty_color_scheme_report_encode(scheme, buffer, length, written) }
             });
+            self.state.borrow_mut().effects.add(&report, true);
         }
     }
 
@@ -384,15 +412,11 @@ impl Terminal {
         } else {
             GHOSTTY_FOCUS_LOST
         };
-        self.answer(|buffer, length, written| {
+        let report = encoded(|buffer, length, written| {
             // SAFETY: the buffer is as long as it says.
             unsafe { ghostty_focus_encode(event, buffer, length, written) }
         });
-    }
-
-    fn answer(&self, encode: impl FnMut(*mut u8, usize, *mut usize) -> GhosttyResult) {
-        let data = encoded(encode);
-        self.state.borrow_mut().effects.data.extend(data);
+        self.send(&report);
     }
 
     /// Whether a full-screen program has the screen, which has no history then.
@@ -578,7 +602,9 @@ unsafe extern "C" fn on_data(
         len: length,
     };
     let (state, data) = unsafe { (state(userdata), bytes(data)) };
-    state.borrow_mut().effects.data.extend_from_slice(data);
+    let mut state = state.borrow_mut();
+    let is_answer = !state.is_pasting;
+    state.effects.add(data, is_answer);
 }
 
 unsafe extern "C" fn on_bell(_: GhosttyTerminal, userdata: *mut c_void) {

@@ -14,6 +14,7 @@ use thinpane_native::{
 use crate::{
     ghostty::{Cell, Cells, Cursor, CursorShape, Link, Rgb, Row, Screen, ScreenColors, Underline},
     symbols::{self, Part},
+    terminal::MAX_CELLS,
 };
 
 /// How many different letters are kept between frames. Programs can show any number of them.
@@ -158,7 +159,8 @@ impl Painter {
 
     /// How many columns and rows fit.
     pub fn fit(&self, size: Size, scale: f64) -> (u16, u16) {
-        let count = |length: f64, cell: f64| ((length * scale + 0.01) / cell).clamp(1.0, 2000.0);
+        let count =
+            |length: f64, cell: f64| ((length * scale + 0.01) / cell).clamp(1.0, MAX_CELLS.into());
         (
             count(size.width, self.grid.cell.width) as u16,
             count(size.height, self.grid.cell.height) as u16,

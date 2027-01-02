@@ -12,7 +12,7 @@ mod view;
 
 use thinpane_native::{Bytes, Component, Error, Module, Native};
 
-use terminal::{Events, Terminals, Work};
+use terminal::{Events, Grid, MAX_CELLS, Terminals, Work};
 use view::{Properties, View};
 
 pub fn native() -> Native {
@@ -42,6 +42,15 @@ pub fn native() -> Native {
             move |id: u32, output: String, is_replay: bool| -> Result<(), Error> {
                 let output = output.into();
                 terminals.send(id, Work::Write { output, is_replay });
+                Ok(())
+            }
+        })
+        .function("setMaxSize", {
+            let terminals = terminals.clone();
+            move |id: u32, size: Option<Grid>| -> Result<(), Error> {
+                let size = size
+                    .map(|(columns, rows)| (columns.clamp(1, MAX_CELLS), rows.clamp(1, MAX_CELLS)));
+                terminals.send(id, Work::SetMaxSize(size));
                 Ok(())
             }
         })

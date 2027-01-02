@@ -7,10 +7,18 @@ export interface TerminalSize {
   rows: number;
 }
 
+export interface TerminalDataInfo {
+  /**
+   * Whether the terminal sends it by itself, as the program asked for something, and not because of
+   * the user. If several terminals show the same program, all of them answer.
+   */
+  isAnswer: boolean;
+}
+
 export interface TerminalOptions {
   /** What the program gets: keys, pastes, the mouse, and answers to what it asked. */
-  onData: (data: Uint8Array) => void;
-  /** Called when a view shows it for the first time too. It's 80 by 24 until then. */
+  onData: (data: Uint8Array, info: TerminalDataInfo) => void;
+  /** What fits the view. Called when one shows it for the first time too. */
   onResize?: (size: TerminalSize) => void;
   onTitleChange?: (title: string) => void;
   onBell?: () => void;
@@ -25,6 +33,8 @@ interface Internals {
   id: number;
   options: TerminalOptions;
   size: TerminalSize;
+  /** What fits the view, once it had one. */
+  fits?: TerminalSize;
   /** Of writes that aren't processed yet, in order. */
   waiting: Array<() => void>;
   onLinkPress?: (url: string) => void;
@@ -37,20 +47,27 @@ export function internalsOf(terminal: Terminal): Internals {
   return internals.get(terminal)!;
 }
 
+/** Any number of them, like `Infinity` for no limit. */
+function toCount(cells: number): number {
+  return Math.min(Math.max(1, Math.floor(cells)), 0xffff);
+}
+
 /** The screen and its history. It goes on without a view, like in a tab that isn't shown. */
 export class Terminal {
   constructor(options: TerminalOptions) {
     const {scrollback = 10_000, allowClipboardWrite = false} = options;
     const id = Native.create(Math.max(0, Math.round(scrollback)), allowClipboardWrite);
-    const own = {id, options, size: {columns: 80, rows: 24}, waiting: []};
+    const own: Internals = {id, options, size: {columns: 80, rows: 24}, waiting: []};
     internals.set(this, own);
     open.set(id, own);
   }
 
+  /** 80 until it's shown, unless there's a limit. */
   get columns(): number {
     return internalsOf(this).size.columns;
   }
 
+  /** The same with 24. */
   get rows(): number {
     return internalsOf(this).size.rows;
   }
@@ -76,6 +93,20 @@ export class Terminal {
       Native.write(id, data, isReplay);
     }
     return new Promise(resolve => waiting.push(resolve));
+  }
+
+  /**
+   * Makes it smaller than what fits the view, if this is smaller, or removes that limit. It's for
+   * programs that several viewers see, where another one has less space. Until it's shown, it has
+   * exactly this size.
+   *
+   * It happens in order with `write`, so that output is processed at the size that it's for.
+   */
+  setMaxSize(size: TerminalSize | null): void {
+    Native.setMaxSize(
+      internalsOf(this).id,
+      size && [toCount(size.columns), toCount(size.rows)],
+    );
   }
 
   /** Pastes text as if the user did. */
@@ -127,13 +158,20 @@ export class Terminal {
   }
 }
 
-Native.onData(([id, data]) => open.get(id)?.options.onData(new Uint8Array(data)));
+Native.onData(([id, data, isAnswer]) =>
+  open.get(id)?.options.onData(new Uint8Array(data), {isAnswer}),
+);
 Native.onWritten(id => open.get(id)?.waiting.shift()?.());
-Native.onResize(([id, columns, rows]) => {
+Native.onResize(([id, size, fits]) => {
   const own = open.get(id);
-  if (own) {
-    own.size = {columns, rows};
-    own.options.onResize?.({columns, rows});
+  if (!own) {
+    return;
+  }
+  own.size = {columns: size[0], rows: size[1]};
+  // It can also be only the limit that changed.
+  if (fits && (own.fits?.columns !== fits[0] || own.fits.rows !== fits[1])) {
+    own.fits = {columns: fits[0], rows: fits[1]};
+    own.options.onResize?.({...own.fits});
   }
 });
 Native.onTitleChange(([id, title]) => open.get(id)?.options.onTitleChange?.(title));

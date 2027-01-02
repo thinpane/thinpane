@@ -111,7 +111,7 @@ impl View {
             }
             state.scroll_to_end();
             state.cursor_version += 1;
-            state.ghostty.send(data);
+            state.ghostty.send(&data);
             was_scrolled || had_selection
         });
         if looks_different {
@@ -144,16 +144,7 @@ impl thinpane_native::View for View {
         let (mut screen, state) = terminal.change(|state| {
             state.scale = context.scale;
             state.ghostty.set_colors(&self.colors);
-            if state.ghostty.size() != size || !state.has_size {
-                let old = state.ghostty.size();
-                let is_other_grid = (old.columns, old.rows) != (columns, rows);
-                state.ghostty.resize(size);
-                if is_other_grid || !state.has_size {
-                    terminal.report_size(size);
-                }
-                state.has_size = true;
-                state.find_link();
-            }
+            state.fit(size);
             let viewport = state.ghostty.viewport();
             let is_at_end = viewport.offset >= viewport.max_offset;
             if is_at_end {
@@ -293,7 +284,7 @@ impl Input for View {
         if edit_of(key).is_none() {
             self.change(|state| {
                 let data = state.ghostty.encode_key(key, false);
-                state.ghostty.send(data);
+                state.ghostty.send(&data);
             });
         }
     }
@@ -345,7 +336,7 @@ impl Input for View {
             modifiers,
             ..
         } = *mouse;
-        let (x, y, was_over) = terminal.change(|state| {
+        let (x, y, is_on_grid, was_over) = terminal.change(|state| {
             let x = mouse.position.x * state.scale;
             let y = mouse.position.y * state.scale;
             state.mouse.is_wanted = state.ghostty.wants_mouse(modifiers);
@@ -354,7 +345,8 @@ impl Input for View {
                 && opens_links(modifiers)
                 && !state.mouse.selects;
             state.mouse.over = can_open.then_some((x, y));
-            (x, y + state.row_offset, state.find_link())
+            let is_on_grid = state.is_on_grid(x, y);
+            (x, y + state.row_offset, is_on_grid, state.find_link())
         });
         if was_over {
             terminal.redraw();
@@ -370,7 +362,7 @@ impl Input for View {
                 is_pressed: !state.mouse.reported.is_empty(),
             };
             let data = state.ghostty.encode_mouse(&event);
-            state.ghostty.send(data);
+            state.ghostty.send(&data);
         };
         let here = Drag {
             x,
@@ -389,6 +381,10 @@ impl Input for View {
                         return (true, false);
                     }
                     if state.mouse.is_wanted {
+                        // The program doesn't know of what's next to its screen.
+                        if !is_on_grid && state.mouse.reported.is_empty() {
+                            return (button == Button::Left, false);
+                        }
                         if !state.mouse.reported.contains(&button) {
                             state.mouse.reported.push(button);
                         }
@@ -410,7 +406,8 @@ impl Input for View {
             MouseAction::Move => {
                 let selects = terminal.change(|state| {
                     let held = state.mouse.reported.first().copied();
-                    if held.is_some() || (button.is_none() && state.mouse.is_wanted) {
+                    let is_hovered = button.is_none() && is_on_grid;
+                    if held.is_some() || (is_hovered && state.mouse.is_wanted) {
                         report(state, held);
                     }
                     state.mouse.selects
@@ -487,6 +484,7 @@ impl Input for View {
             let right = steps(&mut rest_x, wheel.delta.x, size.cell_width);
             state.mouse.wheel = (rest_x, rest_y);
             let mut data = Vec::new();
+            // It scrolls from anywhere in the view, also next to a limited grid.
             if is_wanted {
                 let event = |button| MouseEvent {
                     action: MouseAction::Press,
@@ -524,7 +522,7 @@ impl Input for View {
                     data.extend(state.ghostty.encode_key(&key, true));
                 }
             }
-            state.ghostty.send(data);
+            state.ghostty.send(&data);
             true
         })
     }

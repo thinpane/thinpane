@@ -87,7 +87,7 @@ impl Terminal {
     }
 
     /// None for the second half of a wide one. Empty cells are like spaces.
-    fn letter(&self, column: u16, row: u32) -> Option<char> {
+    pub fn letter(&self, column: u16, row: u32) -> Option<char> {
         let cell = self.grid_ref(GHOSTTY_POINT_TAG_SCREEN, column, row)?;
         let mut raw: GhosttyCell = 0;
         let (mut wide, mut letter) = (GHOSTTY_CELL_WIDE_NARROW, 0_u32);

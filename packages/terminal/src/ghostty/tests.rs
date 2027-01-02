@@ -33,7 +33,19 @@ fn with(output: &str) -> Terminal {
 }
 
 fn sent(terminal: &mut Terminal) -> String {
-    String::from_utf8(terminal.take_effects().data).unwrap()
+    joined(terminal.take_effects())
+}
+
+fn joined(effects: Effects) -> String {
+    let data = effects.data.into_iter().flat_map(|data| data.bytes);
+    String::from_utf8(data.collect()).unwrap()
+}
+
+/// The same, by whether they're answers.
+fn sent_by_kind(terminal: &mut Terminal) -> Vec<(String, bool)> {
+    let data = terminal.take_effects().data.into_iter();
+    data.map(|data| (String::from_utf8(data.bytes).unwrap(), data.is_answer))
+        .collect()
 }
 
 /// What a key sends, by its name, place and the letter on it.
@@ -165,22 +177,23 @@ fn output_can_be_cut_anywhere() {
     let output = "ä漢👩‍👩‍👧e\u{301}\x1b[1;38;2;1;2;3mred\x1b[0m\r\n\x1b]0;tïtle\x07\x1b[?1049h\x1b[2;3Hhi\
                   \x1b[?1049l\x1b]8;;https://example.org\x1b\\link\x1b]8;;\x1b\\\x1b[6n";
     let mut whole = with(output);
-    let (text, effects) = (whole.text(), whole.take_effects());
+    let (text, title) = (whole.text(), Some("tïtle"));
+    let effects = whole.take_effects();
     assert!(text.contains("red\nlink"), "{text:?}");
-    assert_eq!(effects.title.as_deref(), Some("tïtle"));
-    assert_eq!(effects.data, b"\x1b[2;5R");
+    assert_eq!(effects.title.as_deref(), title);
+    assert_eq!(joined(effects), "\x1b[2;5R");
     for size in 1..8 {
         let mut terminal = terminal();
-        let mut title = None;
-        let mut data = Vec::new();
+        let mut last_title = None;
+        let mut data = String::new();
         for part in output.as_bytes().chunks(size) {
             terminal.write(part);
             let effects = terminal.take_effects();
-            title = effects.title.or(title);
-            data.extend(effects.data);
+            last_title = effects.title.clone().or(last_title);
+            data += &joined(effects);
         }
         assert_eq!(terminal.text(), text, "in parts of {size}");
-        assert_eq!((title, data), (effects.title.clone(), effects.data.clone()));
+        assert_eq!((last_title.as_deref(), &*data), (title, "\x1b[2;5R"));
     }
 }
 
@@ -262,6 +275,64 @@ fn programs_hear_of_dark_mode() {
     assert_eq!(sent(&mut terminal), "\x1b[?997;1n");
     terminal.set_colors(&dark());
     assert_eq!(sent(&mut terminal), "");
+}
+
+#[test]
+fn tells_answers_from_the_user() {
+    let answer = |text: &str| (text.to_owned(), true);
+    let user = |text: &str| (text.to_owned(), false);
+
+    let mut terminal = with("\x1b[6n\x1b[18t");
+    assert_eq!(
+        sent_by_kind(&mut terminal),
+        [answer("\x1b[1;1R\x1b[8;5;20t")]
+    );
+    // What it's told without asking each time.
+    terminal.write(b"\x1b[?2048h\x1b[?2031h\x1b[?1004h");
+    terminal.take_effects();
+    terminal.resize(Size {
+        columns: 30,
+        ..SIZE
+    });
+    assert_eq!(
+        sent_by_kind(&mut terminal),
+        [answer("\x1b[48;5;30;100;300t")]
+    );
+    terminal.set_colors(&dark());
+    assert_eq!(sent_by_kind(&mut terminal), [answer("\x1b[?997;1n")]);
+    terminal.report_focus(true);
+    assert_eq!(sent_by_kind(&mut terminal), [user("\x1b[I")]);
+
+    for (mode, expected) in [
+        ("\x1b[?2004l", "one\rtwo"),
+        ("\x1b[?2004h", "\x1b[200~one\ntwo\x1b[201~"),
+    ] {
+        terminal.write(mode.as_bytes());
+        terminal.paste("one\ntwo");
+        assert_eq!(sent_by_kind(&mut terminal), [user(expected)]);
+    }
+
+    // All in order, with answers before and after.
+    terminal.write(b"\x1b[5n\x1b[?1002h\x1b[?1006h");
+    let key = press(&mut terminal, "KeyA", "a", NONE);
+    terminal.send(key.as_bytes());
+    let mouse = move_to(MouseAction::Press, Some(Button::Left), 0.0, 0.0);
+    let mouse = terminal.encode_mouse(&mouse);
+    terminal.send(&mouse);
+    terminal.send(b"");
+    terminal.write(b"\x1b[5n");
+    terminal.paste("b");
+    terminal.write(b"\x1b[5n");
+    assert_eq!(
+        sent_by_kind(&mut terminal),
+        [
+            answer("\x1b[0n"),
+            user("a\x1b[<0;1;1M"),
+            answer("\x1b[0n"),
+            user("\x1b[200~b\x1b[201~"),
+            answer("\x1b[0n"),
+        ]
+    );
 }
 
 #[test]

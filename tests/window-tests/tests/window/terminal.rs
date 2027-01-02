@@ -272,6 +272,77 @@ fn shows_full_screen_programs() {
 }
 
 #[test]
+fn limits_the_size_of_terminals() {
+    let mut app = start("TerminalLimit");
+    app.press_key(&[], Key::S);
+    wait_for_text(&mut app, |text| text.contains("middle"));
+    app.wait_for_element("fits 30 by 11");
+    app.click_on(Button.named("Limit"));
+    app.wait_for_element("has 20 by 5");
+
+    // The last cell, and then next to it, where the program has nothing.
+    app.click_on("Forget");
+    wait_for_data(&mut app, "");
+    let click = |app: &mut App, column, row| {
+        let (x, y) = cell(column, row);
+        app.click(x, y);
+    };
+    click(&mut app, 20, 2);
+    click(&mut app, 5, 5);
+    click(&mut app, 19, 4);
+    wait_for_data(&mut app, "\u{1b}[<0;20;5M\u{1b}[<0;20;5m");
+    // It's held, so the program hears of it at the edge.
+    app.click_on("Forget");
+    wait_for_data(&mut app, "");
+    select(&mut app, cell(18, 1), cell(25, 8));
+    wait_for_data(&mut app, "\u{1b}[<0;19;2M\u{1b}[<32;20;5M\u{1b}[<0;20;5m");
+    // It has the keyboard too if that's clicked.
+    app.click_on("Forget");
+    click(&mut app, 25, 8);
+    app.press_key(&[Key::Shift], Key::Slash);
+    app.wait_for_element("answers \"\\u001b[3;11R\\u001b[8;5;20t\\u001b[?62;22c\"");
+
+    // What fits is still told, and not because of the limit.
+    app.click_on("Lower");
+    app.wait_for_element("fits 30 by 11, 30 by 8");
+
+    // It grows back to what fits by now.
+    click(&mut app, 25, 7);
+    app.press_key(&[], Key::Q);
+    wait_for_text(&mut app, |text| !text.contains("middle"));
+    app.click_on(Button.named("No limit"));
+    app.wait_for_element("has 30 by 8");
+    click(&mut app, 25, 7);
+    app.press_key(&[], Key::S);
+    wait_for_text(&mut app, |text| text.contains("middle"));
+    app.click_on("Forget");
+    wait_for_data(&mut app, "");
+    click(&mut app, 29, 7);
+    wait_for_data(&mut app, "\u{1b}[<0;30;8M\u{1b}[<0;30;8m");
+    app.wait_for_element("fits 30 by 11, 30 by 8");
+}
+
+#[test]
+fn selects_in_limited_terminals() {
+    let mut app = start("TerminalLimit");
+    app.press_key(&[], Key::S);
+    wait_for_text(&mut app, |text| text.contains("middle"));
+    app.click_on(Button.named("Limit"));
+    app.wait_for_element("has 20 by 5");
+    // To what's next to the last column, and below the last row.
+    for to in [cell(25, 2), cell(4, 9)] {
+        app.run_for(Duration::from_millis(600));
+        app.move_mouse(4 * WIDTH + 1, 2 * HEIGHT + 5);
+        app.press_key_for(&[], Key::Shift, |app| {
+            app.press();
+            app.move_mouse(to.0, to.1);
+            app.release();
+        });
+        assert_eq!(copy(&mut app).trim_end(), "middle");
+    }
+}
+
+#[test]
 fn opens_links_in_terminals() {
     let mut app = start("TerminalLinks");
     wait_for_text(&mut app, |text| text.contains("example"));

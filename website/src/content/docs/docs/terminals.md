@@ -46,8 +46,8 @@ export default function App() {
 ```
 
 - `onData` has what the program gets: keys, pastes, the mouse, and answers to what it asked.
-- `onResize` has how many columns and rows fit. It's called when the terminal is first shown too, so
-  that's a good time to start the program.
+- `onResize` has how many columns and rows fit the view. It's called when the terminal is first shown
+  too, so that's a good time to start the program.
 - `write` takes text or binary data, which can be cut anywhere.
 
 To run a shell on this computer, add some [Rust](/docs/native-code/) to the app.
@@ -75,6 +75,30 @@ it is answered then, as the program isn't waiting any more:
 ```ts
 terminal.write(saved, {isReplay: true});
 ```
+
+### Several viewers of one program
+
+If several viewers show the same program, each has a terminal of its own, and all of them get the
+same output. A server between them and the program then has two things to take care of:
+
+- **Answers.** Programs ask terminals things, like where the cursor is, and every viewer's terminal
+  answers. Only pass on the answers of one of them, which `isAnswer` tells from what the user does.
+- **The size.** The program has one size, usually the smallest of what fits each viewer. Tell it to
+  all of them, in order with the output, and limit their terminals to it. Otherwise lines wrap in the
+  wrong place.
+
+```ts
+const terminal = useTerminal({
+  onData: (data, {isAnswer}) => server.sendData(data, isAnswer),
+  // What fits here, whatever the limit is.
+  onResize: size => server.sendSize(size),
+});
+
+server.onOutput = output => terminal.write(output);
+server.onSize = size => terminal.setMaxSize(size);
+```
+
+The screen is at the top left if the view has more space, and the rest has the background color.
 
 ## Looks
 
@@ -156,8 +180,8 @@ one that stays while the view comes and goes.
 
 | Option | Type | Default | |
 | --- | --- | --- | --- |
-| `onData` | `(data: Uint8Array) => void` | | Send it to the program. |
-| `onResize` | `(size: {columns: number, rows: number}) => void` | | |
+| `onData` | `(data: Uint8Array, info: {isAnswer: boolean}) => void` | | Send it to the program. `isAnswer` is true for what the terminal sends by itself, as the program asked for it: replies, and reports of its size and of light or dark. It's false for keys, the mouse, pastes and the focus. |
+| `onResize` | `(size: {columns: number, rows: number}) => void` | | What fits the view, when that changes. |
 | `onTitleChange` | `(title: string) => void` | | |
 | `onBell` | `() => void` | | |
 | `scrollback` | `number` | `10000` | How many lines are kept above the screen. |
@@ -171,8 +195,9 @@ The last two are only for the start.
 
 | | |
 | --- | --- |
-| `columns`, `rows` | 80 and 24 until it's shown. |
+| `columns`, `rows` | The size that it has. 80 and 24 until it's shown, unless there's a limit. |
 | `write(data, {isReplay})` | Takes output, and resolves once it's processed. |
+| `setMaxSize({columns, rows})` | Makes it smaller than what fits the view, if this is smaller, in each direction. `null` removes the limit. It happens in order with `write`. Until the terminal is shown, it has exactly this size. |
 | `paste(text)` | Pastes like the user does. |
 | `getSelection()` | The selected text, or an empty one. |
 | `selectAll()`, `clearSelection()` | |

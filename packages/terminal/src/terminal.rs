@@ -18,7 +18,7 @@ use thinpane_native::{
 };
 
 use crate::{
-    ghostty::{self, Drag, Effects, Link, Screen, Size},
+    ghostty::{self, Data, Drag, Effects, Link, Screen, Size},
     paint::Painter,
 };
 
@@ -33,12 +33,20 @@ pub const MAX_HOLD: Duration = Duration::from_secs(1);
 const IDLE: Duration = Duration::from_secs(2);
 const COMPRESSION_INTERVAL: Duration = Duration::from_millis(5);
 
+/// Columns and rows.
+pub type Grid = (u16, u16);
+
+/// The largest in each direction.
+pub const MAX_CELLS: u16 = 2000;
+
 /// What JavaScript hears of. Each has the terminal's id.
 #[derive(Clone, Default)]
 pub struct Events {
-    pub data: Emitter<(u32, Bytes)>,
+    /// Whether it's an answer comes last.
+    pub data: Emitter<(u32, Bytes, bool)>,
     pub written: Emitter<u32>,
-    pub resize: Emitter<(u32, u16, u16)>,
+    /// The size that it has, and what fits the view, once it had one.
+    pub resize: Emitter<(u32, Grid, Option<Grid>)>,
     pub title: Emitter<(u32, String)>,
     pub bell: Emitter<u32>,
     pub link: Emitter<(u32, String)>,
@@ -50,6 +58,7 @@ pub enum Work {
         /// It was processed before, so nothing of it is answered again.
         is_replay: bool,
     },
+    SetMaxSize(Option<Grid>),
     Clear,
     Reset,
     /// The mouse selects past the edge.
@@ -118,8 +127,12 @@ pub struct Shared {
 /// What the user does with it, and the terminal itself.
 pub struct State {
     pub ghostty: ghostty::Terminal,
-    /// Whether JavaScript knows its size.
-    pub has_size: bool,
+    /// What fits the view that showed it last.
+    fits: Option<Size>,
+    /// What the app limits that to.
+    max_size: Option<Grid>,
+    /// What JavaScript knows of its size.
+    told_size: (Grid, Option<Grid>),
     title: String,
     /// How far the first row is scrolled out, in physical pixels.
     pub row_offset: f64,
@@ -156,10 +169,56 @@ pub struct MouseState {
     pub is_wanted: bool,
 }
 
+/// Until a view or the app says another one.
+const FIRST_SIZE: Size = Size {
+    columns: 80,
+    rows: 24,
+    cell_width: 8,
+    cell_height: 16,
+};
+
 impl State {
+    /// Has to be called when it's drawn, with what fits.
+    pub fn fit(&mut self, size: Size) {
+        self.fits = Some(size);
+        self.update_size();
+    }
+
+    fn update_size(&mut self) {
+        let fits = self.fits.unwrap_or(FIRST_SIZE);
+        let (columns, rows) = match (self.max_size, self.fits) {
+            (None, _) => (fits.columns, fits.rows),
+            // What fits isn't known yet.
+            (Some(max), None) => max,
+            (Some(max), Some(_)) => (fits.columns.min(max.0), fits.rows.min(max.1)),
+        };
+        let size = Size {
+            columns,
+            rows,
+            ..fits
+        };
+        if self.ghostty.size() != size {
+            self.ghostty.resize(size);
+            self.find_link();
+        }
+    }
+
+    /// Whether a place in the view is on the grid, in physical pixels. What's less than a cell next
+    /// to it counts too, but not what's empty because of the app's limit.
+    pub fn is_on_grid(&self, x: f64, y: f64) -> bool {
+        let size = self.ghostty.size();
+        let fits = self.fits.unwrap_or(size);
+        let is_on = |place: f64, count: u16, all: u16, length: u32| {
+            count >= all || place < f64::from(count) * f64::from(length)
+        };
+        is_on(x, size.columns, fits.columns, size.cell_width)
+            && is_on(y, size.rows, fits.rows, size.cell_height)
+    }
+
     /// Finds the link under the mouse again. Returns whether that's another one.
     pub fn find_link(&mut self) -> bool {
-        let found = self.mouse.over.and_then(|(x, y)| {
+        let over = self.mouse.over.filter(|(x, y)| self.is_on_grid(*x, *y));
+        let found = over.and_then(|(x, y)| {
             let (column, row) = self.ghostty.cell_at(x, y + self.row_offset);
             self.ghostty.link_at(column, row)
         });
@@ -178,20 +237,15 @@ impl State {
 impl Terminal {
     fn new(id: u32, history: usize, can_copy: bool, events: Events) -> Result<Self, Error> {
         let screen = Arc::new(Mutex::new(Screen::new()));
-        // Until a view shows it.
-        let size = Size {
-            columns: 80,
-            rows: 24,
-            cell_width: 8,
-            cell_height: 16,
-        };
-        let ghostty = ghostty::Terminal::new(size, history, can_copy, Arc::clone(&screen));
+        let ghostty = ghostty::Terminal::new(FIRST_SIZE, history, can_copy, Arc::clone(&screen));
         let shared = Arc::new(Shared {
             id,
             events,
             state: Mutex::new(State {
                 ghostty,
-                has_size: false,
+                fits: None,
+                max_size: None,
+                told_size: ((FIRST_SIZE.columns, FIRST_SIZE.rows), None),
                 title: String::new(),
                 row_offset: 0.0,
                 is_focused: false,
@@ -241,11 +295,6 @@ impl Terminal {
 
     pub fn redraw(&self) {
         self.shared.redraw();
-    }
-
-    pub fn report_size(&self, size: Size) {
-        let size = (self.shared.id, size.columns, size.rows);
-        let _ = self.shared.events.resize.emit(size);
     }
 
     pub fn open_link(&self, link: Link) {
@@ -331,8 +380,15 @@ impl Shared {
             copied: _,
         } = effects;
         // Only the end of the app stops them.
-        if !data.is_empty() {
-            let _ = self.events.data.emit((self.id, Bytes::from(data)));
+        for Data { bytes, is_answer } in data {
+            let data = (self.id, Bytes::from(bytes), is_answer);
+            let _ = self.events.data.emit(data);
+        }
+        let to_grid = |size: Size| (size.columns, size.rows);
+        let size = (to_grid(state.ghostty.size()), state.fits.map(to_grid));
+        if size != state.told_size {
+            state.told_size = size;
+            let _ = self.events.resize.emit((self.id, size.0, size.1));
         }
         if has_bell {
             let _ = self.events.bell.emit(self.id);
@@ -372,6 +428,15 @@ impl Shared {
                 Ok(Work::Write { output, is_replay }) => {
                     self.process(&output, is_replay, &mut is_clear_due);
                     let _ = self.events.written.emit(self.id);
+                }
+                Ok(Work::SetMaxSize(size)) => {
+                    let mut state = self.state.lock();
+                    state.max_size = size;
+                    state.update_size();
+                    let effects = state.ghostty.take_effects();
+                    self.deliver(&mut state, effects);
+                    drop(state);
+                    self.redraw();
                 }
                 Ok(Work::Clear) => {
                     is_clear_due = true;
@@ -463,5 +528,145 @@ impl Shared {
         state.row_offset = 0.0;
         drop(state);
         self.redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIEW: Size = Size {
+        columns: 30,
+        rows: 10,
+        cell_width: 10,
+        cell_height: 20,
+    };
+
+    fn terminal() -> Terminal {
+        Terminal::new(1, 100, false, Events::default()).unwrap()
+    }
+
+    fn write(terminal: &Terminal, output: &str) {
+        terminal.send(Work::Write {
+            output: output.to_owned().into(),
+            is_replay: false,
+        });
+    }
+
+    /// Waits until all that was sent is done, and then reads something.
+    #[track_caller]
+    fn after_all<T>(terminal: &Terminal, then: impl Fn(&State) -> T) -> T {
+        write(terminal, "\x1b]0;done\x07");
+        let start = Instant::now();
+        while terminal.read(|state| state.title != "done") {
+            assert!(start.elapsed() < Duration::from_secs(10), "it's stuck");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let found = terminal.read(then);
+        terminal.change(|state| state.title.clear());
+        found
+    }
+
+    #[track_caller]
+    fn limit(terminal: &Terminal, size: Option<Grid>) -> Grid {
+        terminal.send(Work::SetMaxSize(size));
+        // What fits isn't something else because of it.
+        let (size, fits) = after_all(terminal, |state| state.told_size);
+        assert_eq!(fits, terminal.read(|state| state.fits).map(|_| (30, 10)));
+        size
+    }
+
+    #[test]
+    fn has_the_smaller_size() {
+        let terminal = terminal();
+        terminal.change(|state| state.fit(VIEW));
+        assert_eq!(limit(&terminal, Some((20, 50))), (20, 10));
+        assert_eq!(limit(&terminal, Some((50, 5))), (30, 5));
+        assert_eq!(limit(&terminal, Some((20, 5))), (20, 5));
+        assert_eq!(limit(&terminal, Some((50, 50))), (30, 10));
+        assert_eq!(limit(&terminal, Some((20, 5))), (20, 5));
+        assert_eq!(limit(&terminal, None), (30, 10));
+    }
+
+    #[test]
+    fn the_view_changes_while_it_is_limited() {
+        let terminal = terminal();
+        terminal.change(|state| state.fit(VIEW));
+        limit(&terminal, Some((20, 5)));
+        for (columns, rows, expected) in [(40, 12, (20, 5)), (15, 12, (15, 5)), (40, 3, (20, 3))] {
+            terminal.change(|state| {
+                state.fit(Size {
+                    columns,
+                    rows,
+                    ..VIEW
+                });
+            });
+            let told = terminal.read(|state| state.told_size);
+            assert_eq!(told, (expected, Some((columns, rows))));
+        }
+    }
+
+    #[test]
+    fn can_be_limited_before_it_is_shown() {
+        let terminal = terminal();
+        assert_eq!(limit(&terminal, Some((120, 5))), (120, 5));
+        assert_eq!(limit(&terminal, None), (80, 24));
+        limit(&terminal, Some((20, 50)));
+        terminal.change(|state| state.fit(VIEW));
+        let told = terminal.read(|state| state.told_size);
+        assert_eq!(told, ((20, 10), Some((30, 10))));
+    }
+
+    #[test]
+    fn output_is_processed_at_its_size() {
+        let terminal = terminal();
+        terminal.change(|state| state.fit(VIEW));
+        // The last column is where the cursor stops, and its letter stays there. A lot of output
+        // comes first, so that it's drawn before the limit's turn.
+        let mark = |letter| format!("\x1b[999G{letter}\r\n");
+        write(&terminal, &"\x1b[H\x1b[2J".repeat(100_000));
+        write(&terminal, &mark('a'));
+        terminal.send(Work::SetMaxSize(Some((20, 5))));
+        write(&terminal, &mark('b'));
+        terminal.send(Work::SetMaxSize(None));
+        write(&terminal, &mark('c'));
+        for _ in 0..10 {
+            terminal.change(|state| state.fit(VIEW));
+        }
+        let columns = after_all(&terminal, |state| {
+            let find = |wanted| {
+                (0..4)
+                    .flat_map(|row| (0..30).map(move |column| (column, row)))
+                    .find(|(column, row)| state.ghostty.letter(*column, *row) == Some(wanted))
+                    .map(|(column, row)| column + 30 * row as u16)
+            };
+            ['a', 'b', 'c'].map(find)
+        });
+        assert_eq!(columns, [Some(29), Some(49), Some(89)], "{columns:?}");
+    }
+
+    #[test]
+    fn knows_what_is_next_to_a_limited_grid() {
+        let terminal = terminal();
+        terminal.change(|state| state.fit(VIEW));
+        let is_on = |x, y| terminal.read(|state| state.is_on_grid(x, y));
+        // Less than a cell is left over there.
+        assert!(is_on(305.0, 205.0));
+        limit(&terminal, Some((20, 50)));
+        assert!(is_on(199.0, 205.0) && !is_on(200.0, 0.0));
+        limit(&terminal, Some((20, 5)));
+        assert!(is_on(199.0, 99.0) && !is_on(199.0, 100.0));
+
+        // Links there aren't under the mouse.
+        write(&terminal, "https://example.org/a");
+        let finds_at = |x| {
+            after_all(&terminal, |_| ());
+            terminal.change(|state| {
+                state.mouse.over = Some((x, 5.0));
+                state.find_link();
+                state.mouse.link.is_some()
+            })
+        };
+        assert!(finds_at(195.0) && !finds_at(205.0));
     }
 }

@@ -274,7 +274,10 @@ impl Terminal {
             allow_unsafe: true,
         };
         let mut is_pasted = false;
+        self.state.borrow_mut().is_pasting = true;
         // SAFETY: all that's in it is there until this returns.
-        check(unsafe { ghostty_terminal_paste(self.raw, &paste, &mut is_pasted) });
+        let result = unsafe { ghostty_terminal_paste(self.raw, &paste, &mut is_pasted) };
+        self.state.borrow_mut().is_pasting = false;
+        check(result);
     }
 }
