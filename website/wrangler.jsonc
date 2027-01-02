@@ -1,0 +1,9 @@
+{
+  "name": "thinpane",
+  "compatibility_date": "2026-12-31",
+  // Only files, with no code on the server
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

@@ -2,6 +2,7 @@ import starlight from '@astrojs/starlight';
 import {defineConfig} from 'astro/config';
 
 export default defineConfig({
+  site: 'https://thinpane.dev',
   // The logos are outside of this folder.
   vite: {server: {fs: {allow: ['..']}}},
   integrations: [
