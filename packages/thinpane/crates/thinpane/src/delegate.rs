@@ -32,6 +32,8 @@ pub enum Wake {
     Frame,
     /// Something changed in this window.
     Changed(i32),
+    /// Something looks different in this window.
+    Redraw(i32),
     /// More of an image was downloaded.
     ImageProgress,
     ImageDone,

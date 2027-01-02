@@ -1,9 +1,10 @@
 //! Finds the views at a point.
 
 use kurbo::{Affine, Point, Shape};
+use thinpane_native::Input;
 use thinpane_runtime::{Cursor, PointerEvents};
 
-use super::{Extent, Text, View, ViewTree, placement};
+use super::{Extent, Text, View, ViewTree, component_input::to_cursor, placement};
 use crate::boxes;
 
 /// A view that can be touched.
@@ -123,6 +124,8 @@ impl ViewTree {
             Cursor::Auto => cursor,
             own => own,
         };
+        let chosen = view.app_input().and_then(Input::mouse_cursor);
+        let cursor = chosen.map_or(cursor, to_cursor);
         let nested = view.text.as_ref().and_then(|text| text.cursor_at(local));
         let cursor = nested.unwrap_or(cursor);
         let (itself, children) = match data.pointer_events {

@@ -26,7 +26,9 @@ impl ViewTree {
 
     /// The same, for the input method.
     pub fn typing_field(&self) -> Option<Field> {
-        let tag = self.focused_field()?;
+        let Some(tag) = self.focused_field() else {
+            return self.typing_input();
+        };
         let field = self.views.get(&tag)?.input.as_ref()?;
         Some(Field {
             tag,
@@ -41,6 +43,8 @@ impl ViewTree {
         {
             field.compose(text, cursor);
             self.show_field_cursor(tag);
+        } else {
+            self.compose_in_input(&text, cursor);
         }
     }
 
@@ -51,6 +55,8 @@ impl ViewTree {
         {
             field.commit(text);
             self.show_field_cursor(tag);
+        } else {
+            self.commit_in_input(text);
         }
     }
 
@@ -60,6 +66,8 @@ impl ViewTree {
             && let Some(field) = self.field_mut(tag)
         {
             field.interrupt();
+        } else {
+            self.compose_in_input("", None);
         }
     }
 
@@ -80,7 +88,9 @@ impl ViewTree {
 
     /// Where the text cursor is in the window, unless that's about to change.
     pub fn cursor_area(&self) -> Option<Rect> {
-        let tag = self.focused_field()?;
+        let Some(tag) = self.focused_field() else {
+            return self.input_cursor_area();
+        };
         let area = self.views.get(&tag)?.input.as_ref()?.cursor_in_view()?;
         Some(self.to_window(tag).transform_rect_bbox(area))
     }
@@ -147,7 +157,9 @@ impl ViewTree {
     /// selected.
     pub fn selected_text(&self) -> Option<String> {
         let Some(tag) = self.focused_field() else {
-            return self.text_selected();
+            return self
+                .text_selected_in_input()
+                .or_else(|| self.text_selected());
         };
         let text = self.views.get(&tag)?.input.as_ref()?.selected_text()?;
         Some(text.to_owned())
@@ -172,6 +184,8 @@ impl ViewTree {
         if let Some(field) = self.field_mut(tag) {
             field.paste(text);
             self.show_field_cursor(tag);
+        } else {
+            self.paste_into_input(tag, text);
         }
     }
 
@@ -179,6 +193,12 @@ impl ViewTree {
     /// there's none.
     pub fn focus_field_at(&mut self, position: Point) -> Option<i32> {
         let target = self.hit_test(position);
+        if let Some(target) = target
+            && self.input(target.tag).is_some()
+        {
+            self.focus_pressed(Some(target.tag));
+            return self.focused_input();
+        }
         let target = target.filter(|target| self.fields.contains(&target.tag))?;
         self.focus_pressed(Some(target.tag));
         self.press_field(target, position, Unit::Character, false, true);
@@ -205,6 +225,10 @@ impl ViewTree {
             }
             return self.focused_field() == Some(target.tag);
         }
+        if view.app_input().is_some() {
+            self.focus_pressed(Some(target.tag));
+            return self.focused_input() == Some(target.tag);
+        }
         if !view.text.as_ref().is_some_and(Text::can_select) {
             return false;
         }
@@ -219,7 +243,7 @@ impl ViewTree {
     /// app wants none for it, or else the `Text` that was pressed last.
     pub fn menu(&self) -> Option<(i32, Offer)> {
         let Some(tag) = self.focused_field() else {
-            return self.selection_menu();
+            return self.input_menu().or_else(|| self.selection_menu());
         };
         Some((tag, self.views.get(&tag)?.input.as_ref()?.menu()?))
     }
@@ -276,7 +300,9 @@ impl ViewTree {
 
     /// Where the cursor is, if there's one. It's different after each change.
     pub fn cursor(&self) -> Option<(i32, i32, usize)> {
-        let tag = self.focused_field()?;
+        let Some(tag) = self.focused_field() else {
+            return self.input_cursor();
+        };
         let (count, index) = self.views.get(&tag)?.input.as_ref()?.cursor_state()?;
         Some((tag, count, index))
     }

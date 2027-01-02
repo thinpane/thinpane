@@ -533,6 +533,11 @@ impl Host<'_> {
                     window.request_frame();
                 }
             }
+            (Wake::Redraw(root), Some(app)) => {
+                if let Some(window) = app.window(root) {
+                    window.request_redraw();
+                }
+            }
             (Wake::ImageProgress, Some(app)) => {
                 app.windows().for_each(OpenWindow::report_image_progress);
             }

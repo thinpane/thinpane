@@ -6,6 +6,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, CustomAction, Live, Node, NodeId, Rect, Role, Toggled,
 };
 use kurbo::{Affine, Size, Vec2};
+use thinpane_native::Input;
 use thinpane_runtime::{Accessibility, LiveRegion, OptionalNumber, ROOT_TAG, TextLink, Toggle};
 
 use super::{View, ViewTree, placement, size, text_runs::from_id};
@@ -249,7 +250,10 @@ impl ViewTree {
             .told()
             .is_some_and(|told| !told.label.is_empty() || !told.labelled_by.is_empty());
         let is_skipped = node.role() == Role::GenericContainer;
-        !is_skipped && (view.input.is_some() || (node.role() == Role::Label && !has_label))
+        !is_skipped
+            && (view.input.is_some()
+                || node.role() == Role::Terminal
+                || (node.role() == Role::Label && !has_label))
     }
 
     /// Leaves out what a view cuts off, but not what's next to the rest, to scroll to it.
@@ -565,6 +569,9 @@ fn role(view: &View) -> Role {
         } else {
             Role::TextInput
         };
+    }
+    if view.app_input().and_then(Input::text).is_some() {
+        return Role::Terminal;
     }
     if let Some(chosen) = chosen {
         return chosen;

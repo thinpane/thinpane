@@ -447,7 +447,7 @@ impl ScreenReader {
             None
         };
         // The name of others is their text.
-        let content = if has(EDITABLE_TEXT) {
+        let content = if has(EDITABLE_TEXT) || role == Role::Terminal {
             Some(self.call(&path, TEXT, "GetText", &(0, -1)).await?)
         } else {
             None

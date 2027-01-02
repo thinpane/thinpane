@@ -198,6 +198,52 @@ export default function App() {
 }
 ```
 
+### Changing by itself
+
+What's on screen can also change without new properties, like when data arrives on another thread.
+`context.redraw()` gives something to keep, which has the view drawn again from any thread:
+
+```rust
+let redraw = context.redraw();
+std::thread::spawn(move || {
+    // ...
+    redraw.request();
+});
+```
+
+Requests before the next frame are one, and a view that isn't shown isn't drawn.
+
+### Typing and the mouse
+
+A view that the user types in, scrolls or uses the mouse on returns something with the trait `Input`
+from its `input` method. Each of that trait's methods can be left out:
+
+```rust
+impl View for Notes {
+    // ...
+    fn input(&self) -> Option<&dyn Input> {
+        Some(self)
+    }
+}
+
+impl Input for Notes {
+    fn press_key(&self, key: &Key) -> KeyUse {
+        // ...
+        KeyUse::Used
+    }
+}
+```
+
+- It gets keys while it has the focus. In JavaScript, give it `focusable`, and its `ref` has
+  `focus()`.
+- Shortcuts with `whileTyping` come before its keys. Those without it only get the keys that it has
+  no use for, which also move the focus or scroll.
+- With a `cursor`, input methods type in it too.
+- With `scroll`, it has scrollbars and scrolls like other views.
+
+[`@thinpane/terminal`](https://github.com/thinpane/thinpane/tree/main/packages/terminal) uses all of
+it.
+
 ## Packages
 
 Packages with a Rust part, like [`@thinpane/sqlite`](/docs/databases/), only have to be installed.

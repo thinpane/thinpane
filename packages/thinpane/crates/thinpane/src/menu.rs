@@ -52,8 +52,8 @@ const DISABLED_OPACITY: f32 = 0.4;
 /// What can be done with a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offer {
-    /// Whether it can be changed.
-    pub edits: bool,
+    pub cuts: bool,
+    pub pastes: bool,
     pub copies: bool,
     pub selects: bool,
 }
@@ -117,9 +117,11 @@ impl Menu {
             (WORDS.paste, Edit::Paste, true),
             (WORDS.select_all, Edit::SelectAll, offer.selects),
         ];
-        let items = items
-            .into_iter()
-            .filter(|(_, edit, _)| offer.edits || !matches!(edit, Edit::Cut | Edit::Paste));
+        let items = items.into_iter().filter(|(_, edit, _)| match edit {
+            Edit::Cut => offer.cuts,
+            Edit::Paste => offer.pastes,
+            _ => true,
+        });
         let items: Vec<_> = items
             .map(|(name, edit, is_enabled)| {
                 let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };

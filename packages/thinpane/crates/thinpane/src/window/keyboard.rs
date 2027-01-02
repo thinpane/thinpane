@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use kurbo::Vec2;
+use thinpane_native::{Key as InputKey, KeyUse};
 use thinpane_runtime::{KeyPress, Modifiers};
 use winit::{
     event::{ElementState, KeyEvent},
@@ -26,23 +27,30 @@ impl OpenWindow {
             return;
         }
         self.input_method.forget_kept();
-        let press = Press {
-            logical: &event.logical_key,
-            unmodified: &event.key_without_modifiers,
-            physical: event.physical_key,
-            modifiers: self.pointer.modifiers(),
-        };
+        let press = self.press_of(event);
         let has_field = self.tree.focused_field().is_some();
         let edit = (has_field || self.tree.has_selection())
             .then(|| Edit::from_key(&press, event.text.as_deref()))
             .flatten();
-        if self.close_modal(event) {
+        // It gets all keys.
+        let has_input = self.tree.focused_input().is_some();
+        if !has_input && self.close_modal(event) {
             return;
         }
-        if self.press_shortcut(event, &press, has_field && edit.is_some()) {
+        let Modifiers {
+            ctrl, alt, meta, ..
+        } = press.modifiers;
+        let is_for_field = has_field && edit.is_some() && !ctrl && !alt && !meta;
+        if self.press_shortcut(event, &press, has_input || is_for_field) {
             return;
         }
         self.report_key(event);
+        if has_input {
+            // Other shortcuts get what it has no use for.
+            if self.press_input_key(event) || self.press_shortcut(event, &press, false) {
+                return;
+            }
+        }
         if let Some(edit) = edit
             && self.edit_text(&edit, event.repeat)
         {
@@ -104,7 +112,7 @@ impl OpenWindow {
     /// Runs the shortcut of a key. While it's held, only that one can run again, so the key
     /// doesn't do something else once that shortcut is gone. Returns whether the key belongs
     /// to a shortcut.
-    fn press_shortcut(&mut self, event: &KeyEvent, press: &Press, is_typing: bool) -> bool {
+    fn press_shortcut(&mut self, event: &KeyEvent, press: &Press, is_for_text: bool) -> bool {
         let shortcuts = self.shortcuts.lock().unwrap();
         if event.repeat {
             let Some(&held) = self.shortcut_keys.get(&event.physical_key) else {
@@ -119,7 +127,7 @@ impl OpenWindow {
             }
             return true;
         }
-        let shortcut = shortcuts::find(&shortcuts, self.root(), press, is_typing);
+        let shortcut = shortcuts::find(&shortcuts, self.root(), press, is_for_text);
         if let Some(id) = shortcut {
             self.shortcut_keys.insert(event.physical_key, shortcut);
             self.runtime.shortcut(id);
@@ -130,6 +138,43 @@ impl OpenWindow {
     pub(super) fn release_key(&mut self, event: &KeyEvent) {
         if self.shortcut_keys.remove(&event.physical_key).is_none() {
             self.report_key(event);
+            self.tree.release_input_key(&self.input_key(event));
+        }
+    }
+
+    /// Returns whether the component's view with the focus has a use for the key.
+    fn press_input_key(&mut self, event: &KeyEvent) -> bool {
+        let edit = match self.tree.press_input_key(&self.input_key(event)) {
+            KeyUse::None => return false,
+            KeyUse::Used => return true,
+            KeyUse::Copy => Edit::Copy,
+            KeyUse::Paste => Edit::Paste,
+        };
+        self.edit_text(&edit, event.repeat)
+    }
+
+    fn press_of<'a>(&self, event: &'a KeyEvent) -> Press<'a> {
+        Press {
+            logical: &event.logical_key,
+            unmodified: &event.key_without_modifiers,
+            physical: event.physical_key,
+            modifiers: self.pointer.modifiers(),
+        }
+    }
+
+    fn input_key(&self, event: &KeyEvent) -> InputKey {
+        let unmodified = match &event.key_without_modifiers {
+            Key::Character(text) => text.chars().next(),
+            _ => None,
+        };
+        InputKey {
+            key: keys::key(&event.logical_key),
+            code: keys::code(event.physical_key),
+            text: event.text.as_deref().map(str::to_owned),
+            unmodified,
+            shortcut: self.press_of(event).letter(),
+            modifiers: self.input_modifiers(),
+            is_repeated: event.repeat,
         }
     }
 

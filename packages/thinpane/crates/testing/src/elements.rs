@@ -73,6 +73,7 @@ roles! {
     Status "status" 54,
     Table "table" 55,
     Cell "cell" 56,
+    Terminal "terminal" 60,
     Switch "switch" 62,
     Toolbar "toolbar" 63,
     Tooltip "tooltip" 64,

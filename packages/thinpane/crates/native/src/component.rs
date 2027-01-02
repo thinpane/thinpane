@@ -13,6 +13,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     context::Context,
+    input::Input,
     module::panic_message,
     value::{self, Value},
 };
@@ -140,6 +141,11 @@ pub trait View: Any + Send + Sync {
     /// Finds the tag of what's at a point and nested in it, for the mouse and fingers. None if
     /// that's only the view itself.
     fn find(&self, _context: &Context, _point: Point) -> Option<i32> {
+        None
+    }
+
+    /// For those that the user types in, scrolls or uses the mouse on.
+    fn input(&self) -> Option<&dyn Input> {
         None
     }
 }

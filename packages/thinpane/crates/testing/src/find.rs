@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::{
     App, Key, Progress,
-    elements::{Area, Element, Elements, Query, State},
+    elements::{Area, Element, Elements, Query, Role, State},
     screen_reader::{Act, ScreenReader},
 };
 
@@ -210,7 +210,7 @@ impl App {
         self.release();
     }
 
-    /// Clicks on a field, and types a text at the end of what's in it.
+    /// Clicks on a field or a terminal, and types a text at the end of what's in it.
     #[track_caller]
     pub fn type_into(&mut self, query: impl Into<Query>, text: &str) {
         let query = query.into();
@@ -228,6 +228,8 @@ impl App {
             }
         });
         let field = elements.iter().find(|element| is_focused(element));
+        // In a terminal, that's up to its program.
+        let field = field.filter(|field| field.role != Role::Terminal);
         let content = field.and_then(|field| field.content.as_deref());
         if content.is_some_and(|content| !content.is_empty()) {
             self.press_key(&[Key::Ctrl], Key::End);
@@ -235,7 +237,7 @@ impl App {
         self.commit(text);
     }
 
-    /// Types a text into the field that has the keyboard, at the cursor.
+    /// Types a text into the field or the terminal that has the keyboard, at the cursor.
     #[track_caller]
     pub fn type_text(&mut self, text: &str) {
         let is_typed_into =
@@ -244,7 +246,7 @@ impl App {
             if elements.iter().any(is_typed_into) {
                 Ok(())
             } else {
-                let problem = "no field has the keyboard";
+                let problem = "no field or terminal has the keyboard";
                 Err(Problem::Other(problem.to_owned()))
             }
         });

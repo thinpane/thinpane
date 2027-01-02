@@ -56,7 +56,7 @@ use crate::{
     accessibility::Accessibility,
     appearance,
     blink::Blink,
-    delegate::{Place, Proxy},
+    delegate::{Place, Proxy, Wake},
     downloads::Progress,
     fingers::Fingers,
     frames::Frames,
@@ -260,6 +260,11 @@ impl OpenWindow {
     ) -> Self {
         let mut tree = ViewTree::new(opening.root);
         tree.reduces_motion = preferences.reduced_motion;
+        tree.set_active(parts.is_focused);
+        tree.set_frame_request({
+            let (proxy, root) = (proxy.clone(), opening.root);
+            move || proxy.send(Wake::Redraw(root))
+        });
         let has_custom_title_bar = opening.shape.has_custom_title_bar;
         // The last app may not have started.
         title_bar::show(&*parts.window, !has_custom_title_bar);
@@ -411,7 +416,7 @@ impl OpenWindow {
     pub fn paste(&mut self, place: Place, paste: &Paste) {
         let field = match place {
             // It may have lost the focus since it was asked for.
-            Place::Field(tag) => self.tree.focused_field().filter(|focused| *focused == tag),
+            Place::Field(tag) => self.tree.focused_text().filter(|focused| *focused == tag),
             Place::Point(position) => self.tree.focus_field_at(position),
         };
         self.report_text();
@@ -588,6 +593,14 @@ impl OpenWindow {
                     alt: state.alt_key(),
                     meta: state.meta_key(),
                 });
+                // What's under it can look different then, like a link.
+                if let Some(position) = self.pointer.position()
+                    && self.menu.is_none()
+                {
+                    self.move_over_input(Some(position));
+                    self.pointer.follow_views(&self.tree, &self.runtime);
+                    self.pointer.update_cursor(&*self.window);
+                }
             }
             // The app can't hear of it now.
             WindowEvent::PointerButton { .. }
@@ -617,6 +630,7 @@ impl OpenWindow {
                     self.let_go_of_all();
                 }
                 self.is_focused = is_focused;
+                self.tree.set_active(is_focused);
                 if is_focused {
                     thinpane_native::internal::set_window(&self.window, self.window.clone());
                 }
@@ -634,6 +648,8 @@ impl OpenWindow {
     fn let_go_of_all(&mut self) {
         self.close_menu();
         self.tree.release_scrollbar();
+        let (position, modifiers) = (self.pointer.place_last(), self.input_modifiers());
+        self.tree.cancel_input_mouse(position, modifiers);
         self.pointer.cancel(&self.tree, &self.runtime);
         self.cancel_fingers();
         self.title_bar.cancel();
@@ -761,7 +777,8 @@ impl OpenWindow {
             self.input_method.set_area(&*self.window, area);
         }
         let cursor = self.tree.cursor().filter(|_| self.is_focused);
-        self.tree.shows_cursor = self.blink.update(cursor, now);
+        let shows_cursor = self.blink.update(cursor, now);
+        self.tree.show_cursor(shows_cursor);
         if self.menu.is_none() && !self.tree.is_dragging_scrollbar() {
             self.pointer.follow_views(&self.tree, &self.runtime);
             self.pointer.update_cursor(&*self.window);

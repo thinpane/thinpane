@@ -31,5 +31,8 @@ pub fn set_rendered(rendered: Rc<dyn Rendered>) {
 pub fn with_rendered<T>(tag: i32, then: impl FnOnce(&Nested, &Context) -> T) -> Option<T> {
     let rendered = RENDERED.with_borrow(Clone::clone)?;
     let (view, size) = rendered.find(tag)?;
-    Some(then(&view, &Context::new(size, &view.nested, &*rendered)))
+    Some(then(
+        &view,
+        &Context::new(size, 1.0, &view.nested, &*rendered),
+    ))
 }

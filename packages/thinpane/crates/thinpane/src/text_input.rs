@@ -312,7 +312,8 @@ impl TextField {
     /// What its menu can do, unless the app doesn't want one.
     pub fn menu(&self) -> Option<Offer> {
         let offer = Offer {
-            edits: true,
+            cuts: true,
+            pastes: true,
             copies: self.selected_text().is_some(),
             selects: !self.editor.text().is_empty(),
         };

@@ -1,17 +1,24 @@
 //! Views that components of the app draw. What's nested in one isn't in the tree with the
 //! others, as only the component knows what to do with it.
 
-use std::{any::Any, cell::RefCell, sync::Arc};
+use std::{
+    any::Any,
+    cell::RefCell,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use anyrender::{PaintScene, Scene};
 use kurbo::{Affine, Point, Size};
 use peniko::Fill;
 use thinpane_native::{
-    Context, ImageSource, Nested, View as Component,
+    Context, ImageSource, Input, Nested, Redraw, View as Component,
     internal::{Element, Host},
 };
 use thinpane_runtime::{Frame, HttpHeader, Image, ResizeMode, TextContext};
-use thinpane_text::{Line, Style};
+use thinpane_text::{Glyphs, Line, Style};
 
 use super::ViewTree;
 use crate::{
@@ -21,14 +28,17 @@ use crate::{
 
 /// What makes a view one of these.
 pub(super) struct Custom {
-    component: Arc<dyn Component>,
+    pub(super) component: Arc<dyn Component>,
     /// What's right inside of it, from back to front. Not all of it has to be known here.
     nested: Vec<i32>,
     /// What it's nested in, if it is.
     around: Option<i32>,
     text: TextContext,
-    /// What it draws, and for which size.
-    drawn: RefCell<Option<(Size, Scene)>>,
+    /// What it draws, and for which size and scale.
+    drawn: RefCell<Option<((Size, f64), Scene)>>,
+    /// Whether it wants to be drawn again. It can only ask for that once until it is.
+    is_outdated: Arc<AtomicBool>,
+    redraw: Redraw,
     /// Those it used when it was drawn last.
     images: RefCell<Vec<PartImage>>,
 }
@@ -46,6 +56,7 @@ struct PartImage {
 /// What a component can use.
 struct Tools<'a> {
     text: &'a TextContext,
+    redraw: &'a Redraw,
     /// Only while drawing.
     images: Option<&'a RefCell<Vec<PartImage>>>,
 }
@@ -53,6 +64,14 @@ struct Tools<'a> {
 impl Host for Tools<'_> {
     fn line(&self, text: &str, style: &Style) -> Line {
         self.text.line(text, style)
+    }
+
+    fn glyphs(&self, text: &str, style: &Style) -> Vec<Glyphs> {
+        self.text.glyphs(text, style)
+    }
+
+    fn redraw(&self) -> Redraw {
+        self.redraw.clone()
     }
 
     fn image(&self, tag: i32, source: &ImageSource, size: Size) -> Option<thinpane_native::Image> {
@@ -147,16 +166,32 @@ impl ViewTree {
     pub(super) fn set_element(&mut self, tag: i32, element: Element, text: TextContext) {
         match element {
             Element::View(component) => {
+                let is_focused = self.is_active && self.focused() == Some(tag);
+                if let Some(input) = component.input().filter(|_| is_focused) {
+                    input.set_focused(true);
+                }
+                let request = Arc::clone(&self.frame_request);
                 let view = self.view_mut(tag);
                 if let Some(custom) = &mut view.custom {
                     custom.component = component;
                 } else {
+                    let is_outdated = Arc::new(AtomicBool::new(false));
+                    let redraw = Redraw::new({
+                        let is_outdated = Arc::clone(&is_outdated);
+                        move || {
+                            if !is_outdated.swap(true, Ordering::AcqRel) {
+                                request();
+                            }
+                        }
+                    });
                     view.custom = Some(Box::new(Custom {
                         component,
                         nested: Vec::new(),
                         around: None,
                         text,
                         drawn: RefCell::default(),
+                        is_outdated,
+                        redraw,
                         images: RefCell::default(),
                     }));
                 }
@@ -264,9 +299,10 @@ impl ViewTree {
         let nested = self.nested(tag);
         let tools = Tools {
             text: &custom.text,
+            redraw: &custom.redraw,
             images: None,
         };
-        let context = Context::new(super::size(data), &nested, &tools);
+        let context = Context::new(super::size(data), self.scale, &nested, &tools);
         custom.component.find(&context, point)
     }
 
@@ -279,24 +315,32 @@ impl ViewTree {
         transform: Affine,
     ) {
         let mut drawn = custom.drawn.borrow_mut();
+        // What changes while it's drawn is for the next time.
+        let is_outdated = custom.is_outdated.swap(false, Ordering::AcqRel);
+        let place = (size, self.scale);
         let (_, content) = match &mut *drawn {
-            Some(drawn) if drawn.0 == size => drawn,
+            Some(drawn) if drawn.0 == place && !is_outdated => drawn,
             drawn => {
                 let nested = self.nested(tag);
                 let tools = Tools {
                     text: &custom.text,
+                    redraw: &custom.redraw,
                     images: Some(&custom.images),
                 };
                 for image in &mut *custom.images.borrow_mut() {
                     image.is_used = false;
                 }
-                let content = custom.component.draw(&Context::new(size, &nested, &tools));
+                let mut context = Context::new(size, self.scale, &nested, &tools);
+                let cursor = custom.component.input().and_then(Input::cursor);
+                context.shows_cursor =
+                    self.shows_cursor || !cursor.is_some_and(|cursor| cursor.blinks);
+                let content = custom.component.draw(&context);
                 let mut images = custom.images.borrow_mut();
                 images.retain(|image| image.is_used);
                 if !images.is_empty() {
                     self.wanting.borrow_mut().insert(tag);
                 }
-                drawn.insert((size, content))
+                drawn.insert((place, content))
             }
         };
         for image in &*custom.images.borrow() {

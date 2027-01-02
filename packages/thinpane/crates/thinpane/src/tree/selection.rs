@@ -669,7 +669,8 @@ impl ViewTree {
 
     pub(super) fn selection_menu(&self) -> Option<(i32, Offer)> {
         let offer = Offer {
-            edits: false,
+            cuts: false,
+            pastes: false,
             copies: self.text_selected().is_some() || self.selected_rows().is_some(),
             selects: true,
         };

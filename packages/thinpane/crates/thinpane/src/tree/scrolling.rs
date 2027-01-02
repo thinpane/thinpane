@@ -7,6 +7,7 @@ use std::{
 };
 
 use kurbo::{Affine, Point, Vec2};
+use thinpane_native::Input;
 use thinpane_runtime::Scrolling;
 
 use super::{
@@ -103,6 +104,9 @@ impl ViewTree {
         if let Some(field) = &view.input {
             return Some(field.scroll_range());
         }
+        if let Some(scroll) = view.app_input().and_then(Input::scroll) {
+            return Some(scroll.range);
+        }
         let range = view.data.as_ref()?.scrolling.range;
         Some(Vec2::new(range.x.into(), range.y.into()))
     }
@@ -110,6 +114,9 @@ impl ViewTree {
     /// How far it's scrolled.
     pub(super) fn position(&self, tag: i32) -> Option<Vec2> {
         let view = self.views.get(&tag)?;
+        if let Some(scroll) = view.app_input().and_then(Input::scroll) {
+            return Some(scroll.offset);
+        }
         Some(
             view.input
                 .as_ref()
@@ -132,6 +139,16 @@ impl ViewTree {
             let from = field.scroll();
             field.scroll_by(to - from);
             return field.scroll() != from;
+        }
+        if let Some(input) = self.input(tag)
+            && let Some(before) = input.scroll()
+        {
+            if before.offset == to {
+                return false;
+            }
+            input.scroll_to(to);
+            self.forget_drawing(tag);
+            return true;
         }
         let moved = mem::replace(&mut self.view_mut(tag).scroll, to) != to;
         if moved {
@@ -160,7 +177,7 @@ impl ViewTree {
                 Some(start) => self.turned_from(tag, delta_in(from_window, delta), start),
                 None => self.position(tag).map(|from| (from, from)),
             };
-            if view.input.is_some() || data.scrolling.enabled {
+            if Self::is_usable(view, data) {
                 let (origin, from) = position.unwrap_or_default();
                 let wanted = from + delta_in(from_window, delta);
                 let to = clamp(wanted, self.scroll_range(tag).unwrap_or_default());

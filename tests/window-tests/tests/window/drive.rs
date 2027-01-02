@@ -290,7 +290,10 @@ fn says_only_what_helps() {
 #[test]
 fn says_what_goes_wrong_in_words() {
     let error = drive("Failing", "type \"Hello\"").0.unwrap_err();
-    assert!(error.contains("no field has the keyboard"), "{error}");
+    assert!(
+        error.contains("no field or terminal has the keyboard"),
+        "{error}"
+    );
     let error = drive("Failing", "screenshot /nowhere/a.png").0.unwrap_err();
     assert!(
         error.ends_with("/nowhere/a.png can't be saved: No such file or directory (os error 2)"),

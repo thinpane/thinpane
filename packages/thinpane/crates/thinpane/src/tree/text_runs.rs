@@ -2,6 +2,7 @@
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TextDirection, TextPosition, TextSelection};
 use kurbo::Vec2;
+use thinpane_native::Input;
 use thinpane_text::{Editor, Span, SpanPosition};
 
 use super::{
@@ -44,6 +45,9 @@ impl View {
         if let Some(field) = &self.input {
             return Some((field.editor().layout().spans(), field.text_offset()));
         }
+        if let Some(shown) = self.app_input().and_then(Input::text) {
+            return Some((shown.spans, Vec2::ZERO));
+        }
         let text = self.text.as_ref()?;
         Some((text.layout.spans(), text.origin))
     }
@@ -63,6 +67,20 @@ impl ViewTree {
         description: &mut Description,
     ) -> Vec<NodeId> {
         let view = &self.views[&tag];
+        let shown = view.app_input().and_then(Input::text);
+        if let Some(shown) = &shown {
+            describe_spans(tag, &shown.spans, &shown.text, Vec2::ZERO, description);
+            if let Some(cursor) = shown.cursor {
+                let position = to_position(tag, cursor);
+                node.set_text_selection(TextSelection {
+                    anchor: position,
+                    focus: position,
+                });
+            }
+            return (0..shown.spans.len())
+                .map(|index| run_id(tag, index))
+                .collect();
+        }
         let Some((spans, offset)) = view.spans() else {
             return Vec::new();
         };
@@ -73,20 +91,7 @@ impl ViewTree {
         } else {
             return Vec::new();
         };
-        let is_on_line = |index: usize, line| {
-            let span = spans.get(index);
-            span.is_some_and(|span| span.line == line)
-        };
-        for (index, span) in spans.iter().enumerate() {
-            let mut run = describe_span(span, text, offset);
-            if index > 0 && is_on_line(index - 1, span.line) {
-                run.set_previous_on_line(run_id(tag, index - 1));
-            }
-            if is_on_line(index + 1, span.line) {
-                run.set_next_on_line(run_id(tag, index + 1));
-            }
-            description.nodes.push((run_id(tag, index), run));
-        }
+        describe_spans(tag, &spans, text, offset, description);
         let selected = editor.and_then(|editor| editor.selection_in(&spans));
         if let Some((anchor, focus)) = selected {
             node.set_text_selection(TextSelection {
@@ -125,6 +130,30 @@ impl ViewTree {
             field.replace(text);
             self.show_field_cursor(tag);
         }
+    }
+}
+
+/// Describes the parts of a text, and which ones are next to each other.
+fn describe_spans(
+    tag: i32,
+    spans: &[Span],
+    text: &str,
+    offset: Vec2,
+    description: &mut Description,
+) {
+    let is_on_line = |index: usize, line| {
+        let span = spans.get(index);
+        span.is_some_and(|span| span.line == line)
+    };
+    for (index, span) in spans.iter().enumerate() {
+        let mut run = describe_span(span, text, offset);
+        if index > 0 && is_on_line(index - 1, span.line) {
+            run.set_previous_on_line(run_id(tag, index - 1));
+        }
+        if is_on_line(index + 1, span.line) {
+            run.set_next_on_line(run_id(tag, index + 1));
+        }
+        description.nodes.push((run_id(tag, index), run));
     }
 }
 

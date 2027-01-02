@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Point, Vec2};
+use thinpane_native::Input;
 use thinpane_runtime::ViewData;
 
 use super::{Target, View, ViewTree};
@@ -37,6 +38,9 @@ impl ViewTree {
                 content.scroll = field.scroll();
                 content.range = field.scroll_range();
             }
+        } else if let Some(scroll) = view.app_input().and_then(Input::scroll) {
+            content.scroll = scroll.offset;
+            content.range = scroll.range;
         } else {
             let scrolling = &data.scrolling;
             if scrolling.has_horizontal_bar {
@@ -51,7 +55,9 @@ impl ViewTree {
 
     /// Whether the user can scroll it.
     pub(super) fn is_usable(view: &View, data: &ViewData) -> bool {
-        view.input.is_some() || data.scrolling.enabled
+        view.input.is_some()
+            || data.scrolling.enabled
+            || view.app_input().and_then(Input::scroll).is_some()
     }
 
     pub(super) fn draw_scrollbars(&self, tag: i32, scene: &mut impl PaintScene, transform: Affine) {

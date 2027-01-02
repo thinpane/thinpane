@@ -30,6 +30,10 @@ impl OpenWindow {
 
     /// The same for the last of a number of clicks or taps on a view.
     pub(super) fn press_text_at(&mut self, pressed: Option<Target>, position: Point, clicks: u32) {
+        if self.tree.focused_input() == pressed.map(|target| target.tag) && pressed.is_some() {
+            self.report_text();
+            return;
+        }
         let before = self.tree.focused_field();
         self.tree.focus_pressed(pressed.map(|target| target.tag));
         let unit = match clicks % 3 {
@@ -92,10 +96,14 @@ impl OpenWindow {
                 None
             }
             Edit::Paste => {
-                if let Some(tag) = self.tree.focused_field() {
+                if let Some(tag) = self.tree.focused_text() {
                     self.paste_copied(tag);
                 }
                 None
+            }
+            Edit::SelectAll if self.tree.select_all_in_input() => {
+                self.share_selection();
+                return true;
             }
             _ => {
                 let is_handled =

@@ -88,6 +88,11 @@ impl Pointer {
         self.is_inside.then_some(self.position)
     }
 
+    /// Where it was last in the window.
+    pub fn place_last(&self) -> Point {
+        self.position
+    }
+
     /// Makes it look like the view under it wants.
     pub fn update_cursor(&mut self, window: &dyn Window) {
         let cursor = match self.frame {

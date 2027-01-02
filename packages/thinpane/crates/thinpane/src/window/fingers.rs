@@ -59,6 +59,9 @@ impl OpenWindow {
                         position,
                         count,
                     }) => {
+                        if self.tap_input(position, count) {
+                            return;
+                        }
                         self.press_text_at(target, position, count);
                         self.share_selection();
                     }

@@ -536,7 +536,8 @@ impl App {
         self.press_key_for(held, key, |app| app.play(duration, 60, |_| {}, |_| {}));
     }
 
-    fn press_key_for<T>(&mut self, held: &[Key], key: Key, wait: impl FnOnce(&mut Self) -> T) {
+    /// Does something while a key is held.
+    pub fn press_key_for<T>(&mut self, held: &[Key], key: Key, wait: impl FnOnce(&mut Self) -> T) {
         for key in held {
             self.compositor.key(*key, KeyState::Pressed);
         }

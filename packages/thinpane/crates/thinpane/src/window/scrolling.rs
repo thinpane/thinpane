@@ -32,6 +32,13 @@ impl OpenWindow {
         if is_pull || self.menu.is_some() {
             return;
         }
+        if let Some(position) = self.pointer.position()
+            && self
+                .tree
+                .turn_input_wheel(position, -delta, self.input_modifiers())
+        {
+            return;
+        }
         let now = Instant::now();
         if phase == TouchPhase::Started {
             self.swipe_start = (delta == Vec2::ZERO).then_some(now);

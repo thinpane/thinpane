@@ -7,6 +7,7 @@ mod component;
 mod context;
 mod deserialize;
 mod emitter;
+mod input;
 mod module;
 mod rendered;
 mod serialize;
@@ -22,14 +23,20 @@ pub use raw_window_handle;
 pub use app::{Window, app_folder, app_id, window};
 pub use bytes::Bytes;
 pub use component::{Component, Nested, View};
-pub use context::{Context, Image, ImageSource};
+pub use context::{Context, Image, ImageSource, Redraw};
 pub use emitter::Emitter;
+pub use input::{
+    Input, Key, KeyUse, Modifiers, Mouse, MouseAction, MouseButton, MouseCursor, Scroll, ShownText,
+    TextCursor, Wheel,
+};
 pub use module::{Error, Module};
 pub use rendered::with_rendered;
 
 /// Lines of text, whose letters a component places itself.
 pub mod text {
-    pub use thinpane_text::{Bar, Cluster, Line, Metrics, Picture, Style};
+    pub use thinpane_text::{
+        Bar, Character, Cluster, Glyphs, Line, Metrics, Picture, Span, SpanPosition, Style,
+    };
 }
 
 /// What only Thinpane needs, to run apps. It can change in any version, and so can the methods

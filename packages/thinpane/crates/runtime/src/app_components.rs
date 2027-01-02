@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use cxx::UniquePtr;
 use peniko::kurbo::Size;
 use thinpane_native::{
-    Component, Image, ImageSource, Nested,
+    Component, Image, ImageSource, Nested, Redraw,
     internal::{Element, Host, Rendered},
 };
-use thinpane_text::{Line, Style};
+use thinpane_text::{Glyphs, Line, Style};
 
 use crate::{
     app_modules::to_values,
@@ -76,6 +76,14 @@ pub struct RenderedElements {
 impl Host for RenderedElements {
     fn line(&self, text: &str, style: &Style) -> Line {
         self.text.line(text, style)
+    }
+
+    fn glyphs(&self, text: &str, style: &Style) -> Vec<Glyphs> {
+        self.text.glyphs(text, style)
+    }
+
+    fn redraw(&self) -> Redraw {
+        Redraw::new(|| {})
     }
 
     fn image(&self, _: i32, _: &ImageSource, _: Size) -> Option<Image> {

@@ -477,7 +477,7 @@ impl PlacedText {
 #[cfg(test)]
 mod tests {
     use thinpane_native::{
-        Context, Image, ImageSource,
+        Context, Image, ImageSource, Redraw,
         internal::{Element, Host},
         kurbo::Size,
         text,
@@ -511,6 +511,14 @@ mod tests {
             }
         }
 
+        fn glyphs(&self, _: &str, _: &text::Style) -> Vec<text::Glyphs> {
+            Vec::new()
+        }
+
+        fn redraw(&self) -> Redraw {
+            Redraw::new(|| {})
+        }
+
         fn image(&self, _: i32, _: &ImageSource, _: Size) -> Option<Image> {
             None
         }
@@ -529,7 +537,7 @@ mod tests {
         let nested: Vec<_> = parts.into_iter().map(part).collect();
         let text = node(text);
         let size = Size::new(200.0, 100.0);
-        let context = Context::new(size, &[], &Letters);
+        let context = Context::new(size, 1.0, &[], &Letters);
         let document = Document::new(&context, Style::default());
         let place = Place {
             transform: Affine::IDENTITY,

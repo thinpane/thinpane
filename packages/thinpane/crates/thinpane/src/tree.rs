@@ -6,6 +6,7 @@ use std::{
 };
 
 mod accessibility;
+mod component_input;
 mod components;
 mod drawing;
 mod focus;
@@ -38,6 +39,7 @@ use crate::{
 };
 
 pub use accessibility::{ROOT, Request};
+use component_input::InputMouse;
 use components::{Custom, Part};
 use focus::Focus;
 use gliding::CALM;
@@ -76,7 +78,12 @@ pub struct ViewTree {
     /// Whether the user doesn't want things to move.
     pub reduces_motion: bool,
     /// Whether the text cursor is seen, which blinks.
-    pub shows_cursor: bool,
+    shows_cursor: bool,
+    /// Whether the window has the keyboard.
+    is_active: bool,
+    input_mouse: InputMouse,
+    /// Asks for a frame, from any thread.
+    frame_request: Arc<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -148,7 +155,15 @@ impl ViewTree {
             bars: Scrollbars::new(),
             reduces_motion: false,
             shows_cursor: false,
+            is_active: false,
+            input_mouse: InputMouse::default(),
+            frame_request: Arc::new(|| {}),
         }
+    }
+
+    /// Views of components need frames when something changes that isn't in the tree.
+    pub fn set_frame_request(&mut self, request: impl Fn() + Send + Sync + 'static) {
+        self.frame_request = Arc::new(request);
     }
 
     pub fn apply(&mut self, transaction: Vec<MountOperation>) {
@@ -310,6 +325,11 @@ impl ViewTree {
     }
 
     fn delete(&mut self, tag: i32) {
+        if self.focused() == Some(tag)
+            && let Some(input) = self.input(tag)
+        {
+            input.set_focused(false);
+        }
         self.views.remove(&tag);
         self.parts.remove(&tag);
         self.scrolling.remove(tag);

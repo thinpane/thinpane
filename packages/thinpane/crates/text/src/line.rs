@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, PaintScene};
 use kurbo::{Affine, BezPath, PathEl, Shape as _, Stroke, StrokeOpts, Vec2};
-use parley::{BaseDirection, LineBreak, Run};
+use parley::{BaseDirection, Layout, LineBreak, PositionedLayoutItem, Run};
 use peniko::{Color, Fill, FontData};
 use skrifa::{
     FontRef, GlyphId, MetadataProvider, Tag,
@@ -84,9 +84,66 @@ impl Picture {
     }
 }
 
+/// Letters of one font, next to each other, for `draw_glyphs`.
+#[derive(Debug, Clone)]
+pub struct Glyphs {
+    pub font: FontData,
+    pub size: f32,
+    pub coords: Box<[i16]>,
+    /// For fonts without a bold or an italic of their own.
+    pub embolden: Vec2,
+    pub skew: Option<Affine>,
+    /// From where the text starts on the baseline.
+    pub glyphs: Vec<Glyph>,
+    /// How much space they take.
+    pub advance: f64,
+}
+
 impl TextContext {
+    /// The letters of a text in a single line. Only the style's font matters.
+    pub fn glyphs(&mut self, text: &str, style: &Style) -> Vec<Glyphs> {
+        let layout = self.shape_line(text, style);
+        let mut found = Vec::new();
+        for line in layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyphs) = item else {
+                    continue;
+                };
+                let run = glyphs.run();
+                let (embolden, skew) = synthesis(run);
+                let baseline = glyphs.baseline();
+                found.push(Glyphs {
+                    font: run.font().clone(),
+                    size: run.font_size(),
+                    coords: bytemuck::cast_slice(run.normalized_coords()).into(),
+                    embolden: Vec2::new(embolden, embolden),
+                    skew,
+                    glyphs: glyphs
+                        .positioned_glyphs()
+                        .map(|glyph| Glyph {
+                            id: glyph.id,
+                            x: glyph.x,
+                            y: glyph.y - baseline,
+                        })
+                        .collect(),
+                    advance: glyphs.advance().into(),
+                });
+            }
+        }
+        found
+    }
+
     /// Lays out text in a single line. Only the style's font matters.
     pub fn line(&mut self, text: &str, style: &Style) -> Line {
+        let layout = self.shape_line(text, style);
+        let mut line = Line::default();
+        for run in layout.lines().flat_map(|line| line.runs()) {
+            line.add(&run);
+        }
+        line
+    }
+
+    fn shape_line(&mut self, text: &str, style: &Style) -> Layout<Paint> {
         let piece = Piece {
             text,
             style,
@@ -95,11 +152,7 @@ impl TextContext {
         };
         let mut layout = self.shape(&[piece], text, BaseDirection::Auto, LineBreak::default());
         break_lines(&mut layout, Breaks::Never, f32::INFINITY);
-        let mut line = Line::default();
-        for run in layout.lines().flat_map(|line| line.runs()) {
-            line.add(&run);
-        }
-        line
+        layout
     }
 }
 
@@ -301,6 +354,21 @@ mod tests {
             .iter()
             .map(|cluster| (cluster.picture.is_some(), cluster.outline.is_empty()));
         assert_eq!(kinds.collect::<Vec<_>>(), [(true, true), (false, false)]);
+    }
+
+    #[test]
+    fn has_glyphs_by_font() {
+        let runs = TextContext::default().glyphs("ab👋", &Style::default());
+        let [letters, emoji] = &runs[..] else {
+            panic!("{runs:?}");
+        };
+        let [a, b] = &letters.glyphs[..] else {
+            panic!("{letters:?}");
+        };
+        assert_eq!((a.x, a.y, b.y), (0.0, 0.0, 0.0));
+        assert!(b.x > 0.0 && letters.advance > f64::from(b.x));
+        assert_eq!(emoji.glyphs.len(), 1);
+        assert_ne!(letters.font.data.id(), emoji.font.data.id());
     }
 
     #[test]

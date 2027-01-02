@@ -8,13 +8,9 @@ use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 /// By the root views of their windows, and their numbers, which are greater for newer ones.
 pub type Shortcuts = BTreeMap<(i32, i32), Shortcut>;
 
-/// A window's newest shortcut for a key, if there's one. While typing, keys without Ctrl and
-/// the like belong to the text, unless a shortcut asks for them.
-pub fn find(shortcuts: &Shortcuts, window: i32, press: &Press, is_typing: bool) -> Option<i32> {
-    let Modifiers {
-        ctrl, alt, meta, ..
-    } = press.modifiers;
-    let is_for_text = is_typing && !ctrl && !alt && !meta;
+/// A window's newest shortcut for a key, if there's one. A key that belongs to what the user types
+/// in is only for shortcuts that ask for it.
+pub fn find(shortcuts: &Shortcuts, window: i32, press: &Press, is_for_text: bool) -> Option<i32> {
     let mut newest_first = shortcuts
         .range((window, i32::MIN)..=(window, i32::MAX))
         .rev();
@@ -170,6 +166,13 @@ impl Press<'_> {
         }
     }
 
+    /// The letter or digit whose key it is.
+    pub fn letter(&self) -> Option<char> {
+        ('a'..='z')
+            .chain('0'..='9')
+            .find(|wanted| self.types(*wanted))
+    }
+
     /// The letter or digit that's there on an American keyboard.
     fn american(&self) -> Option<char> {
         let PhysicalKey::Code(code) = self.physical else {
@@ -311,6 +314,24 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_letter_of_a_key() {
+        for (text, code, expected) in [
+            ("j", KeyCode::KeyC, Some('j')),
+            ("с", KeyCode::KeyC, Some('c')),
+            ("&", KeyCode::Digit1, Some('1')),
+            (";", KeyCode::Semicolon, None),
+        ] {
+            let press = Press {
+                logical: &typed(text),
+                unmodified: &typed(text),
+                physical: PhysicalKey::Code(code),
+                modifiers: NONE,
+            };
+            assert_eq!(press.letter(), expected, "{text}");
+        }
+    }
+
+    #[test]
     fn matches_symbols_however_they_are_typed() {
         check("?", SHIFT, ("?", "/"), KeyCode::Slash, true);
         check("?", NONE, ("/", "/"), KeyCode::Slash, false);
@@ -392,20 +413,20 @@ mod tests {
             ((1, 4), shortcut("Ctrl+ArrowDown", false)),
         ]);
         let down = Key::Named(NamedKey::ArrowDown);
-        let found = |modifiers, is_typing| {
+        let found = |modifiers, is_for_text| {
             let press = Press {
                 logical: &down,
                 unmodified: &down,
                 physical: PhysicalKey::Code(KeyCode::ArrowDown),
                 modifiers,
             };
-            find(&shortcuts, 1, &press, is_typing)
+            find(&shortcuts, 1, &press, is_for_text)
         };
         assert_eq!(found(NONE, false), Some(2));
         assert_eq!(found(NONE, true), Some(1));
         assert_eq!(found(SHIFT, false), Some(3));
         assert_eq!(found(SHIFT, true), None);
-        assert_eq!(found(CTRL, true), Some(4));
+        assert_eq!(found(CTRL, false), Some(4));
     }
 
     #[test]

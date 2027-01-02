@@ -12,8 +12,9 @@ use peniko::{
     kurbo::{Point, Size, Vec2},
 };
 use thinpane_text::{
-    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, Line, LineBreak, LineStyle,
-    Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment, follow_change,
+    Alignment, BaseDirection, Bounds, Decoration, Ellipsize, FontFile, Glyphs, Line, LineBreak,
+    LineStyle, Paragraph, Run, Shadow, Style, TextLayout, Transform, VerticalAlignment,
+    follow_change,
 };
 
 use crate::ffi::{
@@ -127,6 +128,11 @@ impl TextContext {
     /// Lays out text in a single line, for components that draw it themselves.
     pub fn line(&self, text: &str, style: &Style) -> Line {
         self.0.lock().unwrap().line(text, style)
+    }
+
+    /// The same, to draw it as text.
+    pub fn glyphs(&self, text: &str, style: &Style) -> Vec<Glyphs> {
+        self.0.lock().unwrap().glyphs(text, style)
     }
 
     pub(crate) fn layout(
