@@ -1,0 +1,23 @@
+[package]
+name = "terminal"
+description = "A terminal with the user's shell"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "terminal"
+path = "src/main.rs"
+# All its tests are in `tests`.
+test = false
+
+[dependencies]
+portable-pty = "0.9.0"
+thinpane = { path = "../../packages/thinpane/crates/thinpane" }
+thinpane-terminal = { path = "../../packages/terminal" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+test-bundle = { path = "../../tests/test-bundle" }
+thinpane-testing = { path = "../../packages/thinpane/crates/testing" }

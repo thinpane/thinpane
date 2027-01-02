@@ -230,6 +230,21 @@ importers:
         specifier: workspace:*
         version: link:../../packages/thinpane
 
+  examples/terminal:
+    dependencies:
+      '@thinpane/terminal':
+        specifier: workspace:*
+        version: link:../../packages/terminal
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-native:
+        specifier: 'catalog:'
+        version: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
+      thinpane:
+        specifier: workspace:*
+        version: link:../../packages/thinpane
+
   packages/clipboard:
     dependencies:
       react-native:
@@ -299,6 +314,25 @@ importers:
         specifier: workspace:*
         version: link:../thinpane
 
+  packages/terminal:
+    dependencies:
+      react-native:
+        specifier: 'catalog:'
+        version: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
+      thinpane:
+        specifier: workspace:*
+        version: link:../thinpane
+    devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+
   packages/thinpane:
     dependencies:
       '@react-native/codegen':
@@ -359,6 +393,9 @@ importers:
       '@thinpane/sqlite':
         specifier: workspace:*
         version: link:../../packages/sqlite
+      '@thinpane/terminal':
+        specifier: workspace:*
+        version: link:../../packages/terminal
       lucide-react-native:
         specifier: 1.96.0
         version: 1.96.0(@types/react@19.3.4)(react-native-svg@15.16.2(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)

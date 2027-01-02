@@ -18,6 +18,8 @@ import House from 'lucide-react-native/icons/house';
 import Settings from 'lucide-react-native/icons/settings';
 import {Window} from 'thinpane';
 
+import './terminal';
+
 // Made up, and always the same.
 const NAMES = ['Ada', 'Bruno', 'Chiara', 'Dmitri', 'Eleni'];
 const COLORS = ['#c03d33', '#4fad2d', '#d09306', '#168acd', '#8544d6'];

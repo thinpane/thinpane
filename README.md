@@ -63,7 +63,7 @@ Most of React Native works. What's missing so far:
   [`@thinpane/svg`](packages/svg), and [`@thinpane/clipboard`](packages/clipboard),
   [`@thinpane/file-system`](packages/file-system),
   [`@thinpane/secure-store`](packages/secure-store) and [`@thinpane/sqlite`](packages/sqlite) are
-  like Expo's.
+  like Expo's. [`@thinpane/terminal`](packages/terminal) shows terminals, only on Linux so far.
 
 ## Try it
 

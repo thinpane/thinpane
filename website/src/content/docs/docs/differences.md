@@ -31,6 +31,8 @@ Some packages have the same API as Expo's:
 - [`@thinpane/secure-store`](/docs/secrets/) instead of `expo-secure-store`.
 - [`@thinpane/sqlite`](/docs/databases/) instead of `expo-sqlite`.
 
+[`@thinpane/terminal`](/docs/terminals/) shows terminals, with an API of its own.
+
 A native component that isn't there is shown as a plain view, and the terminal says so. A native
 module that isn't there makes `getEnforcing` throw, often when the library is imported.
 

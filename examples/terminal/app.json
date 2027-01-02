@@ -1,0 +1,6 @@
+{
+  "id": "org.thinpane.terminal",
+  "name": "Terminal",
+  "icon": "../../assets/logo/logo.png",
+  "linux": {"categories": ["System", "TerminalEmulator"]}
+}

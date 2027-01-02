@@ -70,6 +70,14 @@ function findInRepository(folder) {
   return current;
 }
 
+// Each file has the license of something, and its name.
+function ofFolder(folder) {
+  return fs.readdirSync(folder).map(file => ({
+    name: path.basename(file, '.txt'),
+    texts: [read(path.join(folder, file))],
+  }));
+}
+
 // Of the packages in a program, which `cargo metadata` lists.
 function ofCargo({packages, resolve}, manifest) {
   const byId = new Map(packages.map(each => [each.id, each]));
@@ -88,13 +96,15 @@ function ofCargo({packages, resolve}, manifest) {
     }
   };
   add(packages.find(each => each.manifest_path === manifest).id);
-  // Those without a source are the app's own, or in npm packages.
-  return Array.from(found, id => byId.get(id))
-    .filter(({source}) => source !== null)
-    .map(each => {
-      const folder = path.dirname(each.manifest_path);
-      return fromPackage(each, each.source.startsWith('git+') ? findInRepository(folder) : folder);
-    });
+  return Array.from(found, id => byId.get(id)).flatMap(each => {
+    const folder = path.dirname(each.manifest_path);
+    // Those without a source are the app's own, or in npm packages. They can come with libraries.
+    if (each.source === null) {
+      const licenses = path.join(folder, 'licenses');
+      return fs.existsSync(licenses) ? ofFolder(licenses) : [];
+    }
+    return fromPackage(each, each.source.startsWith('git+') ? findInRepository(folder) : folder);
+  });
 }
 
 // Of what the packages in C++ were made of. `outputs` has where each package has put it.
@@ -115,11 +125,7 @@ function ofCpp(outputs) {
     {name: 'dtoa', texts: [dtoa]},
     {name: 'Skia', texts: [read(path.join(outputs.get('skia-bindings'), 'skia/LICENSE_SKIA'))]},
   );
-  for (const file of fs.readdirSync(path.join(TEXTS, 'skia'))) {
-    const texts = [read(path.join(TEXTS, 'skia', file))];
-    entries.push({name: path.basename(file, '.txt'), texts});
-  }
-  return entries;
+  return entries.concat(ofFolder(path.join(TEXTS, 'skia')));
 }
 
 function ofRust() {

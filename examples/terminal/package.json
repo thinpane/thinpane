@@ -1,0 +1,17 @@
+{
+  "name": "terminal",
+  "description": "Runs your shell in a terminal",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "thinpane start",
+    "package": "thinpane package"
+  },
+  "dependencies": {
+    "@thinpane/terminal": "workspace:*",
+    "react": "catalog:",
+    "react-native": "catalog:",
+    "thinpane": "workspace:*"
+  }
+}

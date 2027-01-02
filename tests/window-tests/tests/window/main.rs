@@ -28,6 +28,7 @@ mod selection;
 mod sqlite;
 mod svg;
 mod system;
+mod terminal;
 mod text;
 mod text_input;
 mod title_bar;

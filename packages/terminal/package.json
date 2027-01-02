@@ -1,0 +1,39 @@
+{
+  "name": "@thinpane/terminal",
+  "description": "Shows terminals in Thinpane apps",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/terminal"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "files": [
+    "Cargo.toml",
+    "build.rs",
+    "js",
+    "!js/tsconfig.json",
+    "lib",
+    "licenses",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "tsc -p js"
+  },
+  "thinpane": {
+    "crate": "thinpane-terminal"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "catalog:",
+    "thinpane": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -22,6 +22,7 @@ import './sqlite';
 import './svg';
 import './system';
 import './text';
+import './terminal';
 import './text_input';
 import './title_bar';
 import './touch';

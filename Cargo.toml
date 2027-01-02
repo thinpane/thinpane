@@ -6,6 +6,7 @@ members = [
     "packages/secure-store",
     "packages/sqlite",
     "packages/svg",
+    "packages/terminal",
     "packages/thinpane/crates/*",
     "tests/*",
 ]

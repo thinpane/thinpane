@@ -1,6 +1,7 @@
 target
 node_modules
 /packages/*/js/types
+/packages/terminal/lib
 /packages/thinpane/js/patched
 /tests/window-tests/app/edited
 /website/dist

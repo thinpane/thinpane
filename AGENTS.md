@@ -63,6 +63,19 @@ Podman or Docker:
 cargo test -- --ignored
 ```
 
+`packages/terminal` needs Ghostty's terminal, which isn't in Git. Build it once in a new clone, with
+Zig 0.17.1 and bindgen (`cargo install bindgen-cli`):
+
+```sh
+packages/terminal/ghostty/build.sh
+```
+
+That's only for Linux. Elsewhere, or without it, leave out what needs it:
+
+```sh
+cargo test --workspace --exclude terminal --exclude thinpane-terminal --exclude window-tests
+```
+
 `pnpm install` sets up all of the npm packages here, as `pnpm-workspace.yaml` lists them. It also has
 the versions that several of them use. Pack ours with `pnpm pack`, which writes those into them.
 

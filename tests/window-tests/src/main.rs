@@ -50,6 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             thinpane_secure_store::native,
             thinpane_sqlite::native,
             thinpane_svg::native,
+            thinpane_terminal::native,
         ],
         ..App::default()
     })
