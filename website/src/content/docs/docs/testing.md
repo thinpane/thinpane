@@ -168,15 +168,18 @@ app.wait_for_element("Signed in");
 `answer_keyring` waits until the app needs the locked keyring. `Answer::Cancel` is for a user who
 doesn't unlock it, and `Keyring::missing()` for a desktop without any.
 
-[Notifications](/docs/notifications/) never get to the real desktop. Tests can check them, and close
-them like the user does:
+[Notifications](/docs/notifications/) never get to the real desktop. Tests can check them, and click
+or close them like the user does:
 
 ```rust
 let notification = app.wait_for_notification("Ada");
 assert_eq!(notification.body, "Lunch?");
-app.dismiss_notification("Ada");
-assert!(app.notifications().is_empty());
+app.click_notification_button("Ada", "Reply");
+app.wait_for_element(Field.named("Message"));
+assert!(app.is_focused());
 ```
+
+`click_notification` clicks outside its buttons, and `dismiss_notification` closes it.
 
 When something isn't there, tests print everything that is. They also fail when the app doesn't
 catch an error, unless they call `app.allow_errors()`.

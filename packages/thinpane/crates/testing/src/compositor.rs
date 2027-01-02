@@ -427,6 +427,12 @@ impl Compositor {
         self.give_keyboard(is_focused.then(|| self.surface().clone()));
     }
 
+    /// Lets a window of the app come to the front, for when the user clicks something outside it.
+    pub fn activation_token(&mut self) -> String {
+        let (token, _) = self.activation.create_external_token(None);
+        token.to_string()
+    }
+
     fn use_keyboard_in(&mut self, window: WlSurface) {
         if self.keyboard.current_focus().as_ref() != Some(&window) {
             self.give_keyboard(Some(window));
@@ -967,14 +973,23 @@ impl XdgActivationHandler for Compositor {
 
     fn request_activation(
         &mut self,
-        _: XdgActivationToken,
-        _: XdgActivationTokenData,
+        token: XdgActivationToken,
+        data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
+        self.activation.remove_token(&token);
         let mut windows = self.windows.values_mut();
-        if let Some(window) = windows.find(|window| *window.toplevel.wl_surface() == surface) {
+        let window = windows.find(|window| *window.toplevel.wl_surface() == surface);
+        let Some(window) = window else {
+            return;
+        };
+        // Apps can make tokens themselves, which are only worth this.
+        if data.client_id.is_some() {
             window.wants_attention = true;
+            return;
         }
+        window.is_minimized = false;
+        self.use_keyboard_in(surface);
     }
 }
 

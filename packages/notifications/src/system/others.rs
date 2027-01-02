@@ -2,9 +2,11 @@
 
 use thinpane_native::Error;
 
-use crate::Notification;
+use crate::{Notification, Responses};
 
 pub const IS_SUPPORTED: bool = false;
+
+pub fn tell(_: &Responses) {}
 
 pub fn show(_: Notification) -> Result<(), Error> {
     Err("notifications only work on Linux so far".into())

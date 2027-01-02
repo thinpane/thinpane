@@ -3,6 +3,8 @@
 use thinpane_testing::{App, Notification, Role::Button};
 
 use crate::open;
+#[cfg(debug_assertions)]
+use crate::{development::open_other, output};
 
 /// Does things one after the other, and checks how they end.
 #[track_caller]
@@ -38,6 +40,7 @@ fn shows_notifications() {
         image: None,
         sound: None,
         urgency: Some(1),
+        buttons: Vec::new(),
     };
     assert_eq!(
         app.notifications(),
@@ -91,6 +94,67 @@ fn dismisses_notifications() {
 }
 
 #[test]
+fn tells_what_the_user_clicks() {
+    let mut app = open("Notifications", 500, 1000);
+    check(
+        &mut app,
+        &[
+            ("Categories", "message"),
+            ("Unknown category", "unknown"),
+            ("Message", "message"),
+        ],
+    );
+    assert!(app.wait_for_notification("Unknown").buttons.is_empty());
+    let message = app.wait_for_notification("Message");
+    assert_eq!(message.buttons, ["Open", "Read", "Other"]);
+
+    app.focus(false);
+    app.click_notification_button("Message", "Read");
+    app.wait_for_element("4. Clicked: message {\"chat\":7} read");
+    assert!(!app.is_focused());
+    assert_eq!(titles(&app), ["Unknown"]);
+
+    app.click_notification("Unknown");
+    app.wait_for_element("5. Clicked: unknown {} itself");
+    assert!(app.is_focused());
+
+    for (index, (button, action)) in [("Open", "open"), ("Other", "default")].iter().enumerate() {
+        app.click_on(Button.named("Message"));
+        app.wait_for_notification("Message");
+        app.focus(false);
+        app.click_notification_button("Message", button);
+        let result = format!(
+            "{}. Clicked: message {{\"chat\":7}} {action}",
+            7 + index * 2
+        );
+        app.wait_for_element(result.as_str());
+        assert!(app.is_focused());
+    }
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn keeps_notifications_when_it_reloads() {
+    let printed = output("reload-notifications.log");
+    let mut app = open_other(
+        "app/notifications.js",
+        "Notifications",
+        &printed,
+        (500, 1000),
+    );
+    check(
+        &mut app,
+        &[("Categories", "message"), ("Message", "message")],
+    );
+    app.click_on(Button.named("Reload"));
+    app.wait_until_gone("1. Categories: message");
+    check(&mut app, &[("Presented", "Message {\"chat\":7}")]);
+    app.click_notification_button("Message", "Read");
+    app.wait_for_element("2. Clicked: message {\"chat\":7} read");
+    assert!(app.close().success());
+}
+
+#[test]
 fn says_what_it_cannot_show() {
     let mut app = open("Notifications", 500, 800);
     check(
@@ -101,6 +165,10 @@ fn says_what_it_cannot_show() {
             (
                 "Own sound",
                 "Notifications can only have the sound \"default\"",
+            ),
+            (
+                "Text button",
+                "Buttons of notifications can't ask for a text",
             ),
         ],
     );

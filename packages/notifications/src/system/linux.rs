@@ -1,5 +1,7 @@
 //! Asks the program of the desktop that shows notifications.
 
+mod activation;
+
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},
@@ -12,10 +14,13 @@ use zbus::{
     zvariant::Value,
 };
 
-use crate::{Notification, Urgency};
+use crate::{Button, Notification, Responses, Urgency};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
+
+/// The action of a click that isn't on a button. Those of buttons are their indexes.
+const CLICK: &str = "default";
 
 pub const IS_SUPPORTED: bool = true;
 
@@ -23,6 +28,7 @@ pub const IS_SUPPORTED: bool = true;
 static STATE: Mutex<State> = Mutex::new(State {
     desktop: None,
     shown: Vec::new(),
+    responses: None,
 });
 
 struct State {
@@ -30,6 +36,8 @@ struct State {
     desktop: Option<Desktop>,
     /// The oldest is the first.
     shown: Vec<Shown>,
+    /// Those of the app since it loaded last.
+    responses: Option<Responses>,
 }
 
 #[derive(Clone)]
@@ -45,6 +53,12 @@ struct Shown {
     /// The desktop's.
     id: u32,
     json: String,
+    buttons: Vec<Button>,
+}
+
+/// Sends what the user clicks to these from now on.
+pub fn tell(responses: &Responses) {
+    state().responses = Some(responses.clone());
 }
 
 pub fn show(notification: Notification) -> Result<(), Error> {
@@ -83,7 +97,14 @@ pub fn show(notification: Notification) -> Result<(), Error> {
     let replaced_id = replaced.map_or(0, |index| state.shown[index].id);
     // The desktop has the app's own.
     let icon = "";
-    let actions: [&str; 0] = [];
+    let indexes: Vec<_> = (0..notification.buttons.len())
+        .map(|index| index.to_string())
+        .collect();
+    // Desktops don't show the text of the first.
+    let mut actions = vec![CLICK, ""];
+    for (index, button) in indexes.iter().zip(&notification.buttons) {
+        actions.extend([index, button.title.as_str()]);
+    }
     let default_time = -1;
     let id: u32 = desktop
         .proxy
@@ -95,7 +116,7 @@ pub fn show(notification: Notification) -> Result<(), Error> {
                 icon,
                 &notification.title,
                 body,
-                &actions[..],
+                actions,
                 hints,
                 default_time,
             ),
@@ -109,6 +130,7 @@ pub fn show(notification: Notification) -> Result<(), Error> {
         identifier: notification.identifier,
         id,
         json: notification.json,
+        buttons: notification.buttons,
     });
     Ok(())
 }
@@ -156,14 +178,14 @@ fn connect() -> Result<Desktop, Error> {
     let connect = || {
         let proxy = Proxy::new(&Connection::session()?, SERVICE, PATH, SERVICE)?;
         let capabilities: Vec<String> = proxy.call("GetCapabilities", &())?;
-        let closed = proxy.receive_signal("NotificationClosed")?;
-        zbus::Result::Ok((proxy, capabilities, closed))
+        let signals = proxy.receive_all_signals()?;
+        zbus::Result::Ok((proxy, capabilities, signals))
     };
-    let (proxy, capabilities, closed) =
+    let (proxy, capabilities, signals) =
         connect().map_err(|error| format!("the desktop shows no notifications: {error}"))?;
     thread::Builder::new()
         .name("notifications".to_owned())
-        .spawn(move || forget_closed(closed))?;
+        .spawn(move || listen(signals))?;
     Ok(Desktop {
         proxy,
         has_markup: capabilities.iter().any(|name| name == "body-markup"),
@@ -171,12 +193,57 @@ fn connect() -> Result<Desktop, Error> {
 }
 
 /// Runs until the app ends.
-fn forget_closed(closed: SignalIterator) {
-    for message in closed {
-        let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() else {
-            continue;
+fn listen(signals: SignalIterator) {
+    // For which notification, and what lets a window come to the front. It's sent before the click.
+    let mut token: Option<(u32, String)> = None;
+    for message in signals {
+        let header = message.header();
+        let body = message.body();
+        match header.member().map(|name| name.as_str()) {
+            Some("ActivationToken") => token = body.deserialize().ok(),
+            Some("ActionInvoked") => {
+                let token = token.take();
+                if let Ok((id, action)) = body.deserialize::<(u32, String)>() {
+                    let token = token.filter(|(other, _)| *other == id);
+                    respond(id, &action, token.map(|(_, token)| token));
+                }
+            }
+            Some("NotificationClosed") => {
+                if let Ok((id, _reason)) = body.deserialize::<(u32, u32)>() {
+                    state().shown.retain(|shown| shown.id != id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn respond(id: u32, action: &str, token: Option<String>) {
+    let state = state();
+    // Some desktops tell all apps about all notifications.
+    let Some(shown) = state.shown.iter().find(|shown| shown.id == id) else {
+        return;
+    };
+    let button = if action == CLICK {
+        None
+    } else {
+        let index = action.parse::<usize>().ok();
+        let Some(button) = index.and_then(|index| shown.buttons.get(index)) else {
+            return;
         };
-        state().shown.retain(|shown| shown.id != id);
+        Some(button.clone())
+    };
+    let json = shown.json.clone();
+    let responses = state.responses.clone();
+    drop(state);
+
+    let opens_app = button.as_ref().is_none_or(|button| button.opens_app);
+    if opens_app && let Some(token) = token {
+        activation::activate_window(token);
+    }
+    if let Some(responses) = responses {
+        // It fails while the app reloads or ends, when nothing wants to know.
+        let _ = responses.emit((json, button.map(|button| button.identifier)));
     }
 }
 

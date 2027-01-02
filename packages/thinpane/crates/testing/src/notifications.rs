@@ -9,12 +9,16 @@ use std::{
 use zbus::{
     Connection, Message,
     connection::Builder,
+    export::serde::Serialize,
     interface,
-    zvariant::{OwnedValue, Value},
+    zvariant::{DynamicType, OwnedValue, Value},
 };
 
 /// The program, and the name its messages come from.
 pub(crate) const SERVICE: (&str, &str) = ("org.freedesktop.Notifications", ":1.1");
+
+/// The action of a click that isn't on a button.
+const CLICK: &str = "default";
 
 const PATH: &str = "/org/freedesktop/Notifications";
 
@@ -36,6 +40,8 @@ pub struct Notification {
     pub sound: Option<bool>,
     /// 0 is low, 1 normal and 2 critical.
     pub urgency: Option<u8>,
+    /// What's on them.
+    pub buttons: Vec<String>,
 }
 
 /// Those that are there.
@@ -54,6 +60,8 @@ struct Shown {
     /// Who hears what happens to it.
     app: Connection,
     notification: Notification,
+    /// What the app knows a click by, and those on the buttons.
+    actions: Vec<(String, String)>,
 }
 
 impl Notifications {
@@ -77,6 +85,36 @@ impl Notifications {
         Ok(true)
     }
 
+    /// Does what the user does, on a button or elsewhere. The token lets a window of the app come
+    /// to the front. Returns false if there's no such notification, or it can't be clicked there.
+    pub async fn click(
+        &self,
+        title: &str,
+        button: Option<&str>,
+        token: &str,
+    ) -> zbus::Result<bool> {
+        let action = |shown: &Shown| {
+            let mut actions = shown.actions.iter();
+            let action = actions.find(|(name, text)| match button {
+                Some(button) => name != CLICK && text == button,
+                None => name == CLICK,
+            });
+            action.map(|(name, _)| name.clone())
+        };
+        let clicked =
+            self.take(|shown| shown.notification.title == title && action(shown).is_some());
+        let Some(clicked) = clicked else {
+            return Ok(false);
+        };
+        let action = action(&clicked).expect("it was found by it");
+        clicked
+            .send("ActivationToken", &(clicked.id, token))
+            .await?;
+        clicked.send("ActionInvoked", &(clicked.id, action)).await?;
+        clicked.tell(BY_USER).await?;
+        Ok(true)
+    }
+
     fn take(&self, is_meant: impl Fn(&Shown) -> bool) -> Option<Shown> {
         let mut known = self.0.lock().unwrap();
         let index = known.shown.iter().position(is_meant)?;
@@ -86,9 +124,13 @@ impl Notifications {
 
 impl Shown {
     async fn tell(&self, reason: u32) -> zbus::Result<()> {
-        let message = Message::signal(PATH, SERVICE.0, "NotificationClosed")?
+        self.send("NotificationClosed", &(self.id, reason)).await
+    }
+
+    async fn send(&self, signal: &str, about: &(impl Serialize + DynamicType)) -> zbus::Result<()> {
+        let message = Message::signal(PATH, SERVICE.0, signal)?
             .sender(SERVICE.1)?
-            .build(&(self.id, reason))?;
+            .build(about)?;
         self.app.send(&message).await
     }
 }
@@ -107,7 +149,7 @@ impl Notifications {
         _icon: &str,
         title: String,
         body: &str,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         _time: i32,
         #[zbus(connection)] app: &Connection,
@@ -116,6 +158,9 @@ impl Notifications {
         let is_silent = hints
             .get("suppress-sound")
             .is_some_and(|hint| **hint == Value::from(true));
+        let (actions, _) = actions.as_chunks();
+        let actions: Vec<_> = actions.iter().cloned().map(<(_, _)>::from).collect();
+        let buttons = actions.iter().filter(|(name, _)| name != CLICK);
         let notification = Notification {
             app_name,
             app_id: text("desktop-entry").map(str::to_owned),
@@ -128,11 +173,13 @@ impl Notifications {
                 text("sound-name").map(|_| true)
             },
             urgency: hints.get("urgency").and_then(|hint| hint.try_into().ok()),
+            buttons: buttons.map(|(_, text)| text.clone()).collect(),
         };
         let mut known = self.0.lock().unwrap();
         let mut shown = known.shown.iter_mut();
         if let Some(shown) = shown.find(|shown| shown.id == replaces_id) {
             shown.notification = notification;
+            shown.actions = actions;
             return replaces_id;
         }
         known.count += 1;
@@ -141,6 +188,7 @@ impl Notifications {
             id,
             app: app.clone(),
             notification,
+            actions,
         });
         id
     }

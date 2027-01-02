@@ -668,6 +668,26 @@ impl App {
         self.desktop().dismiss_notification(title);
     }
 
+    /// Clicks on the notification with this title, which closes it. The app's window gets the
+    /// keyboard if it asks for it then.
+    #[track_caller]
+    pub fn click_notification(&mut self, title: &str) {
+        self.click_notification_on(title, None);
+    }
+
+    /// The same on one of its buttons.
+    #[track_caller]
+    pub fn click_notification_button(&mut self, title: &str, button: &str) {
+        self.click_notification_on(title, Some(button));
+    }
+
+    #[track_caller]
+    fn click_notification_on(&mut self, title: &str, button: Option<&str>) {
+        self.wait_for_notification(title);
+        let token = self.compositor.activation_token();
+        self.desktop().click_notification(title, button, &token);
+    }
+
     #[track_caller]
     fn desktop(&self) -> &Desktop {
         let desktop = self.desktop.as_ref();
@@ -677,6 +697,11 @@ impl App {
     /// Gives the window the keyboard, which it has at first, or takes it away.
     pub fn focus(&mut self, is_focused: bool) {
         self.compositor.focus_window(is_focused);
+    }
+
+    /// Whether the window has the keyboard.
+    pub fn is_focused(&self) -> bool {
+        self.compositor.focused_window() == Some(self.compositor.current)
     }
 
     /// Turns the mouse wheel down by a number of clicks.

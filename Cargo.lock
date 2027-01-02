@@ -4755,6 +4755,9 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "thinpane-native",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 

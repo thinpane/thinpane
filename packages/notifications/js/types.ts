@@ -18,12 +18,15 @@ export interface NotificationContentInput {
   /** The address of a file, which starts with `file://`. */
   image?: string;
   priority?: `${NotificationPriority}`;
+  /** Has the buttons of this category. */
+  categoryIdentifier?: string | null;
 }
 
 export interface NotificationContent extends NotificationContentInput {
   title: string | null;
   body: string | null;
   data: Record<string, unknown>;
+  categoryIdentifier: string | null;
 }
 
 export interface NotificationRequestInput {
@@ -44,6 +47,30 @@ export interface Notification {
   /** When it was shown, like `Date.now()`. */
   date: number;
   request: NotificationRequest;
+}
+
+/** A button. */
+export interface NotificationAction {
+  /** What the app knows it by. */
+  identifier: string;
+  buttonTitle: string;
+  options?: {
+    /** Whether it also brings the app to the front, which is the default. */
+    opensAppToForeground?: boolean;
+  };
+}
+
+/** Buttons that notifications can have. */
+export interface NotificationCategory {
+  identifier: string;
+  actions: NotificationAction[];
+}
+
+/** What the user did with a notification. */
+export interface NotificationResponse {
+  notification: Notification;
+  /** The button's, or `DEFAULT_ACTION_IDENTIFIER` for a click elsewhere. */
+  actionIdentifier: string;
 }
 
 export enum PermissionStatus {

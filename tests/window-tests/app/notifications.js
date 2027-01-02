@@ -1,5 +1,5 @@
-import {useState} from 'react';
-import {AppRegistry, Button, Text, View} from 'react-native';
+import {useEffect, useState} from 'react';
+import {AppRegistry, Button, DevSettings, Text, View} from 'react-native';
 import * as Notifications from '@thinpane/notifications';
 
 function show(content, identifier) {
@@ -13,6 +13,18 @@ async function presented() {
   );
   return texts.join(', ') || 'none';
 }
+
+const CATEGORIES = [
+  {
+    identifier: 'message',
+    actions: [
+      {identifier: 'open', buttonTitle: 'Open'},
+      {identifier: 'read', buttonTitle: 'Read', options: {opensAppToForeground: false}},
+      // Desktops know a click outside the buttons by this.
+      {identifier: 'default', buttonTitle: 'Other'},
+    ],
+  },
+];
 
 const ACTIONS = {
   Permission: async () => (await Notifications.requestPermissionsAsync()).status,
@@ -43,6 +55,19 @@ const ACTIONS = {
     }
     return presented();
   },
+  Categories: async () => {
+    await Notifications.setNotificationCategoriesAsync([{identifier: 'old', actions: []}]);
+    await Notifications.setNotificationCategoriesAsync(CATEGORIES);
+    const categories = await Notifications.getNotificationCategoriesAsync();
+    return categories.map(({identifier}) => identifier).join();
+  },
+  Message: () => show({title: 'Message', data: {chat: 7}, categoryIdentifier: 'message'}, 'message'),
+  'Unknown category': () => show({title: 'Unknown', categoryIdentifier: 'old'}, 'unknown'),
+  'Text button': () =>
+    Notifications.setNotificationCategoriesAsync([
+      {identifier: 'text', actions: [{identifier: 'a', buttonTitle: 'A', textInput: {}}]},
+    ]),
+  Reload: () => DevSettings.reload(),
   Later: () =>
     Notifications.scheduleNotificationAsync({content: {title: 'Later'}, trigger: {seconds: 1}}),
   'Web image': () => show({image: 'https://example.com/a.png'}),
@@ -60,6 +85,20 @@ function NotificationsApp() {
     }
     setResults(old => [...old, `${name}: ${result}`]);
   };
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      ({actionIdentifier, notification: {request}}) => {
+        const isDefault = actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER;
+        const action = isDefault ? 'itself' : actionIdentifier;
+        const {data} = request.content;
+        setResults(old => [
+          ...old,
+          `Clicked: ${request.identifier} ${JSON.stringify(data)} ${action}`,
+        ]);
+      },
+    );
+    return () => subscription.remove();
+  }, []);
   return (
     <View>
       {Object.keys(ACTIONS).map(name => (

@@ -234,6 +234,15 @@ impl Desktop {
         assert!(is_dismissed, "{title:?} was closed meanwhile");
     }
 
+    /// Does what the user does.
+    pub fn click_notification(&self, title: &str, button: Option<&str>, token: &str) {
+        let clicked = self.notifications.click(title, button, token);
+        let clicked = self.runtime.block_on(clicked);
+        let is_clicked = clicked.expect("the app no longer listens");
+        let place = button.unwrap_or("outside its buttons");
+        assert!(is_clicked, "{title:?} can't be clicked on {place:?}");
+    }
+
     /// The one that was started, once the app has introduced itself.
     pub fn next_reader(&mut self) -> Option<ScreenReader> {
         self.readers.try_recv().ok()
