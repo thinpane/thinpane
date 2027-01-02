@@ -1,6 +1,11 @@
 //! What the kernel knows about an app's use of the computer.
 
-use std::{collections::HashSet, fs, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    fs,
+    time::Duration,
+};
 
 /// How an app drew.
 pub struct Measurement {
@@ -21,7 +26,7 @@ impl Measurement {
         Self {
             frames,
             late,
-            cpu_ms: per_frame(after.cpu - before.cpu),
+            cpu_ms: per_frame(after.cpu_since(before).as_nanos() as u64),
             gpu_ms: per_frame(after.gpu - before.gpu),
             memory_mb: after.memory / 1024,
             gpu_memory_mb: after.gpu_memory / 1024,
@@ -32,7 +37,8 @@ impl Measurement {
 /// Times are in nanoseconds and sizes in kilobytes.
 #[derive(Default)]
 pub(crate) struct Usage {
-    cpu: u64,
+    /// By the numbers of the threads.
+    cpu: HashMap<OsString, u64>,
     gpu: u64,
     memory: u64,
     gpu_memory: u64,
@@ -40,15 +46,20 @@ pub(crate) struct Usage {
 
 impl Usage {
     pub fn cpu_since(&self, before: &Self) -> Duration {
-        Duration::from_nanos(self.cpu - before.cpu)
+        // What threads did that have ended since then isn't known.
+        let times = self.cpu.iter().map(|(thread, time)| {
+            let before = before.cpu.get(thread).copied();
+            time.saturating_sub(before.unwrap_or_default())
+        });
+        Duration::from_nanos(times.sum())
     }
 
     pub fn of(process: u32) -> Self {
         let mut usage = Self::default();
         for thread in fs::read_dir(format!("/proc/{process}/task")).unwrap() {
-            let stats = thread.unwrap().path().join("schedstat");
-            if let Ok(stats) = fs::read_to_string(stats) {
-                usage.cpu += number(&stats);
+            let thread = thread.unwrap();
+            if let Ok(stats) = fs::read_to_string(thread.path().join("schedstat")) {
+                usage.cpu.insert(thread.file_name(), number(&stats));
             }
         }
         let memory = fs::read_to_string(format!("/proc/{process}/smaps_rollup")).unwrap();
