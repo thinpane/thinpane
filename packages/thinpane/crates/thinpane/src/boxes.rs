@@ -354,7 +354,7 @@ impl Border {
                     transform,
                     color,
                     None,
-                    &side.area,
+                    &side.area(),
                     AntiAliasing::Disabled,
                 );
             }
@@ -417,7 +417,7 @@ impl Border {
         scene.push_clip_layer(Fill::EvenOdd, transform, &self.ring());
         for side in sides.iter().filter(|side| side.width > 0.0) {
             if let Some(color) = visible(side.color) {
-                scene.push_clip_layer(Fill::NonZero, transform, &side.area);
+                scene.push_clip_layer(Fill::NonZero, transform, &side.area());
                 scene.fill(
                     Fill::NonZero,
                     transform,
@@ -487,16 +487,10 @@ impl Border {
         ];
         let side = |index: usize, width: f64, color: u32, inwards: Vec2| {
             let next = (index + 1) % 4;
-            let mut area = BezPath::new();
-            area.move_to(corners[index]);
-            area.line_to(corners[next]);
-            area.line_to(meeting[next]);
-            area.line_to(meeting[index]);
-            area.close_path();
             Side {
                 width,
                 color,
-                area,
+                area: [corners[index], corners[next], meeting[next], meeting[index]],
                 start: corners[index],
                 end: corners[next],
                 inwards,
@@ -515,13 +509,27 @@ impl Border {
 struct Side {
     width: f64,
     color: u32,
-    /// The part of the frame that belongs to it.
-    area: BezPath,
+    /// The corners of the part of the frame that belongs to it.
+    area: [Point; 4],
     /// Its outer corners.
     start: Point,
     end: Point,
     /// The direction towards the view.
     inwards: Vec2,
+}
+
+impl Side {
+    /// Most borders don't need it, so it's only made for those that do.
+    fn area(&self) -> BezPath {
+        let [first, rest @ ..] = self.area;
+        let mut area = BezPath::new();
+        area.move_to(first);
+        for point in rest {
+            area.line_to(point);
+        }
+        area.close_path();
+        area
+    }
 }
 
 /// The color, unless it's transparent.
