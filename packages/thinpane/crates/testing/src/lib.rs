@@ -30,6 +30,7 @@ mod key;
 mod keyring;
 mod log;
 mod measure;
+mod notifications;
 mod picture;
 mod screen_reader;
 mod session;
@@ -71,6 +72,7 @@ pub use key::Key;
 pub use keyring::{Answer, Keyring};
 pub use measure::Measurement;
 use measure::Usage;
+pub use notifications::Notification;
 pub use picture::Picture;
 use screen_reader::Desktop;
 pub use screen_reader::{Act, By, ScreenReader};
@@ -620,11 +622,7 @@ impl App {
     /// Runs the app until it needs the locked keyring, and does what the user does then.
     #[track_caller]
     pub fn answer_keyring(&mut self, answer: Answer) {
-        let desktop = self.desktop.as_ref();
-        let keyring = desktop
-            .expect("the test's own bus has no keyring")
-            .keyring()
-            .clone();
+        let keyring = self.desktop().keyring().clone();
         let mut asking = None;
         self.run_until(
             || {
@@ -633,9 +631,47 @@ impl App {
             },
             || "the app never asked to unlock the keyring".to_owned(),
         );
-        if let (Some(desktop), Some(app)) = (&self.desktop, asking) {
-            desktop.answer_keyring(&app, answer);
+        if let Some(app) = asking {
+            self.desktop().answer_keyring(&app, answer);
         }
+    }
+
+    /// Runs the app until the user sees a notification with this title.
+    #[track_caller]
+    pub fn wait_for_notification(&mut self, title: &str) -> Notification {
+        let notifications = self.desktop().notifications().clone();
+        let mut found = None;
+        self.run_until(
+            || {
+                let mut shown = notifications.shown().into_iter();
+                found = shown.find(|notification| notification.title == title);
+                found.is_some()
+            },
+            || {
+                let shown = notifications.shown();
+                format!("there's no notification {title:?}, only {shown:#?}")
+            },
+        );
+        found.expect("it was found")
+    }
+
+    /// Those that the user sees now, with the oldest first.
+    #[track_caller]
+    pub fn notifications(&self) -> Vec<Notification> {
+        self.desktop().notifications().shown()
+    }
+
+    /// Closes the notification with this title, like the user does.
+    #[track_caller]
+    pub fn dismiss_notification(&mut self, title: &str) {
+        self.wait_for_notification(title);
+        self.desktop().dismiss_notification(title);
+    }
+
+    #[track_caller]
+    fn desktop(&self) -> &Desktop {
+        let desktop = self.desktop.as_ref();
+        desktop.expect("the test has a bus of its own, without other programs")
     }
 
     /// Gives the window the keyboard, which it has at first, or takes it away.

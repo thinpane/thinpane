@@ -21,6 +21,7 @@ mod libraries;
 mod list;
 mod modal;
 mod network;
+mod notifications;
 mod paste;
 mod scroll;
 mod secure_store;

@@ -1,0 +1,17 @@
+[package]
+name = "thinpane-notifications"
+description = "Shows notifications of Thinpane apps"
+version = "0.0.0"
+# Not the workspace's, as apps have this package without it.
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# Apps get it from their `thinpane` package. See `cargo/config.toml` there.
+thinpane-native = "0.0.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "tokio"] }

@@ -27,6 +27,7 @@ serde_json = "1"
 thinpane = { path = "../../packages/thinpane/crates/thinpane" }
 thinpane-clipboard = { path = "../../packages/clipboard" }
 thinpane-file-system = { path = "../../packages/file-system" }
+thinpane-notifications = { path = "../../packages/notifications" }
 thinpane-secure-store = { path = "../../packages/secure-store" }
 thinpane-sqlite = { path = "../../packages/sqlite" }
 thinpane-svg = { path = "../../packages/svg" }

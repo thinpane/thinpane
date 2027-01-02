@@ -5,6 +5,7 @@
     "@legendapp/list": "3.10.0",
     "@thinpane/clipboard": "workspace:*",
     "@thinpane/file-system": "workspace:*",
+    "@thinpane/notifications": "workspace:*",
     "@thinpane/secure-store": "workspace:*",
     "@thinpane/sqlite": "workspace:*",
     "@thinpane/terminal": "workspace:*",

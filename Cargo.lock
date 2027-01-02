@@ -4750,6 +4750,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "thinpane-notifications"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "thinpane-native",
+ "zbus",
+]
+
+[[package]]
 name = "thinpane-runtime"
 version = "0.0.0"
 dependencies = [
@@ -5568,6 +5577,7 @@ dependencies = [
  "thinpane-clipboard",
  "thinpane-file-system",
  "thinpane-network",
+ "thinpane-notifications",
  "thinpane-secure-store",
  "thinpane-sqlite",
  "thinpane-svg",

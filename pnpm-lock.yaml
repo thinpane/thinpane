@@ -273,6 +273,19 @@ importers:
         specifier: 'catalog:'
         version: 7.1.2
 
+  packages/notifications:
+    dependencies:
+      react-native:
+        specifier: 'catalog:'
+        version: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
+      thinpane:
+        specifier: workspace:*
+        version: link:../thinpane
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+
   packages/secure-store:
     dependencies:
       react-native:
@@ -387,6 +400,9 @@ importers:
       '@thinpane/file-system':
         specifier: workspace:*
         version: link:../../packages/file-system
+      '@thinpane/notifications':
+        specifier: workspace:*
+        version: link:../../packages/notifications
       '@thinpane/secure-store':
         specifier: workspace:*
         version: link:../../packages/secure-store

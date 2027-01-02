@@ -1,0 +1,33 @@
+{
+  "name": "@thinpane/notifications",
+  "description": "Shows notifications of Thinpane apps",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thinpane/thinpane.git",
+    "directory": "packages/notifications"
+  },
+  "main": "js/index.ts",
+  "types": "js/types/index.d.ts",
+  "files": [
+    "Cargo.toml",
+    "js",
+    "!js/tsconfig.json",
+    "src"
+  ],
+  "scripts": {
+    "prepare": "tsc -p js"
+  },
+  "thinpane": {
+    "crate": "thinpane-notifications"
+  },
+  "peerDependencies": {
+    "react-native": "catalog:",
+    "thinpane": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

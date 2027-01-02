@@ -34,7 +34,7 @@ fn use_packages(app: &Path) {
     replace(
         "App.tsx",
         "import",
-        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as SecureStore from '@thinpane/secure-store';\nimport * as SQLite from '@thinpane/sqlite';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
+        "import * as Clipboard from '@thinpane/clipboard';\nimport {Paths} from '@thinpane/file-system';\nimport * as Notifications from '@thinpane/notifications';\nimport * as SecureStore from '@thinpane/secure-store';\nimport * as SQLite from '@thinpane/sqlite';\nimport {Rect, Svg} from 'react-native-svg';\nimport",
     );
     replace("App.tsx", "<Button", SHAPE);
     replace(
@@ -42,6 +42,7 @@ fn use_packages(app: &Path) {
         "<Button",
         r#"<Button title="Copy" onPress={() => Clipboard.setStringAsync('a')} />
       <Button title="Save" onPress={() => SecureStore.setItemAsync('a', 'b')} />
+      <Button title="Tell" onPress={() => Notifications.scheduleNotificationAsync({content: {title: 'a'}, trigger: null})} />
       <Button title="Open" onPress={() => SQLite.openDatabaseAsync('a.db')} />
       <Button"#,
     );
@@ -68,6 +69,7 @@ fn opens() {
     for package in [
         "clipboard",
         "file-system",
+        "notifications",
         "secure-store",
         "sqlite",
         "svg",
@@ -105,6 +107,7 @@ fn opens() {
                 "thinpane-0.0.0.tgz",
                 "thinpane-clipboard-0.0.0.tgz",
                 "thinpane-file-system-0.0.0.tgz",
+                "thinpane-notifications-0.0.0.tgz",
                 "thinpane-secure-store-0.0.0.tgz",
                 "thinpane-sqlite-0.0.0.tgz",
                 "thinpane-svg-0.0.0.tgz",
@@ -124,8 +127,8 @@ fn opens() {
     assert!(linked.status.success());
     assert_eq!(
         String::from_utf8(linked.stdout).unwrap(),
-        "Linked 5 packages: @thinpane/clipboard, @thinpane/file-system, @thinpane/secure-store, \
-         @thinpane/sqlite, @thinpane/svg\n"
+        "Linked 6 packages: @thinpane/clipboard, @thinpane/file-system, @thinpane/notifications, \
+         @thinpane/secure-store, @thinpane/sqlite, @thinpane/svg\n"
     );
     // Kept, so that the next time is faster.
     let target = outputs.join("template");

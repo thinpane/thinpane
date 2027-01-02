@@ -62,6 +62,7 @@ Most of React Native works. What's missing so far:
 - Most libraries with native code of their own don't work. `react-native-svg` does, with
   [`@thinpane/svg`](packages/svg), and [`@thinpane/clipboard`](packages/clipboard),
   [`@thinpane/file-system`](packages/file-system),
+  [`@thinpane/notifications`](packages/notifications),
   [`@thinpane/secure-store`](packages/secure-store) and [`@thinpane/sqlite`](packages/sqlite) are
   like Expo's. [`@thinpane/terminal`](packages/terminal) shows terminals, only on Linux so far.
 

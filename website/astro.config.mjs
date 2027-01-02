@@ -26,6 +26,7 @@ export default defineConfig({
         'docs/clipboard',
         'docs/files',
         'docs/databases',
+        'docs/notifications',
         'docs/secrets',
         'docs/svg',
         'docs/terminals',

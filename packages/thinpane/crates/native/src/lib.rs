@@ -20,7 +20,7 @@ pub use peniko;
 // What the handles of a window are made of too.
 pub use raw_window_handle;
 
-pub use app::{Window, app_folder, app_id, window};
+pub use app::{Window, app_folder, app_id, app_name, window};
 pub use bytes::Bytes;
 pub use component::{Component, Nested, View};
 pub use context::{Context, Image, ImageSource, Redraw};
@@ -44,7 +44,7 @@ pub mod text {
 #[doc(hidden)]
 pub mod internal {
     pub use crate::{
-        app::{set_app_id, set_window},
+        app::{set_app, set_window},
         component::Element,
         context::Host,
         emitter::Event,

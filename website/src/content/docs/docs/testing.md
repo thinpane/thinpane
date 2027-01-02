@@ -112,7 +112,8 @@ npx thinpane drive start --env HOME="$HOME" --env LANGUAGE=it
 ```
 
 The app has an [empty keyring](/docs/secrets/) of its own, never the user's. It's forgotten when the
-app closes, even with `--files`.
+app closes, even with `--files`. Its [notifications](/docs/notifications/) aren't shown on the real
+desktop either.
 
 `thinpane start` and Cargo still use the usual folders, as only the app gets the others, and
 the variables. That's why a `runner` for Cargo isn't used here. What's after `--` gets them itself, so
@@ -166,6 +167,16 @@ app.wait_for_element("Signed in");
 
 `answer_keyring` waits until the app needs the locked keyring. `Answer::Cancel` is for a user who
 doesn't unlock it, and `Keyring::missing()` for a desktop without any.
+
+[Notifications](/docs/notifications/) never get to the real desktop. Tests can check them, and close
+them like the user does:
+
+```rust
+let notification = app.wait_for_notification("Ada");
+assert_eq!(notification.body, "Lunch?");
+app.dismiss_notification("Ada");
+assert!(app.notifications().is_empty());
+```
 
 When something isn't there, tests print everything that is. They also fail when the app doesn't
 catch an error, unless they call `app.allow_errors()`.

@@ -29,6 +29,7 @@ use crate::{
     bus::{self, Address},
     elements::{Area, Element, Elements, Query, Role, State},
     keyring::{self, Answer, Keyring},
+    notifications::{self, Notifications},
 };
 
 /// The programs that say where screen readers are and that apps introduce themselves to, and
@@ -122,11 +123,15 @@ async fn wait_for_answers(app: &Connection) {
     while timeout(Duration::from_millis(100), ask()).await.is_err() {}
 }
 
-/// A desktop where a screen reader can run, and with a keyring.
+/// The programs on the bus of the desktop.
+const SERVICES: &[bus::Service] = &[LAUNCHER, keyring::SERVICE, notifications::SERVICE];
+
+/// A desktop where a screen reader can run, with a keyring, and that shows notifications.
 pub(crate) struct Desktop {
     runtime: Runtime,
     status: Status,
     keyring: Keyring,
+    notifications: Notifications,
     /// Where the app talks to screen readers.
     readers: UnboundedReceiver<ScreenReader>,
 }
@@ -147,13 +152,15 @@ impl Desktop {
         let status = Status::default();
         let served = status.clone();
         let served_keyring = keyring.clone();
+        let notifications = Notifications::default();
+        let served_notifications = notifications.clone();
         runtime.spawn(async move {
             // Different parts of the app connect.
             let mut connections = Vec::new();
             loop {
-                let connection = bus::accept(&listener, &[LAUNCHER, keyring::SERVICE], |builder| {
-                    served_keyring
-                        .serve(builder)?
+                let connection = bus::accept(&listener, SERVICES, |builder| {
+                    served_notifications
+                        .serve(served_keyring.serve(builder)?)?
                         .serve_at(LAUNCHER_PATH, Launcher(accessibility.to_string()))?
                         .serve_at(LAUNCHER_PATH, served.clone())
                 })
@@ -185,6 +192,7 @@ impl Desktop {
             runtime,
             status,
             keyring,
+            notifications,
             readers,
         }
     }
@@ -213,6 +221,17 @@ impl Desktop {
     pub fn answer_keyring(&self, app: &Connection, answer: Answer) {
         let sent = self.runtime.block_on(self.keyring.answer(app, answer));
         sent.expect("the app no longer waits for the keyring");
+    }
+
+    pub fn notifications(&self) -> &Notifications {
+        &self.notifications
+    }
+
+    /// Does what the user does.
+    pub fn dismiss_notification(&self, title: &str) {
+        let dismissed = self.runtime.block_on(self.notifications.dismiss(title));
+        let is_dismissed = dismissed.expect("the app no longer listens");
+        assert!(is_dismissed, "{title:?} was closed meanwhile");
     }
 
     /// The one that was started, once the app has introduced itself.

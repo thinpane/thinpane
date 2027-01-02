@@ -14,6 +14,7 @@ import './list';
 import './libraries';
 import './modal';
 import './network';
+import './notifications';
 import './paste';
 import './scroll';
 import './secure_store';

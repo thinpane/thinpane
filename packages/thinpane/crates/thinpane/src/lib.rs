@@ -151,7 +151,7 @@ fn map(path: &Path) -> io::Result<Bytes> {
 /// makes the bundle each time instead.
 pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
     let details = Details::parse(app.details)?;
-    thinpane_native::internal::set_app_id(&details.id);
+    thinpane_native::internal::set_app(&details.id, &details.name);
     let folder = native::app_folder()?;
     let load = |path: &&Path| {
         let path = folder.join(path);

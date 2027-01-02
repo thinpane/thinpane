@@ -12,8 +12,14 @@ use raw_window_handle::{
     RawWindowHandle, WindowHandle,
 };
 
-static ID: OnceLock<String> = OnceLock::new();
+static DETAILS: OnceLock<Details> = OnceLock::new();
 static WINDOW: Mutex<Option<KnownWindow>> = Mutex::new(None);
+
+/// What's in the app's `app.json`.
+struct Details {
+    id: String,
+    name: String,
+}
 
 /// The one in its `app.json`, like `org.example.app`.
 ///
@@ -21,12 +27,28 @@ static WINDOW: Mutex<Option<KnownWindow>> = Mutex::new(None);
 ///
 /// If no app runs, like in tests of a module.
 pub fn app_id() -> &'static str {
-    ID.get().expect("no app runs")
+    &details().id
+}
+
+/// What users call it, from its `app.json`.
+///
+/// # Panics
+///
+/// If no app runs, like in tests of a module.
+pub fn app_name() -> &'static str {
+    &details().name
+}
+
+fn details() -> &'static Details {
+    DETAILS.get().expect("no app runs")
 }
 
 /// To be called before the app makes modules.
-pub fn set_app_id(id: &str) {
-    ID.get_or_init(|| id.to_owned());
+pub fn set_app(id: &str, name: &str) {
+    DETAILS.get_or_init(|| Details {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    });
 }
 
 /// The folder with the files that come with the app. It's the program's own, or `Resources` in

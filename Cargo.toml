@@ -3,6 +3,7 @@ members = [
     "examples/*",
     "packages/clipboard",
     "packages/file-system",
+    "packages/notifications",
     "packages/secure-store",
     "packages/sqlite",
     "packages/svg",

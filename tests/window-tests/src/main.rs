@@ -47,6 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             native,
             thinpane_clipboard::native,
             thinpane_file_system::native,
+            thinpane_notifications::native,
             thinpane_secure_store::native,
             thinpane_sqlite::native,
             thinpane_svg::native,
