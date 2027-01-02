@@ -1383,12 +1383,12 @@ dependencies = [
 [[patch.unused]]
 name = "anyrender"
 version = "0.16.0"
-source = "git+https://github.com/thinpane/anyrender?rev=734ab7c39f589b095429c702d147eb7d001334e5#734ab7c39f589b095429c702d147eb7d001334e5"
+source = "git+https://github.com/thinpane/anyrender?rev=686544183fcd4a95671cde1304719b6ffa992c7b#686544183fcd4a95671cde1304719b6ffa992c7b"
 
 [[patch.unused]]
 name = "anyrender_skia"
 version = "0.14.0"
-source = "git+https://github.com/thinpane/anyrender?rev=734ab7c39f589b095429c702d147eb7d001334e5#734ab7c39f589b095429c702d147eb7d001334e5"
+source = "git+https://github.com/thinpane/anyrender?rev=686544183fcd4a95671cde1304719b6ffa992c7b#686544183fcd4a95671cde1304719b6ffa992c7b"
 
 [[patch.unused]]
 name = "thinpane-native"

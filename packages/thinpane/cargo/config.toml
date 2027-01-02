@@ -29,8 +29,8 @@ libsqlite3-sys.opt-level = 2
 # See patches/README.md.
 [patch.crates-io]
 winit = { git = "https://github.com/thinpane/winit", rev = "8ed270743838a6280dd5a515e2c3bff238682de0" }
-anyrender = { git = "https://github.com/thinpane/anyrender", rev = "734ab7c39f589b095429c702d147eb7d001334e5" }
-anyrender_skia = { git = "https://github.com/thinpane/anyrender", rev = "734ab7c39f589b095429c702d147eb7d001334e5" }
+anyrender = { git = "https://github.com/thinpane/anyrender", rev = "686544183fcd4a95671cde1304719b6ffa992c7b" }
+anyrender_skia = { git = "https://github.com/thinpane/anyrender", rev = "686544183fcd4a95671cde1304719b6ffa992c7b" }
 
 # Packages for apps find this one by its name.
 thinpane-native = { path = "crates/native" }
