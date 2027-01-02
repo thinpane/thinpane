@@ -16,11 +16,12 @@ accesskit_xplat = { version = "0.2.3", default-features = false, features = [
 ] }
 anyrender = "0.16.0"
 anyrender_skia = "0.14.0"
-bytes = "1"
+bytes = "1.9"
 data-url = "0.3.2"
 dirs = "7.0.0"
 icu_locale = "2.4.1"
 kurbo = "0.13.1"
+memmap2 = "0.9.12"
 mime_guess = { version = "2.0.5", default-features = false }
 mundy = { version = "0.2.3", default-features = false, features = [
     "accent-color",

@@ -92,7 +92,7 @@ fn run(source: &str) -> (Runtime, Receiver<Event>) {
         Native::default(),
         None,
     );
-    runtime.load_script(source.as_bytes(), "test.js");
+    runtime.load_script(source.to_owned(), "test.js");
     (runtime, events)
 }
 
@@ -272,7 +272,7 @@ fn keeps_waiting_work_after_an_error() {
         throw new Error('broken');
     ");
     // It waits for the one above.
-    runtime.load_script(b"nativeLoggingHook('next', 1)", "next.js");
+    runtime.load_script("nativeLoggingHook('next', 1)", "next.js");
     assert!(matches!(next(&events), Event::Error(_)));
     assert_eq!(next_log(&events), "next");
 }

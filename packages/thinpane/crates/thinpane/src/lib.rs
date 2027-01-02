@@ -44,8 +44,10 @@ mod window_buttons;
 mod words;
 mod workers;
 
-use std::{error::Error, fs, path::Path};
+use std::{error::Error, fs::File, io, path::Path};
 
+use bytes::Bytes;
+use memmap2::Mmap;
 use thinpane_native::Native;
 use thinpane_text::FontFile;
 use url::Url;
@@ -136,6 +138,15 @@ impl Default for Background {
     }
 }
 
+/// Only the parts of the file that are used take memory, and the system can drop them again,
+/// as it can read them from the file. So it must not change while the app runs, like the
+/// program itself. Replacing it is fine, as the old one stays until it isn't used any more.
+fn map(path: &Path) -> io::Result<Bytes> {
+    // SAFETY: what's installed isn't changed in place, as the above says.
+    let map = unsafe { Mmap::map(&File::open(path)?) }?;
+    Ok(Bytes::from_owner(map))
+}
+
 /// Opens a window with an app, and runs until it's closed. In development mode, Metro
 /// makes the bundle each time instead.
 pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
@@ -155,7 +166,7 @@ pub fn run(app: &App) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let bundle = folder.join(app.bundle.unwrap_or(Path::new("index.bundle")));
-    let script = fs::read(&bundle)
+    let script = map(&bundle)
         .map_err(|error| format!("failed to read the bundle {}: {error}", bundle.display()))?;
     let url = Url::from_file_path(&bundle).expect("absolute paths have URLs");
     event_loop::run(app, &details, &fonts, &url, Some(script))?;

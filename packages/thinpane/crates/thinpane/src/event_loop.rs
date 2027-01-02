@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use bytes::Bytes;
 use thinpane_cache::Cache;
 use thinpane_native::Native;
 use thinpane_network::Client;
@@ -57,7 +58,7 @@ pub fn run(
     details: &Details,
     fonts: &[FontFile],
     url: &Url,
-    script: Option<Vec<u8>>,
+    script: Option<Bytes>,
 ) -> Result<(), EventLoopError> {
     // The event loop sleeps until there's an event, and a frame is drawn only
     // when one was requested.
@@ -110,7 +111,7 @@ struct Host<'a> {
     details: &'a Details,
     fonts: &'a [FontFile],
     /// In development mode it's sent by Metro instead, and then the app starts.
-    script: Option<Vec<u8>>,
+    script: Option<Bytes>,
     url: &'a Url,
     /// In development mode.
     server: Option<DevServer>,
@@ -188,7 +189,7 @@ struct StartedApp {
 
 impl Host<'_> {
     /// Without a script, there's a window but no app.
-    fn open(&self, event_loop: &dyn ActiveEventLoop, script: Option<&[u8]>) -> RunningApp {
+    fn open(&self, event_loop: &dyn ActiveEventLoop, script: Option<Bytes>) -> RunningApp {
         let (window, accessibility) = window::create(
             event_loop,
             &self.details.id,
@@ -228,7 +229,7 @@ impl Host<'_> {
     }
 
     /// Starts the app again in its main window, with another script.
-    fn reload(&self, running: RunningApp, script: Option<&[u8]>) -> RunningApp {
+    fn reload(&self, running: RunningApp, script: Option<Bytes>) -> RunningApp {
         let RunningApp {
             images,
             runtime,
@@ -282,7 +283,7 @@ impl Host<'_> {
         }
     }
 
-    fn start_app(&self, script: Option<&[u8]>, window: &dyn Window) -> StartedApp {
+    fn start_app(&self, script: Option<Bytes>, window: &dyn Window) -> StartedApp {
         let (direction, i18n_manager) = direction::start(&self.details.id);
         let size = window::size(window, self.app.title_bar == TitleBar::Custom);
         let metrics = window::metrics(window, size, self.font_scale, direction);
@@ -362,7 +363,7 @@ impl Host<'_> {
     }
 
     /// Shows the app in its main window, which may have to open first.
-    fn show(&mut self, event_loop: &dyn ActiveEventLoop, script: Option<&[u8]>) -> &mut RunningApp {
+    fn show(&mut self, event_loop: &dyn ActiveEventLoop, script: Option<Bytes>) -> &mut RunningApp {
         let running = match self.running.take() {
             Some(running) => self.reload(running, script),
             None => self.open(event_loop, script),
@@ -484,7 +485,7 @@ impl Host<'_> {
                 }
             }
             (Wake::Script(script), _) => {
-                self.show(event_loop, Some(&script));
+                self.show(event_loop, Some(script));
             }
             (Wake::NoScript(problem), _) => self.show_problem(event_loop, problem),
             (Wake::Edited, running) => {
@@ -694,7 +695,7 @@ impl ApplicationHandler for Host<'_> {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.running.is_none()
             && self.ending.is_none()
-            && let Some(script) = &self.script
+            && let Some(script) = self.script.clone()
         {
             self.running = Some(self.open(event_loop, Some(script)));
         }

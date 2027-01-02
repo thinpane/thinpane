@@ -15,6 +15,7 @@ mod transaction;
 
 use std::sync::Arc;
 
+use bytes::Bytes;
 use cxx::{SharedPtr, UniquePtr};
 use thinpane_native::{Native, internal::Event};
 use thinpane_network::Client;
@@ -49,6 +50,15 @@ pub use ffi::{
 pub use promises::{BooleanPromise, ImageQueryPromise, ImageSizePromise, TextPromise};
 pub use text::TextContext;
 pub use transaction::{ERRORS_ROOT_TAG, MountOperation, ROOT_TAG};
+
+/// What JavaScript runs, as source code or compiled.
+struct Script(Bytes);
+
+impl Script {
+    fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 /// A JavaScript runtime on its own thread. Dropping it stops the thread. Its windows are
 /// known by the tags of their root views, which is [`ROOT_TAG`] for the main one.
@@ -117,9 +127,11 @@ impl Runtime {
     }
 
     /// Evaluates a script on the JavaScript thread, without waiting for it. The
-    /// app's images are looked for next to its URL.
-    pub fn load_script(&self, source: &[u8], url: &str) {
-        self.instance.load_script(source, url);
+    /// app's images are looked for next to its URL. Compiled scripts are used where they
+    /// are, without a copy, until the runtime is dropped.
+    pub fn load_script(&self, script: impl Into<Bytes>, url: &str) {
+        self.instance
+            .load_script(Box::new(Script(script.into())), url);
     }
 
     /// Shows the app registered under this name with `AppRegistry` in the main window, once

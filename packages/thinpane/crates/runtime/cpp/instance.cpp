@@ -55,6 +55,28 @@ struct Instance::State {
 
 namespace {
 
+// Hermes keeps it while the app runs, and reads functions and strings from it.
+class BigScript final : public react::JSBigString {
+ public:
+  explicit BigScript(rust::Box<Script> script) : script_(std::move(script)) {}
+
+  bool isAscii() const override {
+    return false;
+  }
+
+  // It doesn't end with a zero. Hermes copies source code to add one.
+  const char* c_str() const override {
+    return reinterpret_cast<const char*>(script_->bytes().data());
+  }
+
+  size_t size() const override {
+    return script_->bytes().size();
+  }
+
+ private:
+  rust::Box<Script> script_;
+};
+
 std::unique_ptr<facebook::hermes::HermesRuntime> makeHermes() {
   // React Native's scheduler expects the engine to run promise callbacks itself.
   return facebook::hermes::makeHermesRuntime(
@@ -267,9 +289,9 @@ Instance::~Instance() {
   state_->fabric = nullptr;
 }
 
-void Instance::load_script(rust::Slice<const uint8_t> source, rust::Str url) const {
+void Instance::load_script(rust::Box<Script> script, rust::Str url) const {
   state_->react->loadScript(
-      std::make_unique<react::JSBigStdString>(std::string(source.begin(), source.end())),
+      std::make_unique<BigScript>(std::move(script)),
       std::string(url),
       [scriptUrl = state_->scriptUrl, url = std::string(url)](jsi::Runtime&) {
         *scriptUrl = url;

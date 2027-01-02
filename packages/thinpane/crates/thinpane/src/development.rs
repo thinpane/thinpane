@@ -74,7 +74,7 @@ impl DevServer {
         let on_response = move |response| {
             let problem = match response {
                 Ok(Response { status: 200, data }) => {
-                    proxy.send(Wake::Script(data));
+                    proxy.send(Wake::Script(data.into()));
                     return;
                 }
                 Ok(Response { data, .. }) => serde_json::from_slice(&data)

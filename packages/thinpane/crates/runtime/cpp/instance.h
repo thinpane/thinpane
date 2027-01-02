@@ -21,6 +21,7 @@ struct Preferences;
 struct SelectedRows;
 struct WindowState;
 struct Requests;
+struct Script;
 struct Sockets;
 struct TextContext;
 struct Paste;
@@ -46,7 +47,7 @@ class Instance {
       std::shared_ptr<Debugger> debugger);
   ~Instance();
 
-  void load_script(rust::Slice<const uint8_t> source, rust::Str url) const;
+  void load_script(rust::Box<Script> script, rust::Str url) const;
   void start_app(rust::Str name) const;
   void start_errors() const;
   void start_fast_refresh(rust::Str path, rust::Str host, uint16_t port) const;

@@ -4643,6 +4643,7 @@ dependencies = [
  "dirs",
  "icu_locale",
  "kurbo",
+ "memmap2",
  "mime_guess",
  "mundy",
  "open",

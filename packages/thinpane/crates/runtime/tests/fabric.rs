@@ -335,7 +335,7 @@ impl App {
             },
             None,
         );
-        runtime.load_script(&BUNDLE, "file:///app/index.js");
+        runtime.load_script(BUNDLE.as_slice(), "file:///app/index.js");
         Self {
             runtime,
             events,
@@ -389,7 +389,7 @@ impl App {
     }
 
     fn run(&self, script: &str) {
-        self.runtime.load_script(script.as_bytes(), "test.js");
+        self.runtime.load_script(script.to_owned(), "test.js");
     }
 
     /// Applies transactions until `done`, and returns the operations of the last.
@@ -1663,7 +1663,7 @@ fn starts_in_dark_mode() {
         Native::default(),
         None,
     );
-    runtime.load_script(&BUNDLE, "file:///app/index.js");
+    runtime.load_script(BUNDLE.as_slice(), "file:///app/index.js");
     runtime.start_app("System");
     let mut app = App {
         runtime,
@@ -1690,7 +1690,7 @@ fn rejects_apps_compiled_for_another_hermes() {
         Native::default(),
         None,
     );
-    runtime.load_script(&script, "file:///app/index.js");
+    runtime.load_script(script, "file:///app/index.js");
     runtime.start_app("App");
     let error = loop {
         if let Event::Error(error) = events.recv_timeout(Duration::from_secs(10)).unwrap() {

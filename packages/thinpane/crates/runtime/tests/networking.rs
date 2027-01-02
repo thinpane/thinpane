@@ -136,7 +136,7 @@ impl App {
             Native::default(),
             None,
         );
-        runtime.load_script(&BUNDLE, "file:///app.js");
+        runtime.load_script(BUNDLE.as_slice(), "file:///app.js");
         let app = Self { runtime, log };
         app.then(&format!(
             "{PRELUDE}\nglobalThis.server = '{server}';\n{script}"
@@ -145,7 +145,7 @@ impl App {
     }
 
     fn then(&self, script: &str) {
-        self.runtime.load_script(script.as_bytes(), "test.js");
+        self.runtime.load_script(script.to_owned(), "test.js");
     }
 
     fn next(&self) -> String {

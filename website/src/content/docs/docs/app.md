@@ -55,6 +55,11 @@ thinpane::run(&App {
 `npm start` only follows edits of JavaScript. After changing Rust, or installing a
 package that [has some](/docs/native-code/#packages), quit with `q` and start it again.
 
+Built apps read parts of `bundle` while they run, like those of the program itself. To update an
+app that may be running, put new files in place of the old ones, by renaming or after deleting
+them. Writing into the old bundle, like `cp` does, can crash the app. On Windows, close the app
+first, as it can keep its files from being replaced.
+
 ## Fonts
 
 Put TrueType or OpenType files next to the app, and list them:

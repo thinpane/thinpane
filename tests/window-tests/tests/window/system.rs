@@ -344,6 +344,26 @@ fn knows_whether_it_has_the_keyboard() {
 }
 
 #[test]
+fn keeps_running_while_it_is_updated() {
+    // Addresses write such names in another way.
+    let folder = output("an app’s 100% folder");
+    fs::create_dir_all(&folder).unwrap();
+    let bundle = folder.join("index.bundle");
+    fs::copy(&*BUNDLE, &bundle).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_window-tests"));
+    command.arg(&bundle).arg("Focus");
+    let mut app = App::launch(command, 100, 100, 1.0);
+    app.wait_for(|picture| picture.pixel(50, 50) == GREEN);
+
+    // Like updates do, and `thinpane bundle`.
+    let update = folder.join("update");
+    fs::write(&update, "broken(").unwrap();
+    fs::rename(&update, &bundle).unwrap();
+    app.focus(false);
+    app.wait_for(|picture| picture.pixel(50, 50) == RED);
+}
+
+#[test]
 fn opens_links() {
     // The only programs the app finds. They stand in for the desktop's.
     let programs = output("programs");

@@ -3,6 +3,7 @@
 #![expect(clippy::too_many_arguments, reason = "an instance needs them all")]
 
 use crate::{
+    Script,
     app_components::{AppComponents, ElementHandle, FoundView},
     app_modules::{AppModules, copy_bytes},
     blobs::Blobs,
@@ -1346,6 +1347,11 @@ pub mod ffi {
         fn resume(&self);
     }
 
+    extern "Rust" {
+        type Script;
+        fn bytes(self: &Script) -> &[u8];
+    }
+
     unsafe extern "C++" {
         include!("instance.h");
         type Instance;
@@ -1361,7 +1367,7 @@ pub mod ffi {
             components: Box<AppComponents>,
             debugger: SharedPtr<Debugger>,
         ) -> UniquePtr<Instance>;
-        fn load_script(&self, source: &[u8], url: &str);
+        fn load_script(&self, script: Box<Script>, url: &str);
         fn start_app(&self, name: &str);
         fn start_errors(&self);
         fn start_fast_refresh(&self, path: &str, host: &str, port: u16);

@@ -10,6 +10,7 @@ use std::{
 };
 
 use accesskit::ActionRequest;
+use bytes::Bytes;
 use kurbo::Point;
 use thinpane_runtime::{
     ClipboardRequest, ColorScheme, Delegate, DragEvent, ImageRequest, JsError, LinkRequest,
@@ -80,7 +81,7 @@ pub enum Wake {
     /// The app wants something of its windows.
     Windows,
     /// Metro made the script.
-    Script(Vec<u8>),
+    Script(Bytes),
 }
 
 /// Asks things of the main thread, from any other.
